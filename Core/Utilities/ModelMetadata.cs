@@ -34,11 +34,22 @@ internal static class ModelMetadata<
 
     internal static string GetColumnName<TValue>(Expression<Func<T, TValue>> selector, IQueryCache cache)
     {
-        Guard.NotNull(selector);
-        return GetColumnName(selector.Body, selector.Parameters[0], cache);
+        var property = GetProperty(selector);
+        return Get(cache).GetColumnName(property.Name);
     }
 
     internal static string GetColumnName(Expression body, ParameterExpression parameter, IQueryCache cache)
+    {
+        return Get(cache).GetColumnName(GetProperty(body, parameter).Name);
+    }
+
+    internal static PropertyInfo GetProperty<TValue>(Expression<Func<T, TValue>> selector)
+    {
+        Guard.NotNull(selector);
+        return GetProperty(selector.Body, selector.Parameters[0]);
+    }
+
+    private static PropertyInfo GetProperty(Expression body, ParameterExpression parameter)
     {
         if (body is UnaryExpression { NodeType: ExpressionType.Convert } conversion
             && conversion.Method is null
@@ -56,7 +67,7 @@ internal static class ModelMetadata<
             throw new ArgumentException("Select a direct public instance property of the model.", nameof(body));
         }
 
-        return Get(cache).GetColumnName(selected.Name);
+        return selected;
     }
 
     private static ModelColumnMetadata ReadColumn(string name)

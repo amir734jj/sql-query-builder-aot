@@ -42,7 +42,8 @@ public sealed partial class SelectQueryBuilderTests
     public async Task MultiRowInsertReturningUsesMappedColumnsAndValidatesAtomically()
     {
         var builder = Queries.CreateInsert<MappedRow>()
-            .Columns(row => row.Id, row => row.Name).Values(10, "Ada").Values(11, "Grace")
+            .Columns(row => row.Id, row => row.Name)
+            .Values([new MappedRow { Id = 10, Name = "Ada" }, new MappedRow { Id = 11, Name = "Grace" }])
             .Returning(row => row.Id);
         var snapshot = builder.Build();
         await Assert.That(() => builder.Returning(row => row.Name, row => row.Id)).Throws<ArgumentException>();
@@ -92,23 +93,31 @@ public sealed partial class SelectQueryBuilderTests
     [Test]
     public async Task InsertValueValidatesColumnsAndDoesNotMixInsertStyles()
     {
-        var paired = Queries.CreateInsert<PlainRow>().Value(row => row.Name, null);
+        var pairedRoot = Queries.CreateInsert<PlainRow>();
+        var paired = pairedRoot.Value(row => row.Name, null);
         var snapshot = paired.Build();
         await Assert.That(snapshot.Parameters[0].Value).IsEqualTo(DBNull.Value);
         await Assert.That(() => paired.Value(row => row.Name, "duplicate")).Throws<ArgumentException>();
-        await Assert.That(() => paired.Columns(row => row.Id)).Throws<InvalidOperationException>();
-        await Assert.That(() => paired.Values(1)).Throws<InvalidOperationException>();
+        await Assert.That(() => pairedRoot.Columns(row => row.Id)).Throws<InvalidOperationException>();
+        await Assert.That(() => pairedRoot.Values([new PlainRow { Id = 1 }])).Throws<InvalidOperationException>();
         paired.Value(row => row.Id, 1);
         await Assert.That(snapshot.Parameters.Count).IsEqualTo(1);
         await Assert.That(paired.Build().Parameters.Count).IsEqualTo(2);
         await Assert.That(() => Queries.CreateInsert<MappedRow>().Value(row => row.Ignored, "x"))
             .Throws<ArgumentException>();
 
-        var columns = Queries.CreateInsert().Into("Users").Columns("Id");
-        await Assert.That(() => columns.Value("Name", "Ada")).Throws<InvalidOperationException>();
+        var typedColumnsRoot = Queries.CreateInsert<PlainRow>();
+        typedColumnsRoot.Columns(row => row.Id);
+        await Assert.That(() => typedColumnsRoot.Value(row => row.Name, "Ada")).Throws<InvalidOperationException>();
+        await Assert.That(typedColumnsRoot.Values([new PlainRow { Id = 1 }]).Build().Parameters.Count).IsEqualTo(1);
+
+        var columnsRoot = Queries.CreateInsert().Into("Users");
+        var columns = columnsRoot.Columns("Id");
+        await Assert.That(() => columnsRoot.Value("Name", "Ada")).Throws<InvalidOperationException>();
         await Assert.That(columns.Values(1).Build().Parameters.Count).IsEqualTo(1);
-        var rows = Queries.CreateInsert().Into("Users").Values(1);
-        await Assert.That(() => rows.Value("Name", "Ada")).Throws<InvalidOperationException>();
+        var rowsRoot = Queries.CreateInsert().Into("Users");
+        var rows = rowsRoot.Values(1);
+        await Assert.That(() => rowsRoot.Value("Name", "Ada")).Throws<InvalidOperationException>();
         await Assert.That(rows.Columns("Id").Build().Parameters.Count).IsEqualTo(1);
 
         var strings = Queries.CreateInsert().Into("Users").Value("Id", 1);
@@ -123,13 +132,15 @@ public sealed partial class SelectQueryBuilderTests
     public async Task MultiRowInsertPreservesMappingsNullsAndInputSnapshots(bool typed)
     {
         object?[] row = [7, "Ada' @p1"];
+        var typedRow = new MappedRow { Id = 7, Name = "Ada' @p1" };
         IBuiltQuery query;
         if (typed)
         {
             var builder = Queries.CreateInsert<MappedRow>()
-                .Columns(item => item.Id, item => item.Name).Values(row).Values(8, null);
+                .Columns(item => item.Id, item => item.Name)
+                .Values([typedRow, new MappedRow { Id = 8, Name = null! }]);
             query = builder.Build();
-            builder.Values(9, "Later");
+            builder.Values([new MappedRow { Id = 9, Name = "Later" }]);
         }
         else
         {
@@ -140,6 +151,7 @@ public sealed partial class SelectQueryBuilderTests
         }
 
         row[1] = "Changed";
+        typedRow.Name = "Changed";
         await Assert.That(query.Sql).IsEqualTo(
             "INSERT INTO \"mapped\"\"rows\" (\"row_id\", \"display\"\"name\") VALUES (@p0, @p1), (@p2, @p3)");
         await Assert.That(query.ToString()).IsEqualTo(
@@ -161,6 +173,24 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.GetInt32(0)).IsEqualTo(8);
         await Assert.That(reader.IsDBNull(1)).IsTrue();
         await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task InsertManyRejectsInvalidRowsWithoutAddingPartialResults()
+    {
+        var insert = Queries.CreateInsert<PlainRow>();
+        await Assert.That(() => insert.Values([new PlainRow()])).Throws<InvalidOperationException>();
+        insert.Columns(row => row.Id, row => row.Name);
+        await Assert.That(() => insert.Values(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => insert.Values([])).Throws<ArgumentException>();
+        await Assert.That(() => insert.Values([new PlainRow { Id = 1 }, null!])).Throws<ArgumentNullException>();
+        await Assert.That(() => insert.Build()).Throws<InvalidOperationException>();
+        insert.Values(new List<PlainRow> { new() { Id = 2, Name = "Ada" } });
+        await Assert.That(() => insert.Columns(row => row.Name)).Throws<InvalidOperationException>();
+        var query = insert.Build();
+        await Assert.That(query.Sql).IsEqualTo("INSERT INTO \"PlainRow\" (\"Id\", \"Name\") VALUES (@p0, @p1)");
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(2);
+        await Assert.That(query.Parameters[1].Value).IsEqualTo("Ada");
     }
 
     [Test]

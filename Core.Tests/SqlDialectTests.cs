@@ -242,7 +242,7 @@ public sealed class SqlDialectTests
             factory.CreateSelect().From("Users").Select("Id")
                 .WhereExists(subquery => subquery.From("Departments").Where("label", WhereOperator.Equal, "Ada"))
                 .Build(),
-            factory.CreateInsert<UserRow>().Columns(user => user.Name).Values("Ada").Build(),
+            factory.CreateInsert<UserRow>().Columns(user => user.Name).Values([new UserRow { Name = "Ada" }]).Build(),
             factory.CreateInsert().Into("Users").Columns("Name").Values("Ada").Build(),
             factory.CreateUpdate<UserRow>().Set(user => user.Name, "Ada").AllowAllRows().Build(),
             factory.CreateUpdate().Table("Users").Set("Name", "Ada").AllowAllRows().Build(),

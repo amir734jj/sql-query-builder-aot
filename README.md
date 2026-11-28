@@ -155,7 +155,7 @@ var insert = queries.CreateInsert<User>()
 
 var multiRowInsert = queries.CreateInsert<User>()
     .Columns(user => user.Id, user => user.Name)
-    .Values(1, "Ada").Values(2, "Grace")
+    .Values([new User { Id = 1, Name = "Ada" }, new User { Id = 2, Name = "Grace" }])
     .Build();
 
 var update = queries.CreateUpdate<User>()
@@ -170,8 +170,12 @@ var delete = queries.CreateDelete<User>()
 
 String targets use `CreateInsert().Into(...)`, `CreateUpdate().Table(...)`,
 and `CreateDelete().From(...)`. Chained `Value(column, value)` calls insert one row.
-For multiple rows, use `Columns` and `Values` instead; each row must match the
-insert columns. The two insert styles cannot be combined.
+For multiple typed rows, select `Columns` and pass models to `Values`;
+only the selected properties are inserted. Values are captured when `Values`
+is called. The string-based builder uses `Columns` and `Values`, and each row
+must match the insert columns. The fluent interfaces separate single-row and
+multi-row styles; if a caller retains the original builder reference, mixing the
+styles still throws.
 `Returning` requests inserted columns from SQLite (3.35.0 or later) and PostgreSQL;
 execute the built query as a query to read the returned rows. Custom dialects can
 implement `IInsertReturningDialect` when they support the same syntax.

@@ -41,8 +41,7 @@ Console.WriteLine($"Inserted: {ada.Id}: {ada.Name}");
 // INSERT multiple rows; RETURNING produces one result per inserted row.
 var insertOthers = queries.CreateInsert<User>()
     .Columns(user => user.Name)
-    .Values("Grace Hopper")
-    .Values("Alan Turing")
+    .Values([new User { Name = "Grace Hopper" }, new User { Name = "Alan Turing" }])
     .Returning(user => user.Id, user => user.Name)
     .Build();
 var others = (await connection.QueryAsync<User>(insertOthers.Sql, Parameters(insertOthers))).ToArray();
