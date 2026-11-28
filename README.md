@@ -229,6 +229,18 @@ Newer pushes supersede in-progress runs. The results commit uses `[skip ci]`
 to avoid triggering another run.
 
 <!-- benchmark-results:start -->
+Results for [commit `bdb7b24bc7f0`](https://github.com/amir734jj/sql-query-builder-aot/commit/bdb7b24bc7f07188998fbddbff8f4d32219d53c8):
+AMD EPYC 7763, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon), .NET 10.0.15 (10.0.15, 10.0.1526.53008),
+SDK 11.0.100, BenchmarkDotNet 0.15.8.
+One launch, 5 warmups, 10 measurements; mean time and managed allocation per operation.
+
+| Library | Simple SELECT | Correlated EXISTS |
+| --- | --: | --: |
+| This library, no SQL cache | 3.02 us / 4.56 KB | 7.92 us / 10.30 KB |
+| This library, LRU cache hit | 3.83 us / 5.36 KB | 8.39 us / 10.15 KB |
+| SqlKata | 7.79 us / 14.23 KB | 37.56 us / 59.15 KB |
+| Dapper.SqlBuilder | 0.32 us / 1.04 KB | 0.47 us / 1.87 KB |
+| EF Core SQLite | 18.23 us / 8.06 KB | 50.44 us / 17.01 KB |
 <!-- benchmark-results:end -->
 
 These are warm, parameterized SQLite queries; no database execution is timed.
