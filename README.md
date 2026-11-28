@@ -2,7 +2,7 @@
 
 A .NET Standard 2.1 SQL builder with SQLite/PostgreSQL dialects and Native AOT
 support. Build SELECT, INSERT, UPDATE, DELETE, and CREATE TABLE statements.
-It generates SQL and parameters; execution stays with Dapper.AOT or your database provider.
+It generates SQL and parameters; execution stays with [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database provider.
 
 ## Why this library?
 
