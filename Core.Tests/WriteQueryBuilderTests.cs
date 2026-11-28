@@ -171,6 +171,22 @@ public sealed partial class SelectQueryBuilderTests
     }
 
     [Test]
+    public async Task StringInsertRetainedRootRejectsMixedStylesWithoutLosingValues()
+    {
+        var root = Queries.CreateInsert().Into("Users");
+        var single = root.Value("Name", "Ada");
+
+        await Assert.That(() => root.Columns("Id")).Throws<InvalidOperationException>();
+        await Assert.That(() => root.Values(1)).Throws<InvalidOperationException>();
+
+        var query = single.Value("Id", 1).Returning("Id").Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "INSERT INTO \"Users\" (\"Name\", \"Id\") VALUES (@p0, @p1) RETURNING \"Id\"");
+        await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada");
+        await Assert.That(query.Parameters[1].Value).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task MultiRowInsertPreservesMappingsNullsAndInputSnapshots(bool typed)
@@ -235,6 +251,31 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo("INSERT INTO \"PlainRow\" (\"Id\", \"Name\") VALUES (@p0, @p1)");
         await Assert.That(query.Parameters[0].Value).IsEqualTo(2);
         await Assert.That(query.Parameters[1].Value).IsEqualTo("Ada");
+    }
+
+    [Test]
+    public async Task InsertManyPreservesExistingRowsWhenEnumerationFails()
+    {
+        var builder = Queries.CreateInsert<PlainRow>()
+            .Columns(row => row.Id, row => row.Name)
+            .Values([new PlainRow { Id = 1, Name = "Ada" }]);
+        var snapshot = builder.Build();
+
+        await Assert.That(() => builder.Values(FailingRows())).Throws<InvalidOperationException>()
+            .WithMessage("Enumeration failed.");
+        await Assert.That(builder.Build().Sql).IsEqualTo(snapshot.Sql);
+        await Assert.That(builder.Build().Parameters.Count).IsEqualTo(2);
+
+        var query = builder.Values([new PlainRow { Id = 3, Name = "Grace" }]).Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "INSERT INTO \"PlainRow\" (\"Id\", \"Name\") VALUES (@p0, @p1), (@p2, @p3)");
+        await Assert.That(query.Parameters[2].Value).IsEqualTo(3);
+
+        static IEnumerable<PlainRow> FailingRows()
+        {
+            yield return new PlainRow { Id = 2, Name = "Incomplete" };
+            throw new InvalidOperationException("Enumeration failed.");
+        }
     }
 
     [Test]
