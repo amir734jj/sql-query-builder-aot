@@ -12,16 +12,43 @@ namespace Core.Tests;
 public sealed class QueryFactoryTests
 {
     [Test]
+    public async Task NoCacheInvokesFactoryOnEveryCallAndWorksWithQueries()
+    {
+        var cache = new NoCacheQueryCache();
+        var calls = 0;
+        var first = cache.GetOrAdd("key", () => new object());
+        var second = cache.GetOrAdd("key", () => { calls++; return new object(); });
+        await Assert.That(ReferenceEquals(first, second)).IsFalse();
+        await Assert.That(calls).IsEqualTo(1);
+
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var sql = factory.CreateSelect<CachedRow>().Select([row => row.Name]).Build().Sql;
+        await Assert.That(sql).IsEqualTo("SELECT \"display_name\" FROM \"cache_rows\"");
+        await Assert.That(factory.CreateSelect<CachedRow>().Select([row => row.Name]).Build().Sql).IsEqualTo(sql);
+    }
+
+    [Test]
+    public async Task NoCacheRejectsInvalidInputsAndPropagatesFactoryErrors()
+    {
+        var cache = new NoCacheQueryCache();
+        await Assert.That(() => cache.GetOrAdd<object>(null!, () => new object())).Throws<ArgumentNullException>();
+        await Assert.That(() => cache.GetOrAdd<object>("key", null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => cache.GetOrAdd<object>("key", () => null!)).Throws<InvalidOperationException>();
+        await Assert.That(() => cache.GetOrAdd<object>("key", () => throw new ArgumentException("Factory failed.")))
+            .Throws<ArgumentException>().WithMessage("Factory failed.");
+    }
+
+    [Test]
     public async Task SharedCacheKeepsModelsAndQueryValuesSeparate()
     {
         var cache = new CountingCache();
         var sqlite = new SelectQueryBuilder(new SqliteDialect(), cache);
         var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), cache);
-        var first = sqlite.CreateSelect<CachedRow>().Select(row => row.Name)
+        var first = sqlite.CreateSelect<CachedRow>().Select([row => row.Name])
             .Where(row => row.Name, WhereOperator.Equal, "First").Build();
-        var other = sqlite.CreateSelect<OtherRow>().Select(row => row.Name).Build();
+        var other = sqlite.CreateSelect<OtherRow>().Select([row => row.Name]).Build();
         var initialized = cache.Initializations;
-        var second = postgres.CreateSelect<CachedRow>().Select(row => row.Name)
+        var second = postgres.CreateSelect<CachedRow>().Select([row => row.Name])
             .Where(row => row.Name, WhereOperator.Equal, "Second").Build();
         await Assert.That(initialized > 0).IsTrue();
         await Assert.That(cache.Initializations).IsEqualTo(initialized);
@@ -68,7 +95,7 @@ public sealed class QueryFactoryTests
         var cache = new CountingCache();
         var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
         var queries = await Task.WhenAll(Enumerable.Range(0, 64).Select(id => Task.Run(() =>
-            factory.CreateSelect<CachedRow>().Select(row => row.Id)
+            factory.CreateSelect<CachedRow>().Select([row => row.Id])
                 .Where(row => row.Id, WhereOperator.Equal, id).Build())));
         await Assert.That(cache.Initializations).IsEqualTo(1);
         for (var index = 0; index < queries.Length; index++)
@@ -83,10 +110,10 @@ public sealed class QueryFactoryTests
     {
         var cache = new CountingCache();
         var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
-        factory.CreateSelect<CachedRow>().Select(row => row.Id).Build();
+        factory.CreateSelect<CachedRow>().Select([row => row.Id]).Build();
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select(row => row.Id + 1)).Throws<ArgumentException>();
-        await Assert.That(() => factory.CreateSelect<CachedRow>().Select(row => row.Ignored)).Throws<ArgumentException>();
-        await Assert.That(() => factory.CreateSelect<CachedRow>().Select(row => row.Ignored)).Throws<ArgumentException>();
+        await Assert.That(() => factory.CreateSelect<CachedRow>().Select([row => row.Ignored])).Throws<ArgumentException>();
+        await Assert.That(() => factory.CreateSelect<CachedRow>().Select([row => row.Ignored])).Throws<ArgumentException>();
         await Assert.That(() => factory.CreateSelect<SchemaRow>()).Throws<NotSupportedException>();
         await Assert.That(() => factory.CreateSelect<SchemaRow>()).Throws<NotSupportedException>();
         await Assert.That(() => factory.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
@@ -101,13 +128,13 @@ public sealed class QueryFactoryTests
         [
             () => factory.CreateSelect().Build(),
             () => factory.CreateSelect<CachedRow>().Build(),
-            () => factory.CreateInsert().Into("Rows").Build(),
-            () => factory.CreateInsert<CachedRow>().Build(),
-            () => factory.CreateUpdate().Table("Rows").Set("Name", "private-value").Build(),
-            () => factory.CreateUpdate<CachedRow>().Set(row => row.Name, "private-value").Build(),
-            () => factory.CreateDelete().From("Rows").Build(),
-            () => factory.CreateDelete<CachedRow>().Build(),
-            () => factory.CreateTable().Table("Rows").Build(),
+            () => ((IInsertReturningQueryBuilder)factory.CreateInsert().Into("Rows")).Build(),
+            () => ((IInsertReturningQueryBuilder<CachedRow>)factory.CreateInsert<CachedRow>()).Build(),
+            () => ((IUpdateReadyQueryBuilder)factory.CreateUpdate().Table("Rows").Set("Name", "private-value")).Build(),
+            () => ((IUpdateReadyQueryBuilder<CachedRow>)factory.CreateUpdate<CachedRow>().Set(row => row.Name, "private-value")).Build(),
+            () => ((IDeleteReadyQueryBuilder)factory.CreateDelete().From("Rows")).Build(),
+            () => ((IDeleteReadyQueryBuilder<CachedRow>)factory.CreateDelete<CachedRow>()).Build(),
+            () => ((ICreateTableReadyQueryBuilder)factory.CreateTable().Table("Rows")).Build(),
             () => factory.CreateTable<CachedRow>().AutoIncrement(row => row.Name).Build()
         ];
         foreach (var build in failures)

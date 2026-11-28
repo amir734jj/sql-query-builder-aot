@@ -6,15 +6,26 @@ namespace SqlQueryBuilderAot.Interfaces;
 
 public interface ICreateTableQueryBuilder
 {
-    ICreateTableQueryBuilder Table(string table);
-    ICreateTableQueryBuilder IfNotExists();
-    ICreateTableQueryBuilder Column(string name, ColumnType type, bool nullable = true,
+    ICreateTableColumnsQueryBuilder Table(string table);
+}
+
+public interface ICreateTableColumnsQueryBuilder
+{
+    ICreateTableColumnsQueryBuilder IfNotExists();
+    ICreateTableReadyQueryBuilder Column(string name, ColumnType type, bool nullable = true,
         int? length = null, int? precision = null, int? scale = null);
-    ICreateTableQueryBuilder PrimaryKey(params string[] columns);
-    ICreateTableQueryBuilder AutoIncrement(string column);
-    ICreateTableQueryBuilder Unique(params string[] columns);
-    ICreateTableQueryBuilder Default(string column, object? value);
-    ICreateTableQueryBuilder ForeignKey(string[] columns, string referencedTable, params string[] referencedColumns);
+}
+
+public interface ICreateTableReadyQueryBuilder
+{
+    ICreateTableReadyQueryBuilder IfNotExists();
+    ICreateTableReadyQueryBuilder Column(string name, ColumnType type, bool nullable = true,
+        int? length = null, int? precision = null, int? scale = null);
+    ICreateTableReadyQueryBuilder PrimaryKey(params string[] columns);
+    ICreateTableReadyQueryBuilder AutoIncrement(string column);
+    ICreateTableReadyQueryBuilder Unique(params string[] columns);
+    ICreateTableReadyQueryBuilder Default(string column, object? value);
+    ICreateTableReadyQueryBuilder ForeignKey(string[] columns, string referencedTable, params string[] referencedColumns);
     IBuiltQuery Build();
 }
 

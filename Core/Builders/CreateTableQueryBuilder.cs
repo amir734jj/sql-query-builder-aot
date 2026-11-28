@@ -9,7 +9,8 @@ using SqlQueryBuilderAot.Utilities;
 
 namespace SqlQueryBuilderAot.Builders;
 
-internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder
+internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
+    ICreateTableColumnsQueryBuilder, ICreateTableReadyQueryBuilder
 {
     private readonly QueryBuilderContext _context;
     private readonly CreateTableQueryState _state = new();
@@ -19,20 +20,26 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder
         _context = context;
     }
 
-    public ICreateTableQueryBuilder Table(string table)
+    public ICreateTableColumnsQueryBuilder Table(string table)
     {
         Guard.NotNullOrWhiteSpace(table);
         _state.Table = table;
         return this;
     }
 
-    public ICreateTableQueryBuilder IfNotExists()
+    public ICreateTableReadyQueryBuilder IfNotExists()
     {
         _state.IfNotExists = true;
         return this;
     }
 
-    public ICreateTableQueryBuilder Column(string name, ColumnType type, bool nullable = true,
+    ICreateTableColumnsQueryBuilder ICreateTableColumnsQueryBuilder.IfNotExists()
+    {
+        IfNotExists();
+        return this;
+    }
+
+    public ICreateTableReadyQueryBuilder Column(string name, ColumnType type, bool nullable = true,
         int? length = null, int? precision = null, int? scale = null)
     {
         var column = new ColumnDefinition(name, type, nullable, length, precision, scale);
@@ -62,13 +69,13 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder
         _state.Columns[index] = column;
     }
 
-    public ICreateTableQueryBuilder PrimaryKey(params string[] columns)
+    public ICreateTableReadyQueryBuilder PrimaryKey(params string[] columns)
     {
         _state.PrimaryKey = ValidateNames(columns);
         return this;
     }
 
-    public ICreateTableQueryBuilder AutoIncrement(string column)
+    public ICreateTableReadyQueryBuilder AutoIncrement(string column)
     {
         Guard.NotNullOrWhiteSpace(column);
         if (_state.GeneratedKey is not null && _state.GeneratedKey != column)
@@ -80,13 +87,13 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder
         return this;
     }
 
-    public ICreateTableQueryBuilder Unique(params string[] columns)
+    public ICreateTableReadyQueryBuilder Unique(params string[] columns)
     {
         _state.UniqueConstraints.Add(ValidateNames(columns));
         return this;
     }
 
-    public ICreateTableQueryBuilder Default(string column, object? value)
+    public ICreateTableReadyQueryBuilder Default(string column, object? value)
     {
         var index = _state.ColumnIndex(column);
         var definition = _state.Columns[index] with
@@ -99,7 +106,7 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder
         return this;
     }
 
-    public ICreateTableQueryBuilder ForeignKey(string[] columns, string referencedTable, params string[] referencedColumns)
+    public ICreateTableReadyQueryBuilder ForeignKey(string[] columns, string referencedTable, params string[] referencedColumns)
     {
         Guard.NotNullOrWhiteSpace(referencedTable);
         var names = ValidateNames(columns);

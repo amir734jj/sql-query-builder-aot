@@ -27,11 +27,37 @@ internal static class QueryRenderer
         }
         else
         {
-            sql.AppendJoin(", ", query.Columns.Select(expression =>
-                FormatExpression(query, expression, dialect) + (expression.Alias is null ? "" : $" AS {dialect.QuoteIdentifier(expression.Alias)}")));
+            for (var index = 0; index < query.Columns.Length; index++)
+            {
+                if (index > 0) sql.Append(", ");
+                var expression = query.Columns[index];
+                if (expression.Arithmetic is { } arithmetic)
+                {
+                    AppendArithmetic(sql, parameters, query, arithmetic, dialect);
+                }
+                else
+                {
+                    sql.Append(FormatExpression(query, expression, dialect));
+                }
+
+                if (expression.Alias is not null)
+                {
+                    sql.Append(" AS ").Append(dialect.QuoteIdentifier(expression.Alias));
+                }
+            }
         }
 
-        sql.Append(" FROM ").Append(dialect.QuoteIdentifier(query.Table));
+        sql.Append(" FROM ");
+        if (query.Source is { } source)
+        {
+            sql.Append('(');
+            AppendQuery(sql, parameters, source, dialect);
+            sql.Append(')');
+        }
+        else
+        {
+            sql.Append(dialect.QuoteIdentifier(query.Table));
+        }
         if (query.Qualify && query.Alias is not null)
         {
             sql.Append(" AS ").Append(dialect.QuoteIdentifier(query.Alias));
@@ -59,6 +85,29 @@ internal static class QueryRenderer
         {
             sql.Append(" ORDER BY ").AppendJoin(", ", query.OrderBy.Select(order =>
                 $"{FormatColumn(query, order.Column, dialect)} {order.Direction}"));
+        }
+    }
+
+    private static void AppendArithmetic(StringBuilder sql, List<QueryParameter> parameters, QueryState query,
+        ArithmeticExpression expression, ISqlDialect dialect)
+    {
+        switch (expression)
+        {
+            case ArithmeticColumn column:
+                sql.Append(FormatColumn(query, column.Column, dialect));
+                break;
+            case ArithmeticValue value:
+                AppendParameter(sql, parameters, value.Value, dialect);
+                break;
+            case ArithmeticBinary binary:
+                sql.Append('(');
+                AppendArithmetic(sql, parameters, query, binary.Left, dialect);
+                sql.Append(' ').Append(binary.Operator).Append(' ');
+                AppendArithmetic(sql, parameters, query, binary.Right, dialect);
+                sql.Append(')');
+                break;
+            default:
+                throw new InvalidOperationException("Unknown arithmetic expression.");
         }
     }
 

@@ -1,0 +1,53 @@
+using System.Linq.Expressions;
+using System.Reflection;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+
+namespace SqlQueryBuilderAot.Utilities;
+
+internal static class ProjectionParser<
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
+{
+    internal static SqlExpression[] Parse<TResult>(Expression<Func<T, TResult>> projection, IQueryCache cache)
+    {
+        IEnumerable<(MemberInfo Member, Expression Value)> bindings = projection.Body switch
+        {
+            NewExpression { Members: not null } create =>
+                create.Members.Zip(create.Arguments, (member, value) => (member, value)),
+            MemberInitExpression { NewExpression.Arguments.Count: 0 } init =>
+                init.Bindings.Select(binding => binding is MemberAssignment assignment
+                    ? (assignment.Member, assignment.Expression)
+                    : throw new ArgumentException("Only property assignments are supported in projections.")),
+            _ => throw new ArgumentException("Use an anonymous object or object initializer for a typed projection.", nameof(projection))
+        };
+        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<SqlExpression>();
+        foreach (var (member, value) in bindings)
+        {
+            if (member is not PropertyInfo property || property.GetMethod is not { IsPublic: true, IsStatic: false }
+                || !aliases.Add(member.Name))
+            {
+                throw new ArgumentException("Projected members must be uniquely named public properties.", nameof(projection));
+            }
+
+            if (value is BinaryExpression)
+            {
+                result.Add(new SqlExpression(null, Alias: member.Name,
+                    Arithmetic: ArithmeticProjection<T>.Parse(value, projection.Parameters[0], cache)));
+            }
+            else
+            {
+                var name = ModelMetadata<T>.GetColumnName(value, projection.Parameters[0], cache);
+                result.Add(new SqlExpression(new ColumnReference(name, ProjectionSource: typeof(T)), Alias: member.Name));
+            }
+        }
+
+        if (result.Count == 0)
+        {
+            throw new ArgumentException("At least one projected property is required.", nameof(projection));
+        }
+
+        return result.ToArray();
+    }
+}

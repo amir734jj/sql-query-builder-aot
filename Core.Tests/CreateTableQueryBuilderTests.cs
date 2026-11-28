@@ -19,7 +19,7 @@ public sealed class CreateTableQueryBuilderTests
     [Test]
     public async Task FactoriesRenderTheirConfiguredDialectAndFormatNumbersInvariantly()
     {
-        static ICreateTableQueryBuilder Configure(SelectQueryBuilder factory)
+        static ICreateTableReadyQueryBuilder Configure(SelectQueryBuilder factory)
         {
             return factory.CreateTable().Table("Rows")
                 .Column("Amount", ColumnType.Decimal, precision: 8, scale: 2).Default("Amount", 12.50m)
@@ -84,7 +84,7 @@ public sealed class CreateTableQueryBuilderTests
         command.CommandText = "INSERT INTO \"people\"\"rows\" (ParentId) VALUES (1)";
         command.ExecuteNonQuery();
         command.CommandText = "SELECT Id, Name, Active, hex(Data) FROM \"people\"\"rows\"";
-        await using (var reader = command.ExecuteReader())
+        await using (var reader = await command.ExecuteReaderAsync())
         {
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetInt64(0)).IsEqualTo(1);
@@ -205,8 +205,8 @@ public sealed class CreateTableQueryBuilderTests
     [Test]
     public async Task InvalidSchemasAndFailedChangesAreRejectedWithoutPartialMutation()
     {
-        await Assert.That(() => Queries.CreateTable().Build()).Throws<InvalidOperationException>();
-        await Assert.That(() => Queries.CreateTable().Table("Rows").Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((ICreateTableReadyQueryBuilder)Queries.CreateTable()).Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((ICreateTableReadyQueryBuilder)Queries.CreateTable().Table("Rows")).Build()).Throws<InvalidOperationException>();
         var builder = Queries.CreateTable().Table("Rows").Column("Id", ColumnType.Integer);
         await Assert.That(() => builder.Column("id", ColumnType.Text)).Throws<ArgumentException>();
         await Assert.That(() => builder.Column("Bad", (ColumnType)999)).Throws<ArgumentOutOfRangeException>();
@@ -253,7 +253,7 @@ public sealed class CreateTableQueryBuilderTests
             await using var connection = OpenDatabase();
             await using var command = connection.CreateCommand();
             command.CommandText = schema.Sql + "; INSERT INTO RuntimeScalarRow DEFAULT VALUES; SELECT Day, Time, Factor, OptionalDay FROM RuntimeScalarRow";
-            await using var reader = command.ExecuteReader();
+            await using var reader = await command.ExecuteReaderAsync();
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetString(0)).IsEqualTo("2026-01-02");
             await Assert.That(reader.GetString(1)).IsEqualTo("03:04:05.0000000");

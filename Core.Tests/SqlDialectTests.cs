@@ -83,7 +83,7 @@ public sealed class SqlDialectTests
     public async Task CustomDialectFlowsThroughJoinsGroupsNestedExistsAndPreviews()
     {
         var factory = new SelectQueryBuilder(new CustomDialect(), new InMemoryQueryCache());
-        var query = factory.CreateSelect<UserRow>().Select(user => user.Name).SelectCount("Total")
+        var query = factory.CreateSelect<UserRow>().Select([user => user.Name]).Select(AggregateFunction.Count, alias: "Total")
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
             .Where(group => group.Where(user => user.Id, WhereOperator.In, Enumerable.Range(1, 11).ToArray())
                 .AndWhere(user => user.Name, WhereOperator.IsNotNull))
@@ -92,7 +92,7 @@ public sealed class SqlDialectTests
                 .WhereExists<UserRow>(inner => inner.Where(user => user.Name, WhereOperator.Equal, "Ada"),
                     (department, user) => department.Id == user.DepartmentId),
                 (user, department) => user.DepartmentId == department.Id)
-            .GroupBy(user => user.Name).HavingCount(WhereOperator.GreaterThan, 0).OrderBy(user => user.Name)
+            .GroupBy(user => user.Name).Having(AggregateFunction.Count, WhereOperator.GreaterThan, 0).OrderBy(user => user.Name)
             .Build();
         await Assert.That(query.Sql.Contains(
             "[t0].[Name], COUNT(*) AS [Total] FROM [Users] AS [t0] LEFT JOIN [Departments] AS [t1] ON [t0].[department_id] = [t1].[department_key]")).IsTrue();
@@ -122,7 +122,7 @@ public sealed class SqlDialectTests
             command.Parameters.AddWithValue(parameter.Name, parameter.Value);
         }
 
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
         await Assert.That(reader.GetInt32(1)).IsEqualTo(1);
@@ -236,7 +236,7 @@ public sealed class SqlDialectTests
         var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache());
         return
         [
-            factory.CreateSelect<UserRow>().Select(user => user.Id)
+            factory.CreateSelect<UserRow>().Select([user => user.Id])
                 .WhereExists<DepartmentRow>(subquery => subquery.Where(row => row.Name, WhereOperator.Equal, "Ada"))
                 .Build(),
             factory.CreateSelect().From("Users").Select("Id")

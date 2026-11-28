@@ -36,7 +36,7 @@ public sealed partial class SelectQueryBuilderTests
             """;
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(7);
         await Assert.That(reader.GetString(1)).IsEqualTo("Ada' OR 1=1 --");
@@ -47,7 +47,7 @@ public sealed partial class SelectQueryBuilderTests
     public async Task NullConditionsKeepParameterNamesContiguous()
     {
         var query = Queries.CreateSelect<PlainRow>()
-            .Select(row => row.Name)
+            .Select([row => row.Name])
             .Where(row => row.Name, WhereOperator.Equal, null)
             .Where(row => row.Id, WhereOperator.Equal, 1)
             .Build();
@@ -61,7 +61,7 @@ public sealed partial class SelectQueryBuilderTests
     [Test]
     public async Task InvalidSelectionsAreRejected()
     {
-        await Assert.That(() => Queries.CreateSelect<MappedRow>().Select(row => row.Ignored))
+        await Assert.That(() => Queries.CreateSelect<MappedRow>().Select([row => row.Ignored]))
             .Throws<ArgumentException>();
         await Assert.That(() => Queries.CreateSelect<PlainRow>().Select(row => row.Name!.Length))
             .Throws<ArgumentException>();
@@ -93,7 +93,7 @@ public sealed partial class SelectQueryBuilderTests
     public async Task ComparisonOperatorsProduceCorrectSqlAndRows(WhereOperator @operator, string keyword, string expectedRows)
     {
         var query = Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id)
+            .Select([user => user.Id])
             .Where(user => user.Id, @operator, 1)
             .Build();
         var stringQuery = Queries.CreateSelect()
@@ -106,7 +106,7 @@ public sealed partial class SelectQueryBuilderTests
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -121,7 +121,7 @@ public sealed partial class SelectQueryBuilderTests
     {
         var ids = new List<int> { 1, 2, 3 };
         var builder = Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id)
+            .Select([user => user.Id])
             .Where(user => user.Name, WhereOperator.IsNotNull)
             .Where(user => user.Id, WhereOperator.In, ids)
             .Where(user => user.Id, WhereOperator.Between, 1, 2);
@@ -145,7 +145,7 @@ public sealed partial class SelectQueryBuilderTests
         command.CommandText = "INSERT INTO Users VALUES (3, 10, 'Other')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -163,7 +163,7 @@ public sealed partial class SelectQueryBuilderTests
     public async Task NullOperatorsExecuteWithoutParameters(WhereOperator @operator, string keyword, string expectedRows)
     {
         var query = Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id)
+            .Select([user => user.Id])
             .Where(user => user.Name, @operator)
             .Build();
 
@@ -174,7 +174,7 @@ public sealed partial class SelectQueryBuilderTests
         command.CommandText = "INSERT INTO Users VALUES (3, 10, NULL)";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -236,7 +236,7 @@ public sealed partial class SelectQueryBuilderTests
     public async Task GroupsControlAndOrPrecedence(bool grouped, string expectedRows)
     {
         ISelectQueryBuilder<UserRow> builder = Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id)
+            .Select([user => user.Id])
             .AndWhere(user => user.Id, WhereOperator.GreaterThan, 1);
         ISelectQueryBuilder stringBuilder = Queries.CreateSelect()
             .Select("Id").From("Users")
@@ -271,7 +271,7 @@ public sealed partial class SelectQueryBuilderTests
         command.CommandText = "INSERT INTO Users VALUES (0, 99, 'Grace'), (3, 99, 'Other')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -285,7 +285,7 @@ public sealed partial class SelectQueryBuilderTests
     public async Task NestedGroupsSupportJoinedColumnsBetweenInAndNullChecks()
     {
         var query = Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id)
+            .Select([user => user.Id])
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
             .Where(user => user.Id, WhereOperator.Between, 1, 2)
             .AndWhere(group => group
@@ -308,7 +308,7 @@ public sealed partial class SelectQueryBuilderTests
         command.CommandText = "INSERT INTO Users VALUES (3, 99, 'Other'), (4, 99, 'Nobody')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -339,7 +339,7 @@ public sealed partial class SelectQueryBuilderTests
             "SELECT \"Id\" FROM \"Users\" WHERE (\"Id\" = @p0 AND (\"Name\" IS NOT NULL OR \"Id\" = @p1)) AND \"Id\" < @p2");
         await Assert.That(query.Parameters.Count).IsEqualTo(3);
         await Assert.That(builder.Build().Sql).IsEqualTo(query.Sql);
-        var typed = Queries.CreateSelect<UserRow>().Select(user => user.Id)
+        var typed = Queries.CreateSelect<UserRow>().Select([user => user.Id])
             .OrWhere(user => user.Id, WhereOperator.Equal, 1).Build();
         await Assert.That(typed.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
     }
@@ -361,7 +361,7 @@ public sealed partial class SelectQueryBuilderTests
         })).Throws<InvalidOperationException>();
         await Assert.That(builder.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
 
-        var typed = Queries.CreateSelect<MappedRow>().Select(row => row.Id);
+        var typed = Queries.CreateSelect<MappedRow>().Select([row => row.Id]);
         await Assert.That(() => typed.Where(group => { })).Throws<ArgumentException>();
         await Assert.That(() => typed.AndWhere(null!)).Throws<ArgumentNullException>();
         await Assert.That(() => typed.OrWhere(group => group
@@ -380,7 +380,9 @@ public sealed partial class SelectQueryBuilderTests
     [Arguments(JoinType.Cross, "CROSS", "1:Engineering,1:Sales,2:Engineering,2:Sales")]
     public async Task JoinTypesProduceCorrectSqlAndRows(JoinType joinType, string keyword, string expectedRows)
     {
-        var builder = Queries.CreateSelect<UserRow>().Select(user => user.Id);
+        var builder = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .Select<DepartmentRow>(department => department.Name);
+        await Assert.That(() => builder.Build()).Throws<InvalidOperationException>();
         if (joinType == JoinType.Cross)
         {
             builder.Join<DepartmentRow>(joinType);
@@ -390,7 +392,7 @@ public sealed partial class SelectQueryBuilderTests
             builder.Join<DepartmentRow>(joinType, (user, department) => user.DepartmentId == department.Id);
         }
 
-        var query = builder.Select<DepartmentRow>(department => department.Name).Build();
+        var query = builder.Build();
         var expectedSql = $"SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" {keyword} JOIN \"Departments\" AS \"t1\"";
         if (joinType != JoinType.Cross)
         {
@@ -401,7 +403,7 @@ public sealed partial class SelectQueryBuilderTests
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -418,7 +420,7 @@ public sealed partial class SelectQueryBuilderTests
     {
         var query = Queries.CreateSelect<NullableUserRow>()
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
-            .Select(user => user.Id)
+            .Select([user => user.Id])
             .Select<DepartmentRow>(department => department.Name)
             .Build();
 
@@ -429,7 +431,7 @@ public sealed partial class SelectQueryBuilderTests
         command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'Linus')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -445,7 +447,7 @@ public sealed partial class SelectQueryBuilderTests
     public async Task ChainedJoinsCanSelectAndFilterJoinedModels()
     {
         var query = Queries.CreateSelect<UserRow>()
-            .Select(user => user.Name)
+            .Select([user => user.Name])
             .Where(user => user.Id, WhereOperator.Equal, 1)
             .Join<DepartmentRow>(JoinType.Inner, (user, department) => department.Id == user.DepartmentId)
             .Join<DepartmentRow, CompanyRow>(JoinType.Left, (department, company) => department.CompanyId == company.Id)
@@ -459,7 +461,7 @@ public sealed partial class SelectQueryBuilderTests
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
         await Assert.That(reader.GetString(1)).IsEqualTo("Engineering");
@@ -470,8 +472,9 @@ public sealed partial class SelectQueryBuilderTests
     [Test]
     public async Task InvalidJoinsDoNotMutateTheBuilder()
     {
-        var builder = Queries.CreateSelect<UserRow>().Select(user => user.Id);
-        await Assert.That(() => builder.Select<DepartmentRow>(department => department.Name))
+        var builder = Queries.CreateSelect<UserRow>().Select([user => user.Id]);
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select([user => user.Id])
+                .Select<DepartmentRow>(department => department.Name).Build())
             .Throws<InvalidOperationException>();
         await Assert.That(() => builder.Join<DepartmentRow>((JoinType)999))
             .Throws<ArgumentOutOfRangeException>();
@@ -501,13 +504,14 @@ public sealed partial class SelectQueryBuilderTests
     {
         ISelectQueryBuilder<UserRow> first = Queries.CreateSelect<UserRow>();
         ISelectQueryBuilder<UserRow> second = Queries.CreateSelect<UserRow>();
-        first.Select(user => user.Id)
+        first.Select([user => user.Id])
             .Join<DepartmentRow>(JoinType.Inner, (user, department) => user.DepartmentId == department.Id)
             .Where(user => user.Id, WhereOperator.Equal, 1);
-        second.Select(user => user.Name)
+        second.Select([user => user.Name])
             .Where(user => user.Id, WhereOperator.Equal, 2);
 
-        await Assert.That(() => second.Select<DepartmentRow>(department => department.Name))
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select([user => user.Name])
+                .Select<DepartmentRow>(department => department.Name).Build())
             .Throws<InvalidOperationException>();
         IBuiltQuery firstQuery = first.Build();
         IBuiltQuery secondQuery = second.Build();
@@ -524,7 +528,7 @@ public sealed partial class SelectQueryBuilderTests
     [Arguments(true, "DESC", "2,7,3")]
     public async Task OrderingRespectsMappingsDirectionsAndTieBreakers(bool descending, string keyword, string expectedRows)
     {
-        var builder = Queries.CreateSelect<MappedRow>().Select(row => row.Id);
+        var builder = Queries.CreateSelect<MappedRow>().Select([row => row.Id]);
         var stringBuilder = Queries.CreateSelect().Select("row_id").From("mapped\"rows");
         if (descending)
         {
@@ -557,7 +561,7 @@ public sealed partial class SelectQueryBuilderTests
         foreach (var builtQuery in new[] { query, stringQuery })
         {
             SetQuery(command, builtQuery);
-            await using var reader = command.ExecuteReader();
+            await using var reader = await command.ExecuteReaderAsync();
             var rows = new List<int>();
             while (reader.Read())
             {
@@ -572,8 +576,8 @@ public sealed partial class SelectQueryBuilderTests
     public async Task JoinedOrderingQualifiesAllSortKeys()
     {
         var query = Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id)
-            .Select(user => user.Name)
+            .Select([user => user.Id])
+            .Select([user => user.Name])
             .OrderBy(user => user.Id)
             .Join<DepartmentRow>(JoinType.Cross)
             .Select<DepartmentRow>(department => department.Name)
@@ -586,7 +590,7 @@ public sealed partial class SelectQueryBuilderTests
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -609,7 +613,7 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(builder.OrderBy("Id").Build().Sql)
             .IsEqualTo("SELECT \"Id\" FROM \"Users\" ORDER BY \"Id\" ASC");
 
-        var typed = Queries.CreateSelect<MappedRow>().Select(row => row.Id);
+        var typed = Queries.CreateSelect<MappedRow>().Select([row => row.Id]);
         await Assert.That(() => typed.OrderBy(row => row.Id, (SortDirection)999))
             .Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => typed.OrderBy(row => row.Ignored))

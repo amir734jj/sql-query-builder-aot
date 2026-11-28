@@ -21,6 +21,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Install Native AOT prerequisites
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish AOT tests
+        run: dotnet publish Core.Tests/Core.Tests.csproj --configuration Release --runtime linux-x64 --output artifacts/aot-tests
+
+      - name: Run AOT tests
+        run: ./artifacts/aot-tests/Core.Tests
+
       - name: Pack Core
         run: dotnet pack Core/Core.csproj --configuration Release --output artifacts
 

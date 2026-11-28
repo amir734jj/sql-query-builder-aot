@@ -8,7 +8,8 @@ using SqlQueryBuilderAot.Utilities;
 
 namespace SqlQueryBuilderAot.Builders;
 
-internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, ISingleRowInsertQueryBuilder, IMultiRowInsertQueryBuilder
+internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTargetQueryBuilder,
+    ISingleRowInsertQueryBuilder, IInsertColumnsQueryBuilder, IMultiRowInsertQueryBuilder, IInsertReturningQueryBuilder
 {
     private readonly QueryBuilderContext _context;
     private readonly List<string> _columns = [];
@@ -22,15 +23,25 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, ISingleRow
         _context = context;
     }
 
-    public IInsertQueryBuilder Into(string table)
+    public IInsertTargetQueryBuilder Into(string table)
     {
         Guard.NotNullOrWhiteSpace(table);
+        if (_table is not null)
+        {
+            throw new InvalidOperationException("The insert table has already been specified.");
+        }
+
         _table = table;
         return this;
     }
 
-    public IMultiRowInsertQueryBuilder Columns(params string[] columns)
+    public IInsertColumnsQueryBuilder Columns(params string[] columns)
     {
+        if (_rows.Count > 0 || _returning.Count > 0)
+        {
+            throw new InvalidOperationException("Insert columns cannot be changed after adding rows.");
+        }
+
         if (_assignments.Count > 0)
         {
             throw new InvalidOperationException("Value cannot be combined with Columns or Values.");
@@ -64,9 +75,24 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, ISingleRow
         }
 
         Guard.NotNull(values);
+        if (_columns.Count == 0)
+        {
+            throw new InvalidOperationException("Insert columns must be specified before adding rows.");
+        }
+
+        if (_returning.Count > 0)
+        {
+            throw new InvalidOperationException("Insert rows cannot be added after RETURNING.");
+        }
+
         if (values.Length == 0)
         {
             throw new ArgumentException("At least one value is required.", nameof(values));
+        }
+
+        if (values.Length != _columns.Count)
+        {
+            throw new ArgumentException("Every values row must match the number of insert columns.", nameof(values));
         }
 
         _rows.Add(values.ToArray());
@@ -75,6 +101,11 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, ISingleRow
 
     public ISingleRowInsertQueryBuilder Value(string column, object? value)
     {
+        if (_returning.Count > 0)
+        {
+            throw new InvalidOperationException("Insert values cannot be added after RETURNING.");
+        }
+
         if (_columns.Count > 0 || _rows.Count > 0)
         {
             throw new InvalidOperationException("Value cannot be combined with Columns or Values.");
@@ -90,7 +121,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, ISingleRow
         return this;
     }
 
-    public IInsertQueryBuilder Returning(params string[] columns)
+    public IInsertReturningQueryBuilder Returning(params string[] columns)
     {
         Guard.NotNull(columns);
         if (columns.Length == 0)
@@ -109,30 +140,6 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, ISingleRow
         }
 
         _returning.AddRange(columns);
-        return this;
-    }
-
-    ISingleRowInsertQueryBuilder ISingleRowInsertQueryBuilder.Into(string table)
-    {
-        Into(table);
-        return this;
-    }
-
-    IMultiRowInsertQueryBuilder IMultiRowInsertQueryBuilder.Into(string table)
-    {
-        Into(table);
-        return this;
-    }
-
-    ISingleRowInsertQueryBuilder ISingleRowInsertQueryBuilder.Returning(params string[] columns)
-    {
-        Returning(columns);
-        return this;
-    }
-
-    IMultiRowInsertQueryBuilder IMultiRowInsertQueryBuilder.Returning(params string[] columns)
-    {
-        Returning(columns);
         return this;
     }
 
@@ -165,7 +172,8 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, ISingleRow
 
 internal sealed class TypedInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> :
-    IInsertQueryBuilder<T>, ISingleRowInsertQueryBuilder<T>, IMultiRowInsertQueryBuilder<T>
+    IInsertQueryBuilder<T>, ISingleRowInsertQueryBuilder<T>, IInsertColumnsQueryBuilder<T>,
+    IMultiRowInsertQueryBuilder<T>, IInsertReturningQueryBuilder<T>
 {
     private readonly QueryBuilderContext _context;
     private readonly StringInsertQueryBuilder _builder;
@@ -179,7 +187,7 @@ internal sealed class TypedInsertQueryBuilder<
         _builder.Into(ModelMetadata<T>.GetTableName(context.Cache));
     }
 
-    public IMultiRowInsertQueryBuilder<T> Columns(params Expression<Func<T, object?>>[] properties)
+    public IInsertColumnsQueryBuilder<T> Columns(params Expression<Func<T, object?>>[] properties)
     {
         Guard.NotNull(properties);
         if (_hasRows)
@@ -227,25 +235,11 @@ internal sealed class TypedInsertQueryBuilder<
         return this;
     }
 
-    public IInsertQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties)
+    public IInsertReturningQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties)
     {
         Guard.NotNull(properties);
         var columns = properties.Select(property => ModelMetadata<T>.GetColumnName(property, _context.Cache)).ToArray();
         _builder.Returning(columns);
-        return this;
-    }
-
-    ISingleRowInsertQueryBuilder<T> ISingleRowInsertQueryBuilder<T>.Returning(
-        params Expression<Func<T, object?>>[] properties)
-    {
-        Returning(properties);
-        return this;
-    }
-
-    IMultiRowInsertQueryBuilder<T> IMultiRowInsertQueryBuilder<T>.Returning(
-        params Expression<Func<T, object?>>[] properties)
-    {
-        Returning(properties);
         return this;
     }
 

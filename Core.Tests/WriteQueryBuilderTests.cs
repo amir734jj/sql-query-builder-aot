@@ -8,18 +8,62 @@ namespace Core.Tests;
 public sealed partial class SelectQueryBuilderTests
 {
     [Test]
+    public async Task WriteStagesRequireTheNecessarySteps()
+    {
+        await Assert.That(typeof(IInsertQueryBuilder).GetMethod("Build")).IsNull();
+        await Assert.That(typeof(IInsertTargetQueryBuilder).GetMethod("Values")).IsNull();
+        await Assert.That(typeof(IInsertColumnsQueryBuilder).GetMethod("Build")).IsNull();
+        await Assert.That(typeof(IMultiRowInsertQueryBuilder).GetMethod("Columns")).IsNull();
+        await Assert.That(typeof(IInsertReturningQueryBuilder).GetMethod("Values")).IsNull();
+        await Assert.That(typeof(IInsertQueryBuilder<PlainRow>).GetMethod("Build")).IsNull();
+        await Assert.That(typeof(IInsertColumnsQueryBuilder<PlainRow>).GetMethod("Build")).IsNull();
+        await Assert.That(typeof(IUpdateQueryBuilder<UserRow>).GetMethod("Build")).IsNull();
+        await Assert.That(typeof(IUpdateAssignmentsQueryBuilder<UserRow>).GetMethod("Build")).IsNull();
+        await Assert.That(typeof(IUpdateReadyQueryBuilder<UserRow>).GetMethod("Set")).IsNull();
+        await Assert.That(typeof(IDeleteQueryBuilder<UserRow>).GetMethod("Build")).IsNull();
+        await Assert.That(typeof(ICreateTableColumnsQueryBuilder).GetMethod("Build")).IsNull();
+    }
+
+    [Test]
+    public async Task RetainedInsertStagesCannotChangeEarlierClauses()
+    {
+        var columns = Queries.CreateInsert().Into("Users").Columns("Id");
+        var rows = columns.Values(1);
+        await Assert.That(() => columns.Columns("Name")).Throws<InvalidOperationException>();
+        var returning = rows.Returning("Id");
+        await Assert.That(() => rows.Values(2)).Throws<InvalidOperationException>();
+        await Assert.That(returning.Build().Sql)
+            .IsEqualTo("INSERT INTO \"Users\" (\"Id\") VALUES (@p0) RETURNING \"Id\"");
+
+        var single = Queries.CreateInsert<UserRow>().Value(user => user.Id, 1);
+        var typedReturning = single.Returning(user => user.Id);
+        await Assert.That(() => single.Value(user => user.Name, "Ada")).Throws<InvalidOperationException>();
+        await Assert.That(typedReturning.Build().Parameters.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task RetainedUpdateStageCannotAddAssignmentsAfterFilter()
+    {
+        var assignments = Queries.CreateUpdate<UserRow>().Set(user => user.Name, "Ada");
+        var filtered = assignments.Where(user => user.Id, WhereOperator.Equal, 1);
+        await Assert.That(() => assignments.Set(user => user.Id, 2)).Throws<InvalidOperationException>();
+        await Assert.That(filtered.Build().Sql)
+            .IsEqualTo("UPDATE \"Users\" SET \"Name\" = @p0 WHERE \"Id\" = @p1");
+    }
+
+    [Test]
     public async Task StringInsertStagesSupportSettingTableAndReturningRows()
     {
         var single = Queries.CreateInsert()
-            .Value("Name", "Ada")
             .Into("PlainRow")
+            .Value("Name", "Ada")
             .Returning("Id", "Name")
             .Build();
         var multiple = Queries.CreateInsert()
+            .Into("PlainRow")
             .Columns("Name")
             .Values("Grace")
             .Values("Alan")
-            .Into("PlainRow")
             .Returning("Id", "Name")
             .Build();
 
@@ -30,7 +74,7 @@ public sealed partial class SelectQueryBuilderTests
         command.ExecuteNonQuery();
 
         SetQuery(command, single);
-        await using (var reader = command.ExecuteReader())
+        await using (var reader = await command.ExecuteReaderAsync())
         {
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
@@ -39,7 +83,7 @@ public sealed partial class SelectQueryBuilderTests
         }
 
         SetQuery(command, multiple);
-        await using (var reader = command.ExecuteReader())
+        await using (var reader = await command.ExecuteReaderAsync())
         {
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
@@ -74,7 +118,7 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, query);
         for (var id = 1; id <= 2; id++)
         {
-            await using var reader = command.ExecuteReader();
+            await using var reader = await command.ExecuteReaderAsync();
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetInt32(0)).IsEqualTo(id);
             await Assert.That(reader.GetString(1)).IsEqualTo("Ada' @p0");
@@ -101,7 +145,7 @@ public sealed partial class SelectQueryBuilderTests
         await using var connection = CreateMappedWriteDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(10);
         await Assert.That(reader.GetString(1)).IsEqualTo("Ada");
@@ -143,7 +187,7 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(snapshot.Parameters[0].Value).IsEqualTo(DBNull.Value);
         await Assert.That(() => paired.Value(row => row.Name, "duplicate")).Throws<ArgumentException>();
         await Assert.That(() => pairedRoot.Columns(row => row.Id)).Throws<InvalidOperationException>();
-        await Assert.That(() => pairedRoot.Values([new PlainRow { Id = 1 }])).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IMultiRowInsertQueryBuilder<PlainRow>)pairedRoot).Values([new PlainRow { Id = 1 }])).Throws<InvalidOperationException>();
         paired.Value(row => row.Id, 1);
         await Assert.That(snapshot.Parameters.Count).IsEqualTo(1);
         await Assert.That(paired.Build().Parameters.Count).IsEqualTo(2);
@@ -151,19 +195,14 @@ public sealed partial class SelectQueryBuilderTests
             .Throws<ArgumentException>();
 
         var typedColumnsRoot = Queries.CreateInsert<PlainRow>();
-        typedColumnsRoot.Columns(row => row.Id);
+        var typedColumns = typedColumnsRoot.Columns(row => row.Id);
         await Assert.That(() => typedColumnsRoot.Value(row => row.Name, "Ada")).Throws<InvalidOperationException>();
-        await Assert.That(typedColumnsRoot.Values([new PlainRow { Id = 1 }]).Build().Parameters.Count).IsEqualTo(1);
+        await Assert.That(typedColumns.Values([new PlainRow { Id = 1 }]).Build().Parameters.Count).IsEqualTo(1);
 
         var columnsRoot = Queries.CreateInsert().Into("Users");
         var columns = columnsRoot.Columns("Id");
         await Assert.That(() => columnsRoot.Value("Name", "Ada")).Throws<InvalidOperationException>();
         await Assert.That(columns.Values(1).Build().Parameters.Count).IsEqualTo(1);
-        var rowsRoot = Queries.CreateInsert().Into("Users");
-        var rows = rowsRoot.Values(1);
-        await Assert.That(() => rowsRoot.Value("Name", "Ada")).Throws<InvalidOperationException>();
-        await Assert.That(rows.Columns("Id").Build().Parameters.Count).IsEqualTo(1);
-
         var strings = Queries.CreateInsert().Into("Users").Value("Id", 1);
         await Assert.That(() => strings.Value("Id", 2)).Throws<ArgumentException>();
         await Assert.That(() => strings.Value(" ", 2)).Throws<ArgumentException>();
@@ -177,7 +216,7 @@ public sealed partial class SelectQueryBuilderTests
         var single = root.Value("Name", "Ada");
 
         await Assert.That(() => root.Columns("Id")).Throws<InvalidOperationException>();
-        await Assert.That(() => root.Values(1)).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IMultiRowInsertQueryBuilder)root).Values(1)).Throws<InvalidOperationException>();
 
         var query = single.Value("Id", 1).Returning("Id").Build();
         await Assert.That(query.Sql).IsEqualTo(
@@ -225,7 +264,7 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
         command.CommandText = "SELECT row_id, \"display\"\"name\" FROM \"mapped\"\"rows\" ORDER BY row_id";
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(7);
         await Assert.That(reader.GetString(1)).IsEqualTo("Ada' @p1");
@@ -239,15 +278,15 @@ public sealed partial class SelectQueryBuilderTests
     public async Task InsertManyRejectsInvalidRowsWithoutAddingPartialResults()
     {
         var insert = Queries.CreateInsert<PlainRow>();
-        await Assert.That(() => insert.Values([new PlainRow()])).Throws<InvalidOperationException>();
-        insert.Columns(row => row.Id, row => row.Name);
-        await Assert.That(() => insert.Values(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => insert.Values([])).Throws<ArgumentException>();
-        await Assert.That(() => insert.Values([new PlainRow { Id = 1 }, null!])).Throws<ArgumentNullException>();
-        await Assert.That(() => insert.Build()).Throws<InvalidOperationException>();
-        insert.Values(new List<PlainRow> { new() { Id = 2, Name = "Ada" } });
-        await Assert.That(() => insert.Columns(row => row.Name)).Throws<InvalidOperationException>();
-        var query = insert.Build();
+        await Assert.That(() => ((IMultiRowInsertQueryBuilder<PlainRow>)insert).Values([new PlainRow()])).Throws<InvalidOperationException>();
+        var columns = insert.Columns(row => row.Id, row => row.Name);
+        await Assert.That(() => columns.Values(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => columns.Values([])).Throws<ArgumentException>();
+        await Assert.That(() => columns.Values([new PlainRow { Id = 1 }, null!])).Throws<ArgumentNullException>();
+        await Assert.That(() => ((IMultiRowInsertQueryBuilder<PlainRow>)columns).Build()).Throws<InvalidOperationException>();
+        var rows = columns.Values(new List<PlainRow> { new() { Id = 2, Name = "Ada" } });
+        await Assert.That(() => columns.Columns(row => row.Name)).Throws<InvalidOperationException>();
+        var query = rows.Build();
         await Assert.That(query.Sql).IsEqualTo("INSERT INTO \"PlainRow\" (\"Id\", \"Name\") VALUES (@p0, @p1)");
         await Assert.That(query.Parameters[0].Value).IsEqualTo(2);
         await Assert.That(query.Parameters[1].Value).IsEqualTo("Ada");
@@ -285,14 +324,14 @@ public sealed partial class SelectQueryBuilderTests
     {
         var query = typed
             ? Queries.CreateUpdate<MappedRow>()
+                .Set(row => row.Name, "Changed' @p0").Set(row => row.Id, 70)
                 .Where(group => group.Where(row => row.Id, WhereOperator.Equal, 7)
                     .OrWhere(row => row.Id, WhereOperator.Equal, 8))
-                .Set(row => row.Name, "Changed' @p0").Set(row => row.Id, 70)
                 .AndWhere(row => row.Name, WhereOperator.IsNotNull).Build()
             : Queries.CreateUpdate().Table("mapped\"rows")
+                .Set("display\"name", "Changed' @p0").Set("row_id", 70)
                 .Where(group => group.Where("row_id", WhereOperator.Equal, 7)
                     .OrWhere("row_id", WhereOperator.Equal, 8))
-                .Set("display\"name", "Changed' @p0").Set("row_id", 70)
                 .AndWhere("display\"name", WhereOperator.IsNotNull).Build();
         await Assert.That(query.Sql).IsEqualTo(
             "UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = @p0, \"row_id\" = @p1 WHERE (\"row_id\" = @p2 OR \"row_id\" = @p3) AND \"display\"\"name\" IS NOT NULL");
@@ -303,7 +342,7 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
         command.CommandText = "SELECT row_id, \"display\"\"name\" FROM \"mapped\"\"rows\" ORDER BY row_id";
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -327,7 +366,7 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
         command.CommandText = "SELECT Name FROM PlainRow ORDER BY Id";
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.IsDBNull(0)).IsTrue();
         await Assert.That(reader.Read()).IsTrue();
@@ -354,7 +393,7 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
         command.CommandText = "SELECT Id FROM Users ORDER BY Id";
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var ids = new List<int>();
         while (reader.Read())
         {
@@ -394,7 +433,7 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, delete);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
         command.CommandText = "SELECT Id, Name FROM Users";
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
         await Assert.That(reader.GetString(1)).IsEqualTo("Matched");
@@ -406,11 +445,11 @@ public sealed partial class SelectQueryBuilderTests
     {
         var update = Queries.CreateUpdate<UserRow>().Set(user => user.Name, "All");
         var delete = Queries.CreateDelete<UserRow>();
-        await Assert.That(() => update.Build()).Throws<InvalidOperationException>();
-        await Assert.That(() => delete.Build()).Throws<InvalidOperationException>();
-        await Assert.That(() => Queries.CreateUpdate().Table("Users").Set("Name", "All").Build())
+        await Assert.That(() => ((IUpdateReadyQueryBuilder<UserRow>)update).Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IDeleteReadyQueryBuilder<UserRow>)delete).Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IUpdateReadyQueryBuilder)Queries.CreateUpdate().Table("Users").Set("Name", "All")).Build())
             .Throws<InvalidOperationException>();
-        await Assert.That(() => Queries.CreateDelete().From("Users").Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IDeleteReadyQueryBuilder)Queries.CreateDelete().From("Users")).Build()).Throws<InvalidOperationException>();
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, Queries.CreateUpdate().Table("Users").Set("Name", "One")
@@ -430,11 +469,11 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => insert.Values()).Throws<ArgumentException>();
         await Assert.That(() => insert.Values(null!)).Throws<ArgumentNullException>();
         await Assert.That(insert.Values(1).Build().Sql).IsEqualTo("INSERT INTO \"Users\" (\"Id\") VALUES (@p0)");
-        var mismatched = Queries.CreateInsert().Into("Users").Values(1, "Ada").Columns("Id");
-        await Assert.That(() => mismatched.Build()).Throws<InvalidOperationException>();
-        await Assert.That(mismatched.Columns("Name").Build().Parameters.Count).IsEqualTo(2);
-        await Assert.That(() => Queries.CreateInsert().Columns("Id").Values(1).Build()).Throws<InvalidOperationException>();
-        await Assert.That(() => Queries.CreateInsert<UserRow>().Build()).Throws<InvalidOperationException>();
+        var mismatched = Queries.CreateInsert().Into("Users").Columns("Id");
+        await Assert.That(() => mismatched.Values(1, "Ada")).Throws<ArgumentException>();
+        await Assert.That(mismatched.Columns("Name").Values(1, "Ada").Build().Parameters.Count).IsEqualTo(2);
+        await Assert.That(() => ((IMultiRowInsertQueryBuilder)Queries.CreateInsert()).Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IMultiRowInsertQueryBuilder<UserRow>)Queries.CreateInsert<UserRow>()).Build()).Throws<InvalidOperationException>();
         await Assert.That(() => Queries.CreateInsert<MappedRow>().Columns(row => row.Ignored)).Throws<ArgumentException>();
 
         var update = Queries.CreateUpdate<MappedRow>().Set(row => row.Id, 70);
@@ -446,16 +485,16 @@ public sealed partial class SelectQueryBuilderTests
             group.Where(row => row.Id, WhereOperator.Equal, 7);
             throw new InvalidOperationException("Callback failed.");
         })).Throws<InvalidOperationException>();
-        await Assert.That(() => update.Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IUpdateReadyQueryBuilder<MappedRow>)update).Build()).Throws<InvalidOperationException>();
         await Assert.That(update.Where(row => row.Id, WhereOperator.Equal, 7).Build().ToString())
             .IsEqualTo("UPDATE \"mapped\"\"rows\" SET \"row_id\" = 70 WHERE \"row_id\" = 7");
-        await Assert.That(() => Queries.CreateUpdate<UserRow>().Where(user => user.Id, WhereOperator.Equal, 1).Build())
+        await Assert.That(() => ((IUpdateFilterQueryBuilder<UserRow>)Queries.CreateUpdate<UserRow>()).Where(user => user.Id, WhereOperator.Equal, 1).Build())
             .Throws<InvalidOperationException>();
-        await Assert.That(() => Queries.CreateDelete().AllowAllRows().Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IDeleteReadyQueryBuilder)Queries.CreateDelete()).AllowAllRows().Build()).Throws<InvalidOperationException>();
         var delete = Queries.CreateDelete<MappedRow>();
         await Assert.That(() => delete.Where(row => row.Ignored, WhereOperator.Equal, "Ignored")).Throws<ArgumentException>();
         await Assert.That(() => delete.Where(row => row.Name.Length, WhereOperator.Equal, 1)).Throws<ArgumentException>();
-        await Assert.That(() => delete.Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IDeleteReadyQueryBuilder<MappedRow>)delete).Build()).Throws<InvalidOperationException>();
     }
 
     private static SqliteConnection CreateMappedWriteDatabase()

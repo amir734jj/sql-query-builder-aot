@@ -25,6 +25,9 @@ Reference [Core](Core/Core.csproj) and import `SqlQueryBuilderAot`:
 
 ```csharp
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -53,10 +56,59 @@ var query = queries.CreateSelect<User>()
 [SQLite/Dapper.AOT sample](Sample/Program.cs).
 
 Names default to class/property names; `[Table]` and `[Column]` override them.
-Selectors must be direct public instance properties, not computed, nested, or `[NotMapped]`.
+Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
 
 For strings, use `CreateSelect().Select("Id", "Name").From("Users")`.
 All factories have typed and string-based versions.
+
+<details>
+<summary>Arithmetic and typed projections</summary>
+
+An aliased numeric selection can use arithmetic:
+
+```csharp
+var nextIds = queries.CreateSelect<User>()
+    .Select(user => user.Id + 1, alias: "NextId")
+    .Build();
+```
+
+Arithmetic projections support numeric properties, literal constants, and `+`,
+`-`, `*`, and `/`. Other expression forms, including captured variables, are
+rejected. SQL arithmetic, including division and overflow, follows the database's
+semantics; it can differ from C#. The alias does not create a C# property.
+
+Use an anonymous type or a result model to reference projected properties:
+
+```csharp
+var projected = queries.CreateSelect<User>()
+    .Select(user => new { Taha = user.Name, NextId = user.Id + 1 })
+    .Where(x => x.NextId, WhereOperator.GreaterThan, 1)
+    .Select(x => x.Taha)
+    .Build();
+
+var dto = queries.CreateSelect<User>()
+    .Select(user => new UserResult { Taha = user.Name, NextId = user.Id + 1 })
+    .OrderBy(x => x.NextId)
+    .Build();
+```
+
+`UserResult` needs public properties matching the initializer. The first typed
+projection snapshots the source query and creates a subquery; subsequent `Where`,
+`OrderBy`, and `Select` reference projected properties. If the second `Select`
+is omitted, all projected properties are returned. Source joins, filters, and
+grouping must be configured before this projection. Projections accept direct
+source properties and numeric arithmetic; unsupported expressions are rejected.
+
+**Breaking change:** to select a single source property without a typed
+projection, use `.Select([user => user.Name])`. This disambiguates it from the
+typed projection overload. Multiple source properties remain
+`.Select(user => user.Id, user => user.Name)`.
+Native AOT preserves public projection properties through the typed overload.
+C# emits expression-tree APIs marked as trimming-sensitive for object projections,
+so publishing code containing these lambdas can still produce IL2026 warnings;
+test the published application for each projection shape.
+
+</details>
 
 ## Factory and caching
 
@@ -67,6 +119,17 @@ mutable builder for each query. Use `new PostgreSqlDialect()` for PostgreSQL.
 schemas, never query SQL or parameter values. [InMemoryQueryCache](Core/Caching/InMemoryQueryCache.cs)
 is thread-safe, shareable across dialects, and retains entries for its lifetime.
 Custom caches must be thread-safe and preserve each key's value type.
+
+<details>
+<summary>Using NoCacheQueryCache</summary>
+
+Use `NoCacheQueryCache` to recompute metadata on every request without caching:
+
+```csharp
+var queries = new SelectQueryBuilder(new SqliteDialect(), new NoCacheQueryCache());
+```
+
+</details>
 
 ## Filtering and SELECT features
 
@@ -80,20 +143,27 @@ Custom caches must be thread-safe and preserve each key's value type.
 - Repeated `OrderBy` calls append keys; ascending is the default.
 - `Distinct()` applies to the complete projection.
 
+<details>
+<summary>Grouped conditions</summary>
+
 Group conditions to control AND/OR precedence:
 
 ```csharp
-var filtered = queries.CreateSelect<User>().Select(user => user.Id)
+var filtered = queries.CreateSelect<User>().Select([user => user.Id])
     .Where(group => group
         .Where(user => user.Name, WhereOperator.Like, "Ada%")
         .OrWhere(user => user.Name, WhereOperator.Like, "Grace%"))
     .Build();
 ```
 
-### JOINs and EXISTS
+</details>
+
+<details>
+<summary>JOINs and EXISTS</summary>
 
 JOINs support `Inner`, `Left`, `Right`, `Full`, and `Cross`. Non-cross joins
-require direct-property equality. Join a model before referencing its columns:
+require direct-property equality. Joined-model projections may be selected before
+the join; filters and grouping still require the model to be joined first:
 
 ```csharp
 [Table("Departments")]
@@ -103,9 +173,9 @@ public class Department
     public string Name { get; set; } = "";
 }
 
-var joined = queries.CreateSelect<User>().Select(user => user.Id)
-    .Join<Department>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+var joined = queries.CreateSelect<User>().Select([user => user.Id])
     .Select<Department>(department => department.Name)
+    .Join<Department>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
     .Build();
 ```
 
@@ -116,7 +186,7 @@ SQLite RIGHT/FULL JOIN requires 3.39+.
 Use `WhereExists`, `WhereNotExists`, and their `OrWhere...` variants:
 
 ```csharp
-var exists = queries.CreateSelect<User>().Select(user => user.Id)
+var exists = queries.CreateSelect<User>().Select([user => user.Id])
     .WhereExists<Department>(
         subquery => subquery.Where(department => department.Name, WhereOperator.Equal, "Engineering"),
         (user, department) => user.DepartmentId == department.Id)
@@ -126,25 +196,41 @@ var exists = queries.CreateSelect<User>().Select(user => user.Id)
 Omit the equality callback for an uncorrelated subquery. String subqueries use
 `From` and `WhereColumns` with distinct aliases; group OR filters to preserve correlation.
 
-### GROUP BY and aggregates
+</details>
+
+<details>
+<summary>GROUP BY and aggregates</summary>
 
 Aggregate functions are Count, Sum, Average, Min, and Max:
 
 ```csharp
 var totals = queries.CreateSelect<User>()
-    .Select(user => user.Name).SelectCount("Total")
+    .Select([user => user.Name]).Select(AggregateFunction.Count, alias: "Total")
     .GroupBy(user => user.Name)
-    .HavingCount(WhereOperator.GreaterThan, 1)
+    .Having(AggregateFunction.Count, WhereOperator.GreaterThan, 1)
     .OrderBy(user => user.Name)
     .Build();
 ```
 
-`SelectAggregate` and `Having` accept a function and column selector.
-`SelectCount()` means COUNT(*); counting a column excludes nulls.
+`Select` and `Having` accept a function and column selector, for example
+`Select(AggregateFunction.Sum, user => user.Id, alias: "TotalIds")`.
+For `COUNT(*)`, use `Select(AggregateFunction.Count)` or
+`Having(AggregateFunction.Count, operator, value)` without a column.
+`Having(column, operator, value)` filters a grouped column without an aggregate;
+the column must appear in `GroupBy`.
+Counting a column excludes nulls.
 Non-aggregate selected/ordered columns must appear in GROUP BY.
 Repeated HAVING conditions use AND.
 
+</details>
+
 ## INSERT, UPDATE, and DELETE
+
+**UPDATE/DELETE require WHERE**, unless explicitly opted into `AllowAllRows()`.
+UPDATE requires at least one `Set` before the filter.
+
+<details>
+<summary>INSERT, UPDATE, and DELETE examples</summary>
 
 ```csharp
 var insert = queries.CreateInsert<User>()
@@ -173,16 +259,20 @@ and `CreateDelete().From(...)`. Chained `Value(column, value)` calls insert one 
 For multiple typed rows, select `Columns` and pass models to `Values`;
 only the selected properties are inserted. Values are captured when `Values`
 is called. The string-based builder uses `Columns` and `Values`, and each row
-must match the insert columns. The fluent interfaces separate single-row and
-multi-row styles; if a caller retains the original builder reference, mixing the
-styles still throws.
+must match the insert columns. Specify the string target with `Into` first.
+The fluent interfaces separate single-row and multi-row styles, require columns
+before rows, and expose `Build` only after values are supplied. `Returning` comes
+after the values. Retained earlier stages cannot be used to mix styles or alter
+rows after `Returning`.
 `Returning` requests inserted columns from SQLite (3.35.0 or later) and PostgreSQL;
 execute the built query as a query to read the returned rows. Custom dialects can
 implement `IInsertReturningDialect` when they support the same syntax.
 
-**UPDATE/DELETE require WHERE**, unless explicitly opted into `AllowAllRows()`.
-This preserves existing filters; callers remain responsible for predicates and
-transactions. Both support groups and EXISTS through group callbacks.
+`AllowAllRows()` preserves existing filters; callers remain responsible for
+predicates and transactions. Neither builder exposes `Build` until a filter or
+`AllowAllRows()` is supplied. Both support groups and EXISTS through group callbacks.
+
+</details>
 
 ## CREATE TABLE
 
@@ -196,6 +286,11 @@ var schema = queries.CreateTable()
     .PrimaryKey("Id").AutoIncrement("Id").Unique("Name")
     .Build();
 ```
+
+The string builder requires a table and at least one column before `Build`.
+
+<details>
+<summary>Schema options and model inference</summary>
 
 - Primary/unique keys can be composite. Primary keys force NOT NULL.
 - Auto-increment requires a single-column integer primary key with no default.
@@ -215,6 +310,8 @@ Typed `Column(property, type, ...)` overrides inferred type/size options;
 other schema methods also accept selectors. Unique/foreign keys are configured
 fluently, not inferred from navigation properties; mark non-scalar properties NotMapped.
 
+</details>
+
 ## Dialects
 
 Built-in dialects are stateless and reusable:
@@ -229,12 +326,17 @@ Built-in dialects are stateless and reusable:
 Both use double-quoted identifiers and named `@p0` parameters. Execute PostgreSQL
 queries through Npgsql, directly or through Dapper.
 
+<details>
+<summary>Custom dialects</summary>
+
 Implement [ISqlDialect](Core/Interfaces/ISqlDialect.cs) to customize identifier
 quoting, parameter names, column types, schema literals, and generated-key clauses.
 Parameter names include their SQL marker and use a zero-based index shared across
 subqueries. Set `AutoIncrementIncludesPrimaryKey` if the generated-key clause
 declares the primary key. Custom dialects must escape SQL correctly and throw for
 unsupported features; they customize SQL details, not clause structure.
+
+</details>
 
 ## Debugging and limitations
 

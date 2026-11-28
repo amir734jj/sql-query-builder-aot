@@ -9,7 +9,7 @@ using SqlQueryBuilderAot.Interfaces;
 
 var cache = new InMemoryQueryCache();
 var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
-await using var connection = new SqliteConnection("Data Source=users2.db");
+await using var connection = new SqliteConnection($"Data Source={Guid.NewGuid()}.db");
 await connection.OpenAsync();
 
 // CREATE TABLE with typed columns, keys, defaults, and a foreign key.
@@ -64,7 +64,7 @@ var update = queries.CreateUpdate<User>()
     .Where(user => user.Id, WhereOperator.Equal, grace.Id)
     .Build();
 Console.WriteLine($"Updated rows: {await ExecuteAsync(update)}");
-
+    
 // SELECT with grouped filters, IN, ordering, and a parameterized query.
 var filtered = queries.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
@@ -76,18 +76,38 @@ var filtered = queries.CreateSelect<User>()
     .Build();
 await ShowRowsAsync("Filtered users", filtered);
 
+var nextIds = queries.CreateSelect<User>()
+    .Select(user => user.Id + 1, alias: "NextId")
+    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .Build();
+await ShowRowsAsync("Next IDs", nextIds);
+
+var projected = queries.CreateSelect<User>()
+    .Select(user => new { Taha = user.Name, NextId = user.Id + 1 })
+    .Where(x => x.NextId, WhereOperator.GreaterThan, 1)
+    .Select(x => x.Taha)
+    .Build();
+await ShowRowsAsync("Projected names", projected);
+
+var dtoProjection = queries.CreateSelect<User>()
+    .Select(user => new UserProjection { Taha = user.Name, NextId = user.Id + 1 })
+    .Where(x => x.NextId, WhereOperator.GreaterThan, 1)
+    .OrderBy(x => x.NextId)
+    .Build();
+await ShowRowsAsync("Projected models", dtoProjection);
+
 // JOIN and correlated EXISTS / NOT EXISTS.
 var joined = queries.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
-    .Join<Badge>(JoinType.Left, (user, badge) => user.Id == badge.UserId)
     .Select<Badge>(badge => badge.Label)
+    .Join<Badge>(JoinType.Left, (user, badge) => user.Id == badge.UserId)
     .Where(user => user.Id, WhereOperator.In, sampleIds)
     .OrderBy(user => user.Id)
     .Build();
 await ShowRowsAsync("Users and badges", joined);
 
 var withBadge = queries.CreateSelect<User>()
-    .Select(user => user.Name)
+    .Select([user => user.Name])
     .Where(user => user.Id, WhereOperator.In, sampleIds)
     .WhereExists<Badge>(badge => badge.Where(item => item.Label, WhereOperator.Equal, "Pioneer"),
         (user, badge) => user.Id == badge.UserId)
@@ -95,7 +115,7 @@ var withBadge = queries.CreateSelect<User>()
 await ShowRowsAsync("Users with a pioneer badge", withBadge);
 
 var withoutBadge = queries.CreateSelect<User>()
-    .Select(user => user.Name)
+    .Select([user => user.Name])
     .Where(user => user.Id, WhereOperator.In, sampleIds)
     .WhereNotExists<Badge>(_ => { }, (user, badge) => user.Id == badge.UserId)
     .Build();
@@ -103,10 +123,10 @@ await ShowRowsAsync("Users without a badge", withoutBadge);
 
 // GROUP BY, aggregate, HAVING, and DISTINCT.
 var totals = queries.CreateSelect<User>()
-    .Select(user => user.Name)
-    .SelectCount("Total")
+    .Select([user => user.Name])
+    .Select(AggregateFunction.Count, alias: "Total")
     .GroupBy(user => user.Name)
-    .HavingCount(WhereOperator.GreaterThanOrEqual, 1)
+    .Having(AggregateFunction.Count, WhereOperator.GreaterThanOrEqual, 1)
     .Where(user => user.Id, WhereOperator.In, sampleIds)
     .OrderBy(user => user.Name)
     .Build();

@@ -39,11 +39,36 @@ internal static class QueryStateValidator
             {
                 throw new InvalidOperationException("Every non-aggregate selected column must appear in GROUP BY.");
             }
+
+            if (grouped && expression.Arithmetic is { } arithmetic)
+            {
+                ValidateGroupedArithmetic(arithmetic, query.GroupBy);
+            }
         }
 
         if (grouped && query.OrderBy.Any(order => !query.GroupBy.Contains(order.Column)))
         {
             throw new InvalidOperationException("Non-aggregate sort columns must appear in GROUP BY.");
+        }
+
+        if (query.Having.Any(term => term.Predicate is WhereCondition
+            { Expression: { Aggregate: null, Column: { } column } } && !query.GroupBy.Contains(column)))
+        {
+            throw new InvalidOperationException("Every non-aggregate HAVING column must appear in GROUP BY.");
+        }
+
+    }
+
+    private static void ValidateGroupedArithmetic(ArithmeticExpression expression, ColumnReference[] groupBy)
+    {
+        switch (expression)
+        {
+            case ArithmeticColumn column when !groupBy.Contains(column.Column):
+                throw new InvalidOperationException("Every non-aggregate selected column must appear in GROUP BY.");
+            case ArithmeticBinary binary:
+                ValidateGroupedArithmetic(binary.Left, groupBy);
+                ValidateGroupedArithmetic(binary.Right, groupBy);
+                break;
         }
     }
 }

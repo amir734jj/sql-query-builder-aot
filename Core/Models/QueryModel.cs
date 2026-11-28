@@ -3,9 +3,15 @@ using SqlQueryBuilderAot.States;
 
 namespace SqlQueryBuilderAot.Models;
 
-internal sealed record ColumnReference(string Name, string? Alias = null);
+internal sealed record ColumnReference(string Name, string? Alias = null, Type? ProjectionSource = null);
 
-internal sealed record SqlExpression(ColumnReference? Column, AggregateFunction? Aggregate = null, string? Alias = null);
+internal sealed record SqlExpression(ColumnReference? Column, AggregateFunction? Aggregate = null, string? Alias = null,
+    ArithmeticExpression? Arithmetic = null);
+
+internal abstract record ArithmeticExpression;
+internal sealed record ArithmeticColumn(ColumnReference Column) : ArithmeticExpression;
+internal sealed record ArithmeticValue(object Value) : ArithmeticExpression;
+internal sealed record ArithmeticBinary(string Operator, ArithmeticExpression Left, ArithmeticExpression Right) : ArithmeticExpression;
 
 internal abstract record WherePredicate;
 

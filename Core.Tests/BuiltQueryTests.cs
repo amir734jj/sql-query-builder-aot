@@ -104,11 +104,11 @@ public sealed class BuiltQueryTests
     [Test]
     public async Task PreviewIncludesNestedExistsAndHavingValues()
     {
-        var query = Queries.CreateSelect<UserRow>().SelectCount()
+        var query = Queries.CreateSelect<UserRow>().Select(AggregateFunction.Count)
             .Where(user => user.Id, WhereOperator.In, new[] { 1, 2 })
             .WhereExists<DepartmentRow>(subquery => subquery
                 .Where(department => department.Name, WhereOperator.Equal, "Engineering"))
-            .HavingCount(WhereOperator.GreaterThan, 1)
+            .Having(AggregateFunction.Count, WhereOperator.GreaterThan, 1)
             .Build();
 
         await Assert.That(query.ToString()).IsEqualTo(

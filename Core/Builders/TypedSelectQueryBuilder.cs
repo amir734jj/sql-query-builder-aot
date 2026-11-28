@@ -3,6 +3,7 @@ using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
@@ -30,14 +31,28 @@ internal sealed partial class TypedSelectQueryBuilder<
         return Select<T>(properties);
     }
 
+    public IProjectedSelectQueryBuilder<TResult> Select<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+        Expression<Func<T, TResult>> projection)
+    {
+        Guard.NotNull(projection);
+        if (_builder.HasColumns)
+        {
+            throw new InvalidOperationException("A typed projection must be the first selection.");
+        }
+
+        var expressions = ProjectionParser<T>.Parse(projection, _context.Cache);
+        var snapshot = _builder.Snapshot(resolveProjectionAlias: GetAlias, projection: expressions);
+        return new ProjectedSelectQueryBuilder<TResult>(snapshot, expressions.Select(expression => expression.Alias!).ToArray(), _context.Dialect);
+    }
+
     public ISelectQueryBuilder<T> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
         params Expression<Func<TSource, object?>>[] properties)
     {
         Guard.NotNull(properties);
-        var alias = GetAlias<TSource>();
         var columns = properties.Select(property =>
-            new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, _context.Cache), alias)).ToArray();
+            new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, _context.Cache), ProjectionSource: typeof(TSource))).ToArray();
         _builder.AddColumns(columns);
         return this;
     }
@@ -213,7 +228,7 @@ internal sealed partial class TypedSelectQueryBuilder<
 
     public IBuiltQuery Build()
     {
-        return _builder.Build();
+        return QueryRenderer.Build(_builder.Snapshot(resolveProjectionAlias: GetAlias), _context.Dialect);
     }
 
     private string GetAlias<TSource>()

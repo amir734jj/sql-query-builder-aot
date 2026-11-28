@@ -53,6 +53,6 @@ internal sealed partial class TypedSelectQueryBuilder<T>
 
     internal QueryState Snapshot()
     {
-        return _builder.Snapshot(forExists: true);
+        return _builder.Snapshot(forExists: true, resolveProjectionAlias: GetAlias);
     }
 }

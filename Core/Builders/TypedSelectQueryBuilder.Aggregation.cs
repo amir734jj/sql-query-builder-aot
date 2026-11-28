@@ -32,24 +32,33 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         return this;
     }
 
-    public ISelectQueryBuilder<T> SelectAggregate<TValue>(AggregateFunction function,
+    public ISelectQueryBuilder<T> Select<TValue>(AggregateFunction function,
         Expression<Func<T, TValue>> property, string? alias = null)
     {
-        return SelectAggregate<T, TValue>(function, property, alias);
+        return Select<T, TValue>(function, property, alias);
     }
 
-    public ISelectQueryBuilder<T> SelectAggregate<
+    public ISelectQueryBuilder<T> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         AggregateFunction function, Expression<Func<TSource, TValue>> property, string? alias = null)
     {
-        var aliasName = GetAlias<TSource>();
-        _builder.AddAggregate(function, new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, _context.Cache), aliasName), alias);
+        _builder.AddAggregate(function, new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, _context.Cache),
+            ProjectionSource: typeof(TSource)), alias);
         return this;
     }
 
-    public ISelectQueryBuilder<T> SelectCount(string? alias = null)
+    public ISelectQueryBuilder<T> Select(AggregateFunction function, string? alias = null)
     {
-        _builder.SelectCount(alias);
+        _builder.Select(function, alias: alias);
+        return this;
+    }
+
+    public ISelectQueryBuilder<T> Select<TValue>(Expression<Func<T, TValue>> expression, string alias)
+    {
+        Guard.NotNull(expression);
+        Guard.NotNullOrWhiteSpace(alias);
+        var arithmetic = ArithmeticProjection<T>.Parse(expression.Body, expression.Parameters[0], _context.Cache);
+        _builder.AddExpression(new SqlExpression(null, Alias: alias, Arithmetic: arithmetic));
         return this;
     }
 
@@ -69,9 +78,26 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         return this;
     }
 
-    public ISelectQueryBuilder<T> HavingCount(WhereOperator @operator, object? value, object? upperBound = null)
+    public ISelectQueryBuilder<T> Having(AggregateFunction function, WhereOperator @operator, object? value,
+        object? upperBound = null)
     {
-        _builder.HavingCount(@operator, value, upperBound);
+        _builder.Having(function, @operator, value, upperBound: upperBound);
+        return this;
+    }
+
+    public ISelectQueryBuilder<T> Having<TValue>(Expression<Func<T, TValue>> property,
+        WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return Having<T, TValue>(property, @operator, value, upperBound);
+    }
+
+    public ISelectQueryBuilder<T> Having<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
+        Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        var alias = GetAlias<TSource>();
+        _builder.AddHaving(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, _context.Cache), alias),
+            @operator, value, upperBound);
         return this;
     }
 }

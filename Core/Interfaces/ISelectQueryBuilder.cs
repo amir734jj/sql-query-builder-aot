@@ -14,14 +14,12 @@ public interface ISelectQueryBuilder
 
     ISelectQueryBuilder GroupBy(params string[] columns);
 
-    ISelectQueryBuilder SelectAggregate(AggregateFunction function, string? column = null, string? alias = null);
-
-    ISelectQueryBuilder SelectCount(string? alias = null);
+    ISelectQueryBuilder Select(AggregateFunction function, string? column = null, string? alias = null);
 
     ISelectQueryBuilder Having(AggregateFunction function, WhereOperator @operator, object? value,
         string? column = null, object? upperBound = null);
 
-    ISelectQueryBuilder HavingCount(WhereOperator @operator, object? value, object? upperBound = null);
+    ISelectQueryBuilder Having(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     ISelectQueryBuilder WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
         string? leftAlias = null, string? rightAlias = null);
@@ -62,14 +60,20 @@ public interface ISelectQueryBuilder<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
         params Expression<Func<TSource, object?>>[] properties);
 
-    ISelectQueryBuilder<T> SelectAggregate<TValue>(AggregateFunction function,
+    ISelectQueryBuilder<T> Select<TValue>(AggregateFunction function,
         Expression<Func<T, TValue>> property, string? alias = null);
 
-    ISelectQueryBuilder<T> SelectAggregate<
+    ISelectQueryBuilder<T> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         AggregateFunction function, Expression<Func<TSource, TValue>> property, string? alias = null);
 
-    ISelectQueryBuilder<T> SelectCount(string? alias = null);
+    ISelectQueryBuilder<T> Select(AggregateFunction function, string? alias = null);
+
+    ISelectQueryBuilder<T> Select<TValue>(Expression<Func<T, TValue>> expression, string alias);
+
+    IProjectedSelectQueryBuilder<TResult> Select<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+        Expression<Func<T, TResult>> projection);
 
     ISelectQueryBuilder<T> Having<TValue>(AggregateFunction function, Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value, object? upperBound = null);
@@ -79,7 +83,16 @@ public interface ISelectQueryBuilder<
         AggregateFunction function, Expression<Func<TSource, TValue>> property,
         WhereOperator @operator, object? value, object? upperBound = null);
 
-    ISelectQueryBuilder<T> HavingCount(WhereOperator @operator, object? value, object? upperBound = null);
+    ISelectQueryBuilder<T> Having(AggregateFunction function, WhereOperator @operator, object? value,
+        object? upperBound = null);
+
+    ISelectQueryBuilder<T> Having<TValue>(Expression<Func<T, TValue>> property,
+        WhereOperator @operator, object? value = null, object? upperBound = null);
+
+    ISelectQueryBuilder<T> Having<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
+        Expression<Func<TSource, TValue>> property,
+        WhereOperator @operator, object? value = null, object? upperBound = null);
 
     ISelectQueryBuilder<T> WhereExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(

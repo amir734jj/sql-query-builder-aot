@@ -8,7 +8,8 @@ using SqlQueryBuilderAot.Utilities;
 
 namespace SqlQueryBuilderAot.Builders;
 
-internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
+internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder, IUpdateSetQueryBuilder,
+    IUpdateAssignmentsQueryBuilder, IUpdateReadyQueryBuilder
 {
     private readonly WriteQueryState _state;
     private readonly List<(string Column, object? Value)> _assignments = [];
@@ -20,14 +21,19 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
         _state = state;
     }
 
-    public IUpdateQueryBuilder Table(string table)
+    public IUpdateSetQueryBuilder Table(string table)
     {
         _state.SetTable(table);
         return this;
     }
 
-    public IUpdateQueryBuilder Set(string column, object? value)
+    public IUpdateAssignmentsQueryBuilder Set(string column, object? value)
     {
+        if (_state.HasFilterOrAllRows)
+        {
+            throw new InvalidOperationException("SET assignments cannot be added after the update filter.");
+        }
+
         Guard.NotNullOrWhiteSpace(column);
         if (_assignments.Any(assignment => assignment.Column == column))
         {
@@ -38,41 +44,41 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
         return this;
     }
 
-    public IUpdateQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IUpdateReadyQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         return AndWhere(column, @operator, value, upperBound);
     }
 
-    public IUpdateQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IUpdateReadyQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Conditions.Where(column, @operator, value, upperBound);
         return this;
     }
 
-    public IUpdateQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IUpdateReadyQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Conditions.OrWhere(column, @operator, value, upperBound);
         return this;
     }
 
-    public IUpdateQueryBuilder Where(Action<IWhereGroup> configure)
+    public IUpdateReadyQueryBuilder Where(Action<IWhereGroup> configure)
     {
         return AndWhere(configure);
     }
 
-    public IUpdateQueryBuilder AndWhere(Action<IWhereGroup> configure)
+    public IUpdateReadyQueryBuilder AndWhere(Action<IWhereGroup> configure)
     {
         _state.AddGroup(configure, false);
         return this;
     }
 
-    public IUpdateQueryBuilder OrWhere(Action<IWhereGroup> configure)
+    public IUpdateReadyQueryBuilder OrWhere(Action<IWhereGroup> configure)
     {
         _state.AddGroup(configure, true);
         return this;
     }
 
-    public IUpdateQueryBuilder AllowAllRows()
+    public IUpdateReadyQueryBuilder AllowAllRows()
     {
         _state.AllowAllRows();
         return this;
@@ -91,7 +97,8 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
 }
 
 internal sealed class TypedUpdateQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IUpdateQueryBuilder<T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> :
+    IUpdateQueryBuilder<T>, IUpdateAssignmentsQueryBuilder<T>, IUpdateReadyQueryBuilder<T>
 {
     private readonly TypedWriteQueryState<T> _state;
     private readonly StringUpdateQueryBuilder _builder;
@@ -102,50 +109,50 @@ internal sealed class TypedUpdateQueryBuilder<
         _builder = new StringUpdateQueryBuilder(_state.State);
     }
 
-    public IUpdateQueryBuilder<T> Set<TValue>(Expression<Func<T, TValue>> property, TValue value)
+    public IUpdateAssignmentsQueryBuilder<T> Set<TValue>(Expression<Func<T, TValue>> property, TValue value)
     {
         _builder.Set(ModelMetadata<T>.GetColumnName(property, _state.State.Context.Cache), value);
         return this;
     }
 
-    public IUpdateQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
+    public IUpdateReadyQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         return AndWhere(property, @operator, value, upperBound);
     }
 
-    public IUpdateQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
+    public IUpdateReadyQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Where(property, @operator, value, upperBound, false);
         return this;
     }
 
-    public IUpdateQueryBuilder<T> OrWhere<TValue>(Expression<Func<T, TValue>> property,
+    public IUpdateReadyQueryBuilder<T> OrWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Where(property, @operator, value, upperBound, true);
         return this;
     }
 
-    public IUpdateQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
+    public IUpdateReadyQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
     {
         return AndWhere(configure);
     }
 
-    public IUpdateQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
+    public IUpdateReadyQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
     {
         _state.AddGroup(configure, false);
         return this;
     }
 
-    public IUpdateQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure)
+    public IUpdateReadyQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure)
     {
         _state.AddGroup(configure, true);
         return this;
     }
 
-    public IUpdateQueryBuilder<T> AllowAllRows()
+    public IUpdateReadyQueryBuilder<T> AllowAllRows()
     {
         _state.State.AllowAllRows();
         return this;

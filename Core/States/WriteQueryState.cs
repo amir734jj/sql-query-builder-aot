@@ -21,6 +21,7 @@ internal sealed class WriteQueryState
     }
 
     internal WhereGroup Conditions { get; }
+    internal bool HasFilterOrAllRows => Conditions.Terms.Count > 0 || _allowAllRows;
 
     internal void SetTable(string table)
     {

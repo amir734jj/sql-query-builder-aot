@@ -7,7 +7,7 @@ using SqlQueryBuilderAot.States;
 
 namespace SqlQueryBuilderAot.Builders;
 
-internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
+internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder, IDeleteReadyQueryBuilder
 {
     private readonly WriteQueryState _state;
 
@@ -16,47 +16,47 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
         _state = new WriteQueryState(context);
     }
 
-    public IDeleteQueryBuilder From(string table)
+    public IDeleteFilterQueryBuilder From(string table)
     {
         _state.SetTable(table);
         return this;
     }
 
-    public IDeleteQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IDeleteReadyQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         return AndWhere(column, @operator, value, upperBound);
     }
 
-    public IDeleteQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IDeleteReadyQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Conditions.Where(column, @operator, value, upperBound);
         return this;
     }
 
-    public IDeleteQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IDeleteReadyQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Conditions.OrWhere(column, @operator, value, upperBound);
         return this;
     }
 
-    public IDeleteQueryBuilder Where(Action<IWhereGroup> configure)
+    public IDeleteReadyQueryBuilder Where(Action<IWhereGroup> configure)
     {
         return AndWhere(configure);
     }
 
-    public IDeleteQueryBuilder AndWhere(Action<IWhereGroup> configure)
+    public IDeleteReadyQueryBuilder AndWhere(Action<IWhereGroup> configure)
     {
         _state.AddGroup(configure, false);
         return this;
     }
 
-    public IDeleteQueryBuilder OrWhere(Action<IWhereGroup> configure)
+    public IDeleteReadyQueryBuilder OrWhere(Action<IWhereGroup> configure)
     {
         _state.AddGroup(configure, true);
         return this;
     }
 
-    public IDeleteQueryBuilder AllowAllRows()
+    public IDeleteReadyQueryBuilder AllowAllRows()
     {
         _state.AllowAllRows();
         return this;
@@ -70,7 +70,8 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
 }
 
 internal sealed class TypedDeleteQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDeleteQueryBuilder<T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> :
+    IDeleteQueryBuilder<T>, IDeleteReadyQueryBuilder<T>
 {
     private readonly TypedWriteQueryState<T> _state;
 
@@ -79,44 +80,44 @@ internal sealed class TypedDeleteQueryBuilder<
         _state = new TypedWriteQueryState<T>(context);
     }
 
-    public IDeleteQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
+    public IDeleteReadyQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         return AndWhere(property, @operator, value, upperBound);
     }
 
-    public IDeleteQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
+    public IDeleteReadyQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Where(property, @operator, value, upperBound, false);
         return this;
     }
 
-    public IDeleteQueryBuilder<T> OrWhere<TValue>(Expression<Func<T, TValue>> property,
+    public IDeleteReadyQueryBuilder<T> OrWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _state.Where(property, @operator, value, upperBound, true);
         return this;
     }
 
-    public IDeleteQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
+    public IDeleteReadyQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
     {
         return AndWhere(configure);
     }
 
-    public IDeleteQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
+    public IDeleteReadyQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
     {
         _state.AddGroup(configure, false);
         return this;
     }
 
-    public IDeleteQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure)
+    public IDeleteReadyQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure)
     {
         _state.AddGroup(configure, true);
         return this;
     }
 
-    public IDeleteQueryBuilder<T> AllowAllRows()
+    public IDeleteReadyQueryBuilder<T> AllowAllRows()
     {
         _state.State.AllowAllRows();
         return this;

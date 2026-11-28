@@ -56,15 +56,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public ISelectQueryBuilder SelectAggregate(AggregateFunction function, string? column = null, string? alias = null)
+    public ISelectQueryBuilder Select(AggregateFunction function, string? column = null, string? alias = null)
     {
         AddAggregate(function, column is null ? null : new ColumnReference(column), alias);
         return this;
-    }
-
-    public ISelectQueryBuilder SelectCount(string? alias = null)
-    {
-        return SelectAggregate(AggregateFunction.Count, alias: alias);
     }
 
     public ISelectQueryBuilder Having(AggregateFunction function, WhereOperator @operator, object? value,
@@ -74,9 +69,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public ISelectQueryBuilder HavingCount(WhereOperator @operator, object? value, object? upperBound = null)
+    public ISelectQueryBuilder Having(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
-        return Having(AggregateFunction.Count, @operator, value, upperBound: upperBound);
+        AddHaving(new ColumnReference(column), @operator, value, upperBound);
+        return this;
     }
 
     public ISelectQueryBuilder WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
@@ -157,7 +153,8 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return QueryRenderer.Build(Snapshot(), _context.Dialect);
     }
 
-    internal QueryState Snapshot(bool forExists = false)
+    internal QueryState Snapshot(bool forExists = false, Func<Type, string>? resolveProjectionAlias = null,
+        IReadOnlyList<SqlExpression>? projection = null)
     {
         if (_table is null)
         {
@@ -192,9 +189,43 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             conditions = exclusions.ToArray();
         }
 
+        var columns = (projection ?? _columns).Select(expression =>
+        {
+            ColumnReference ResolveColumn(ColumnReference column)
+            {
+                if (column.ProjectionSource is not { } source)
+                {
+                    return column;
+                }
+
+                if (resolveProjectionAlias is null)
+                {
+                    throw new InvalidOperationException("A typed projection requires an alias resolver.");
+                }
+
+                return new ColumnReference(column.Name, resolveProjectionAlias(source));
+            }
+
+            ArithmeticExpression ResolveArithmetic(ArithmeticExpression node)
+            {
+                return node switch
+                {
+                    ArithmeticColumn item => new ArithmeticColumn(ResolveColumn(item.Column)),
+                    ArithmeticBinary item => new ArithmeticBinary(item.Operator, ResolveArithmetic(item.Left), ResolveArithmetic(item.Right)),
+                    ArithmeticValue => node,
+                    _ => throw new InvalidOperationException("Unknown arithmetic expression.")
+                };
+            }
+
+            return expression with
+            {
+                Column = expression.Column is null ? null : ResolveColumn(expression.Column),
+                Arithmetic = expression.Arithmetic is null ? null : ResolveArithmetic(expression.Arithmetic)
+            };
+        }).ToArray();
         var query = new QueryState(
             _table, _alias, _forceAlias || _joins.Count > 0 || QueryStateValidator.HasCorrelation(_conditions.Terms),
-            _distinct, _columns.ToArray(), _joins.ToArray(), conditions,
+            _distinct, columns, _joins.ToArray(), conditions,
             _groupBy.ToArray(), _having.Terms.ToArray(), _orderBy.ToArray());
         QueryStateValidator.Validate(query, forExists);
         return query;
@@ -222,6 +253,13 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _columns.AddRange(columns.Select(column => new SqlExpression(column)));
     }
 
+    internal void AddExpression(SqlExpression expression)
+    {
+        _columns.Add(expression);
+    }
+
+    internal bool HasColumns => _columns.Count != 0;
+
     internal void AddAggregate(AggregateFunction function, ColumnReference? column, string? alias)
     {
         _columns.Add(AggregateExpression.Create(function, column, alias));
@@ -231,6 +269,11 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     {
         _having.AddPredicate(WhereCondition.Create(AggregateExpression.Create(function, column), @operator, value,
             upperBound));
+    }
+
+    internal void AddHaving(ColumnReference column, WhereOperator @operator, object? value, object? upperBound)
+    {
+        _having.AddPredicate(WhereCondition.Create(column, @operator, value, upperBound));
     }
 
     internal void AddGroupBy(ColumnReference[] columns)
