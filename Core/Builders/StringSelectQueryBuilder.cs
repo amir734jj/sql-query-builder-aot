@@ -123,7 +123,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public IBuiltQuery Build() => _context.Build("SELECT", () => QueryRenderer.Build(Snapshot(), _context.Dialect));
+    public IBuiltQuery Build() => QueryRenderer.Build(Snapshot(), _context.Dialect);
 
     internal QueryState Snapshot(bool forExists = false)
     {

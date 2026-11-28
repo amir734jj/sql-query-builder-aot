@@ -104,11 +104,11 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder
         return this;
     }
 
-    public IBuiltQuery Build() => _context.Build("CREATE TABLE", () =>
+    public IBuiltQuery Build()
     {
         _state.Validate();
         return CreateTableQueryRenderer.Build(_state, _context.Dialect);
-    });
+    }
 
     private static string[] ValidateNames(string[] columns)
     {

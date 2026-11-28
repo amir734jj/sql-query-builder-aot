@@ -58,18 +58,15 @@ Selectors must be direct public instance properties, not computed, nested, or `[
 For strings, use `CreateSelect().Select("Id", "Name").From("Users")`.
 All factories have typed and string-based versions.
 
-## Factory, caching, and logging
+## Factory and caching
 
-Reuse `SelectQueryBuilder(dialect, cache, logger = null)`, but create a separate
+Reuse `SelectQueryBuilder(dialect, cache)`, but create a separate
 mutable builder for each query. Use `new PostgreSqlDialect()` for PostgreSQL.
 
 [IQueryCache](Core/Interfaces/IQueryCache.cs) caches model mappings and inferred
 schemas, never query SQL or parameter values. [InMemoryQueryCache](Core/Caching/InMemoryQueryCache.cs)
 is thread-safe, shareable across dialects, and retains entries for its lifetime.
 Custom caches must be thread-safe and preserve each key's value type.
-
-An optional `Microsoft.Extensions.Logging.ILogger` logs Build failures without
-SQL, values, or exception messages; errors are rethrown. Successful builds are silent.
 
 ## Filtering and SELECT features
 

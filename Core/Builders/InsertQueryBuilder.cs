@@ -53,7 +53,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder
         return this;
     }
 
-    public IBuiltQuery Build() => _context.Build("INSERT", () =>
+    public IBuiltQuery Build()
     {
         if (_table is null)
         {
@@ -71,7 +71,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder
         }
 
         return WriteQueryRenderer.Insert(_table, _columns, _rows, _context.Dialect);
-    });
+    }
 }
 
 internal sealed class TypedInsertQueryBuilder<

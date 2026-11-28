@@ -1,8 +1,6 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using Microsoft.Extensions.Logging;
 using SqlQueryBuilderAot;
 
 namespace Core.Tests;
@@ -92,10 +90,9 @@ public sealed class QueryFactoryTests
     }
 
     [Test]
-    public async Task EveryBuilderLogsBuildFailuresOnceAndSuccessesAreSilent()
+    public async Task EveryBuilderPropagatesBuildFailures()
     {
-        var logger = new RecordingLogger();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new InMemoryQueryCache(), logger);
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new InMemoryQueryCache());
         Func<IBuiltQuery>[] failures =
         [
             () => factory.CreateSelect().Build(),
@@ -113,23 +110,13 @@ public sealed class QueryFactoryTests
         {
             await Assert.That(build).Throws<InvalidOperationException>();
         }
-
-        factory.CreateSelect<CachedRow>().Select(row => row.Id).Build();
-        await Assert.That(logger.Entries.Count).IsEqualTo(failures.Length);
-        foreach (var entry in logger.Entries)
-        {
-            await Assert.That(entry.Level).IsEqualTo(LogLevel.Error);
-            await Assert.That(entry.Message.Contains("private-value")).IsFalse();
-            await Assert.That(entry.Error is null).IsTrue();
-        }
     }
 
     [Test]
-    public async Task RendererExceptionsAreRethrownWithoutLoggingSensitiveMessages()
+    public async Task RendererExceptionsArePropagatedUnchanged()
     {
-        var logger = new RecordingLogger();
         var dialect = new FailingLiteralDialect();
-        var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache(), logger);
+        var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache());
         var builder = factory.CreateTable().Table("Rows").Column("Name", ColumnType.Text)
             .Default("Name", "secret-default");
         NotSupportedException? caught = null;
@@ -143,12 +130,6 @@ public sealed class QueryFactoryTests
         }
 
         await Assert.That(ReferenceEquals(caught, dialect.Failure)).IsTrue();
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
-        var entry = logger.Entries.Single();
-        await Assert.That(entry.Message.Contains("CREATE TABLE")).IsTrue();
-        await Assert.That(entry.Message.Contains("NotSupportedException")).IsTrue();
-        await Assert.That(entry.Message.Contains("secret-default")).IsFalse();
-        await Assert.That(entry.Error is null).IsTrue();
     }
 
     private sealed class CountingCache : IQueryCache
@@ -163,19 +144,6 @@ public sealed class QueryFactoryTests
                 Interlocked.Increment(ref _initializations);
                 return valueFactory();
             });
-    }
-
-    private sealed record LogEntry(LogLevel Level, string Message, Exception? Error);
-
-    private sealed class RecordingLogger : ILogger
-    {
-        internal ConcurrentQueue<LogEntry> Entries { get; } = new();
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
-            Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Enqueue(new LogEntry(logLevel, formatter(state, exception), exception));
     }
 
     private sealed class FailingLiteralDialect : ISqlDialect

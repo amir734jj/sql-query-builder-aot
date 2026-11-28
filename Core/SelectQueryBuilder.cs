@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.Extensions.Logging;
 
 namespace SqlQueryBuilderAot;
 
@@ -7,11 +6,11 @@ public sealed class SelectQueryBuilder
 {
     private readonly QueryBuilderContext _context;
 
-    public SelectQueryBuilder(ISqlDialect dialect, IQueryCache cache, ILogger? logger = null)
+    public SelectQueryBuilder(ISqlDialect dialect, IQueryCache cache)
     {
         Guard.NotNull(dialect);
         Guard.NotNull(cache);
-        _context = new QueryBuilderContext(dialect, cache, logger);
+        _context = new QueryBuilderContext(dialect, cache);
     }
 
     public ICreateTableQueryBuilder CreateTable() => new StringCreateTableQueryBuilder(_context);

@@ -65,7 +65,7 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
         return this;
     }
 
-    public IBuiltQuery Build() => _state.Context.Build("UPDATE", () =>
+    public IBuiltQuery Build()
     {
         var table = _state.ValidateFilteredWrite();
         if (_assignments.Count == 0)
@@ -74,7 +74,7 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
         }
 
         return WriteQueryRenderer.Update(table, _assignments, _state.Conditions.Terms.ToArray(), _state.Context.Dialect);
-    });
+    }
 }
 
 internal sealed class TypedUpdateQueryBuilder<

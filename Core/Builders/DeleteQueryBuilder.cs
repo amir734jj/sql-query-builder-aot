@@ -50,8 +50,8 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
         return this;
     }
 
-    public IBuiltQuery Build() => _state.Context.Build("DELETE", () =>
-        WriteQueryRenderer.Delete(_state.ValidateFilteredWrite(), _state.Conditions.Terms.ToArray(), _state.Context.Dialect));
+    public IBuiltQuery Build() =>
+        WriteQueryRenderer.Delete(_state.ValidateFilteredWrite(), _state.Conditions.Terms.ToArray(), _state.Context.Dialect);
 }
 
 internal sealed class TypedDeleteQueryBuilder<
@@ -99,6 +99,6 @@ internal sealed class TypedDeleteQueryBuilder<
         return this;
     }
 
-    public IBuiltQuery Build() => _state.State.Context.Build("DELETE", () =>
-        WriteQueryRenderer.Delete(_state.State.ValidateFilteredWrite(), _state.State.Conditions.Terms.ToArray(), _state.State.Context.Dialect));
+    public IBuiltQuery Build() =>
+        WriteQueryRenderer.Delete(_state.State.ValidateFilteredWrite(), _state.State.Conditions.Terms.ToArray(), _state.State.Context.Dialect);
 }
