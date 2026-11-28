@@ -5,6 +5,9 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class QueryStateValidator
 {
+    /// <summary>
+    /// Checks whether conditions contain a correlated subquery.
+    /// </summary>
     internal static bool HasCorrelation(IReadOnlyList<WhereTerm> terms)
     {
         return terms.Any(term => term.Predicate switch
@@ -15,6 +18,9 @@ internal static class QueryStateValidator
         });
     }
 
+    /// <summary>
+    /// Validates projections, grouping, and HAVING rules for a SELECT.
+    /// </summary>
     internal static void Validate(QueryState query, bool forExists)
     {
         if (query.Columns.Length == 0 && !forExists)
@@ -59,6 +65,9 @@ internal static class QueryStateValidator
 
     }
 
+    /// <summary>
+    /// Ensures columns in a grouped arithmetic expression appear in GROUP BY.
+    /// </summary>
     private static void ValidateGroupedArithmetic(ArithmeticExpression expression, ColumnReference[] groupBy)
     {
         switch (expression)

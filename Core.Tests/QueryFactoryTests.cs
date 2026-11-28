@@ -12,6 +12,17 @@ namespace Core.Tests;
 public sealed class QueryFactoryTests
 {
     [Test]
+    public async Task InMemoryCacheRejectsNullFactoriesAndIncompatibleKeyTypes()
+    {
+        var cache = new InMemoryQueryCache();
+        await Assert.That(() => cache.GetOrAdd<object>("null", () => null!)).Throws<InvalidOperationException>();
+        await Assert.That(() => cache.GetOrAdd<object>("null", () => new object())).Throws<InvalidOperationException>();
+        var cached = cache.GetOrAdd("key", () => "first");
+        await Assert.That(cached).IsEqualTo("first");
+        await Assert.That(() => cache.GetOrAdd("key", () => new System.Text.StringBuilder())).Throws<InvalidOperationException>();
+    }
+
+    [Test]
     public async Task NoCacheInvokesFactoryOnEveryCallAndWorksWithQueries()
     {
         var cache = new NoCacheQueryCache();

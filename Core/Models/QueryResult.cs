@@ -7,6 +7,9 @@ internal sealed record BuiltQuery(string Sql, IReadOnlyList<QueryParameter> Quer
 {
     public IReadOnlyList<IQueryParameter> Parameters => QueryParameters;
 
+    /// <summary>
+    /// Returns a diagnostic SQL preview with formatted values; do not execute this preview.
+    /// </summary>
     public override string ToString()
     {
         return SqlDebugView.Format(Sql, QueryParameters);

@@ -2,6 +2,9 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class HexEncoding
 {
+    /// <summary>
+    /// Encodes bytes as hexadecimal characters.
+    /// </summary>
     internal static string Encode(byte[] bytes)
     {
         return string.Create(checked(bytes.Length * 2), bytes, static (text, values) =>

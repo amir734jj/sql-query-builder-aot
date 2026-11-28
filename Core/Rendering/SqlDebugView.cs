@@ -8,6 +8,9 @@ namespace SqlQueryBuilderAot.Rendering;
 
 internal static class SqlDebugView
 {
+    /// <summary>
+    /// Replaces parameter placeholders with diagnostic values at their recorded offsets.
+    /// </summary>
     internal static string Format(string sql, IReadOnlyList<QueryParameter> parameters)
     {
         if (parameters.Count == 0)
@@ -27,6 +30,9 @@ internal static class SqlDebugView
         return preview.Append(sql, offset, sql.Length - offset).ToString();
     }
 
+    /// <summary>
+    /// Formats a parameter value for a diagnostic SQL preview.
+    /// </summary>
     private static string FormatValue(object value)
     {
         return value switch
@@ -57,6 +63,9 @@ internal static class SqlDebugView
         };
     }
 
+    /// <summary>
+    /// Quotes a string for a diagnostic SQL preview.
+    /// </summary>
     private static string Quote(string value)
     {
         return SqlLiteral.Quote(value);

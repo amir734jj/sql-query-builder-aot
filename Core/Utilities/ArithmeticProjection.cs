@@ -8,6 +8,9 @@ namespace SqlQueryBuilderAot.Utilities;
 internal static class ArithmeticProjection<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>
+    /// Parses supported numeric operations, constants, and model properties into an arithmetic expression.
+    /// </summary>
     internal static ArithmeticExpression Parse(Expression body, ParameterExpression parameter, IQueryCache cache)
     {
         if (body is BinaryExpression binary
@@ -40,6 +43,9 @@ internal static class ArithmeticProjection<
         throw new ArgumentException("Only numeric properties, numeric constants, and +, -, *, / are supported.", nameof(body));
     }
 
+    /// <summary>
+    /// Checks whether a type is supported in arithmetic projections.
+    /// </summary>
     private static bool IsNumeric(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;

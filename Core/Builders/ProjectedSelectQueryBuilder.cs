@@ -18,6 +18,9 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     private readonly List<WhereTerm> _conditions = [];
     private readonly List<(ColumnReference Column, string Direction)> _orderBy = [];
 
+    /// <summary>
+    /// Initializes an outer SELECT over the supplied typed projection.
+    /// </summary>
     internal ProjectedSelectQueryBuilder(QueryState source, string[] aliases, ISqlDialect dialect)
     {
         _source = source;
@@ -25,6 +28,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
         _aliases = new HashSet<string>(aliases, StringComparer.Ordinal);
     }
 
+    /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties)
     {
         Guard.NotNull(properties);
@@ -38,18 +42,24 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
         return this;
     }
 
+    /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null) =>
         AddCondition(property, @operator, value, upperBound, false);
 
+    /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null) =>
         AddCondition(property, @operator, value, upperBound, false);
 
+    /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> OrWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null) =>
         AddCondition(property, @operator, value, upperBound, true);
 
+    /// <summary>
+    /// Adds a condition on a projected property to the outer query.
+    /// </summary>
     private IProjectedSelectQueryBuilder<T> AddCondition<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value, object? upperBound, bool isOr)
     {
@@ -57,6 +67,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
         return this;
     }
 
+    /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> OrderBy<TValue>(Expression<Func<T, TValue>> property,
         SortDirection direction = SortDirection.Ascending)
     {
@@ -71,6 +82,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
         return this;
     }
 
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         var columns = _columns.Count == 0
@@ -81,6 +93,9 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
         return QueryRenderer.Build(query, _dialect);
     }
 
+    /// <summary>
+    /// Resolves and validates a property present in the projection.
+    /// </summary>
     private ColumnReference GetColumn<TValue>(Expression<Func<T, TValue>> property)
     {
         Guard.NotNull(property);

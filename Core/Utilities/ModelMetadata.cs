@@ -10,17 +10,26 @@ namespace SqlQueryBuilderAot.Utilities;
 internal static class ModelMetadata<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>
+    /// Retrieves or creates the cached metadata for the model.
+    /// </summary>
     private static CachedModelMetadata Get(IQueryCache cache)
     {
         return cache.GetOrAdd(typeof(ModelMetadata<T>),
             static () => new CachedModelMetadata(ReadTableName, ReadColumn));
     }
 
+    /// <summary>
+    /// Returns the model&apos;s mapped table name.
+    /// </summary>
     internal static string GetTableName(IQueryCache cache)
     {
         return Get(cache).TableName;
     }
 
+    /// <summary>
+    /// Reads the table mapping or uses the model type name.
+    /// </summary>
     private static string ReadTableName()
     {
         var table = typeof(T).GetCustomAttribute<TableAttribute>();
@@ -32,23 +41,35 @@ internal static class ModelMetadata<
         return table?.Name ?? typeof(T).Name;
     }
 
+    /// <summary>
+    /// Resolves a mapped column name from a model property.
+    /// </summary>
     internal static string GetColumnName<TValue>(Expression<Func<T, TValue>> selector, IQueryCache cache)
     {
         var property = GetProperty(selector);
         return Get(cache).GetColumnName(property.Name);
     }
 
+    /// <summary>
+    /// Resolves a mapped column name from a model property.
+    /// </summary>
     internal static string GetColumnName(Expression body, ParameterExpression parameter, IQueryCache cache)
     {
         return Get(cache).GetColumnName(GetProperty(body, parameter).Name);
     }
 
+    /// <summary>
+    /// Extracts a direct public instance property from a selector.
+    /// </summary>
     internal static PropertyInfo GetProperty<TValue>(Expression<Func<T, TValue>> selector)
     {
         Guard.NotNull(selector);
         return GetProperty(selector.Body, selector.Parameters[0]);
     }
 
+    /// <summary>
+    /// Extracts a direct public instance property from a selector.
+    /// </summary>
     private static PropertyInfo GetProperty(Expression body, ParameterExpression parameter)
     {
         if (body is UnaryExpression { NodeType: ExpressionType.Convert } conversion
@@ -70,6 +91,9 @@ internal static class ModelMetadata<
         return selected;
     }
 
+    /// <summary>
+    /// Reads a model property&apos;s column mapping and exclusion metadata.
+    /// </summary>
     private static ModelColumnMetadata ReadColumn(string name)
     {
         // Resolve through the annotated model type so trimming preserves attribute metadata.
@@ -80,6 +104,9 @@ internal static class ModelMetadata<
             notMapped);
     }
 
+    /// <summary>
+    /// Resolves a mapped column name from a model property.
+    /// </summary>
     internal static string GetColumnName(PropertyInfo property)
     {
         if (property.IsDefined(typeof(NotMappedAttribute)))

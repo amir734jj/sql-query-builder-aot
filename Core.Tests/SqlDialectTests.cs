@@ -11,6 +11,103 @@ namespace Core.Tests;
 public sealed class SqlDialectTests
 {
     [Test]
+    public async Task MySqlDialectRendersQueriesAcrossBuilders()
+    {
+        var queries = BuildQueries(new MySqlDialect());
+        string[] expected =
+        [
+            "SELECT `Id` FROM `Users` WHERE EXISTS (SELECT 1 FROM `Departments` WHERE `label` = @p0)",
+            "SELECT `Id` FROM `Users` WHERE EXISTS (SELECT 1 FROM `Departments` WHERE `label` = @p0)",
+            "INSERT INTO `Users` (`Name`) VALUES (@p0)",
+            "INSERT INTO `Users` (`Name`) VALUES (@p0)",
+            "UPDATE `Users` SET `Name` = @p0",
+            "UPDATE `Users` SET `Name` = @p0",
+            "DELETE FROM `Users` WHERE `Name` = @p0",
+            "DELETE FROM `Users` WHERE `Name` = @p0"
+        ];
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE Users (Id INTEGER PRIMARY KEY, Name TEXT); CREATE TABLE Departments (label TEXT); INSERT INTO Departments VALUES ('Ada')";
+        command.ExecuteNonQuery();
+        for (var index = 0; index < queries.Length; index++)
+        {
+            await Assert.That(queries[index].Sql).IsEqualTo(expected[index]);
+            await Assert.That(queries[index].Parameters[0].Value).IsEqualTo("Ada");
+            command.CommandText = queries[index].Sql;
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("@p0", "Ada");
+            command.ExecuteNonQuery();
+        }
+    }
+
+    [Test]
+    public async Task MySqlRejectsUnsupportedFeaturesWithoutMutatingQueries()
+    {
+        var factory = new SelectQueryBuilder(new MySqlDialect(), new InMemoryQueryCache());
+        var select = factory.CreateSelect<UserRow>().Select([user => user.Id]);
+        await Assert.That(() => select.Join<DepartmentRow>(JoinType.Full,
+            (user, department) => user.DepartmentId == department.Id)).Throws<NotSupportedException>();
+        await Assert.That(select.Join<DepartmentRow>(JoinType.Left,
+            (user, department) => user.DepartmentId == department.Id).Build().Sql.Contains("LEFT JOIN")).IsTrue();
+        await Assert.That(() => factory.CreateInsert<UserRow>().Value(user => user.Name, "Ada")
+            .Returning(user => user.Id).Build()).Throws<NotSupportedException>();
+        await Assert.That(() => factory.CreateTable().Table("T").Column("Name", ColumnType.Text)
+            .Unique("Name").Build()).Throws<NotSupportedException>();
+        await Assert.That(() => factory.CreateTable().Table("T").Column("Data", ColumnType.Binary)
+            .PrimaryKey("Data").Build()).Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task MySqlSupportsJoinedAndProjectedQueries()
+    {
+        var factory = new SelectQueryBuilder(new MySqlDialect(), new InMemoryQueryCache());
+        var joined = factory.CreateSelect<UserRow>().Select([user => user.Id])
+            .Select<DepartmentRow>(department => department.Name)
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .Where(user => user.Id, WhereOperator.Equal, 1).Build();
+        await Assert.That(joined.Sql).IsEqualTo(
+            "SELECT `t0`.`Id`, `t1`.`label` FROM `Users` AS `t0` LEFT JOIN `Departments` AS `t1` ON `t0`.`department_id` = `t1`.`department_key` WHERE `t0`.`Id` = @p0");
+        var projected = factory.CreateSelect<UserRow>()
+            .Select(user => new { Name = user.Name, NextId = user.Id + 1 })
+            .Where(item => item.NextId, WhereOperator.GreaterThan, 2)
+            .Select(item => item.Name).Build();
+        await Assert.That(projected.Sql).IsEqualTo(
+            "SELECT `projection`.`Name` FROM (SELECT `Name` AS `Name`, (`Id` + @p0) AS `NextId` FROM `Users`) AS `projection` WHERE `projection`.`NextId` > @p1");
+    }
+
+    [Test]
+    public async Task MySqlSchemaUsesSafeLiteralsAndCompatibleTypes()
+    {
+        var factory = new SelectQueryBuilder(new MySqlDialect(), new InMemoryQueryCache());
+        var schema = factory.CreateTable().Table("a`table")
+            .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
+            .Column("Name", ColumnType.Text, length: 40).Default("Name", "O'Brien\\x")
+            .Column("Amount", ColumnType.Decimal, precision: 12, scale: 2).Default("Amount", 1.5m)
+            .Column("Data", ColumnType.Binary).Default("Data", new byte[] { 0, 255 })
+            .Column("Stamp", ColumnType.Timestamp).Default("Stamp", new DateTime(2026, 1, 2, 3, 4, 5))
+            .Unique("Name").Build();
+        await Assert.That(schema.Sql).IsEqualTo(
+            "CREATE TABLE `a``table` (`Id` INTEGER AUTO_INCREMENT NOT NULL, `Name` VARCHAR(40) DEFAULT (CONVERT(X'4F27427269656E5C78' USING utf8mb4)), `Amount` DECIMAL(12, 2) DEFAULT (1.5), `Data` BLOB DEFAULT (X'00FF'), `Stamp` DATETIME(6) DEFAULT ('2026-01-02 03:04:05.000000'), PRIMARY KEY (`Id`), UNIQUE (`Name`))");
+        var dialect = new MySqlDialect();
+        await Assert.That(dialect.GetColumnType(ColumnType.Decimal)).IsEqualTo("DECIMAL(65, 30)");
+        await Assert.That(dialect.GetColumnType(ColumnType.Guid)).IsEqualTo("CHAR(36)");
+        await Assert.That(dialect.FormatLiteral(new TimeOnly(3, 4, 5))).IsEqualTo("'03:04:05.000000'");
+        await Assert.That(dialect.FormatLiteral(new DateOnly(2026, 1, 2))).IsEqualTo("'2026-01-02'");
+        await Assert.That(dialect.FormatLiteral("\0")).IsEqualTo("CONVERT(X'00' USING utf8mb4)");
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Decimal, precision: 66)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Decimal, precision: 40, scale: 31))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("scale");
+        await Assert.That(() => dialect.QuoteIdentifier("invalid\0name")).Throws<ArgumentException>();
+        await Assert.That(() => dialect.GetColumnType(ColumnType.TimestampWithTimeZone)).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Interval)).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.FormatLiteral(new DateTime(2026, 1, 1).AddTicks(1))).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.FormatLiteral(new DateTime(999, 12, 31))).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.FormatLiteral(new DateOnly(999, 12, 31))).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.FormatLiteral(new TimeOnly(3, 4, 5).Add(TimeSpan.FromTicks(1)))).Throws<NotSupportedException>();
+    }
+
+    [Test]
     public async Task InvalidParameterIndexReportsItsName()
     {
         await Assert.That(() => new SqliteDialect().GetParameterName(-1))

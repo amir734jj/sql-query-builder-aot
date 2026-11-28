@@ -12,17 +12,20 @@ public sealed class PostgreSqlDialect : IInsertReturningDialect
 
     public bool AutoIncrementIncludesPrimaryKey => false;
 
+    /// <inheritdoc />
     public string QuoteIdentifier(string identifier)
     {
         return SqlIdentifier.Quote(identifier);
     }
 
+    /// <inheritdoc />
     public string GetParameterName(int index)
     {
         Guard.NotNegative(index);
         return "@p" + index.ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <inheritdoc />
     public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
     {
         ColumnDefinitionValidator.ValidateType(type, length, precision, scale);
@@ -48,6 +51,7 @@ public sealed class PostgreSqlDialect : IInsertReturningDialect
         return SqlTypeName.WithPrecision(keyword, precision, scale);
     }
 
+    /// <inheritdoc />
     public string FormatLiteral(object? value)
     {
         return value switch
@@ -62,6 +66,9 @@ public sealed class PostgreSqlDialect : IInsertReturningDialect
         };
     }
 
+    /// <summary>
+    /// Formats a PostgreSQL text literal with the required escaping.
+    /// </summary>
     private static string QuoteText(string value)
     {
         return value.Contains('\\')

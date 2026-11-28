@@ -11,6 +11,9 @@ internal sealed class CachedModelMetadata(Func<string> tableFactory, Func<string
 
     internal string TableName => _tableName.Value;
 
+    /// <summary>
+    /// Returns the mapped column name for a model property.
+    /// </summary>
     internal string GetColumnName(string propertyName)
     {
         var column = _columns.GetOrAdd(propertyName, static (name, factory) =>

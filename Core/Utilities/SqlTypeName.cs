@@ -4,6 +4,9 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class SqlTypeName
 {
+    /// <summary>
+    /// Formats a SQL type name with optional precision and scale.
+    /// </summary>
     internal static string WithPrecision(string keyword, int? precision, int? scale)
     {
         if (precision is not { } digits)

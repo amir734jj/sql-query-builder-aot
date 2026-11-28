@@ -7,12 +7,18 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class ColumnDefinitionValidator
 {
+    /// <summary>
+    /// Validates a column name and its type options.
+    /// </summary>
     internal static void Validate(ColumnDefinition column)
     {
         Guard.NotNullOrWhiteSpace(column.Name);
         ValidateType(column.Type, column.Length, column.Precision, column.Scale);
     }
 
+    /// <summary>
+    /// Validates portable column type, length, precision, and scale options.
+    /// </summary>
     internal static void ValidateType(ColumnType type, int? length, int? precision, int? scale)
     {
         if (!Enum.IsDefined(typeof(ColumnType), type))
@@ -33,6 +39,9 @@ internal static class ColumnDefinitionValidator
         }
     }
 
+    /// <summary>
+    /// Validates a column default against its type and nullability.
+    /// </summary>
     internal static void ValidateDefault(ColumnDefinition column, bool primaryKey)
     {
         var value = column.DefaultValue;
@@ -73,6 +82,9 @@ internal static class ColumnDefinitionValidator
         }
     }
 
+    /// <summary>
+    /// Checks whether an integral value fits within the specified bounds.
+    /// </summary>
     private static bool InRange(object value, decimal min, decimal max)
     {
         var number = Convert.ToDecimal(value, CultureInfo.InvariantCulture);

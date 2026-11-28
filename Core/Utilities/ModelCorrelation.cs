@@ -7,6 +7,9 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class ModelCorrelation
 {
+    /// <summary>
+    /// Parses an equality between two model properties into qualified column references.
+    /// </summary>
     internal static (ColumnReference Left, ColumnReference Right) Parse<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TLeft,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TRight>(

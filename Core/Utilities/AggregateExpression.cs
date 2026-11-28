@@ -5,6 +5,9 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class AggregateExpression
 {
+    /// <summary>
+    /// Creates a validated aggregate expression with an optional alias.
+    /// </summary>
     internal static SqlExpression Create(AggregateFunction function, ColumnReference? column, string? alias = null)
     {
         _ = Keyword(function);
@@ -26,6 +29,9 @@ internal static class AggregateExpression
         return new SqlExpression(column, function, alias);
     }
 
+    /// <summary>
+    /// Returns the SQL keyword for an aggregate function.
+    /// </summary>
     internal static string Keyword(AggregateFunction function)
     {
         return function switch

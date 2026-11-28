@@ -153,6 +153,11 @@ var postgresInsert = postgres.CreateInsert<User>()
     .Returning(user => user.Id, user => user.Name)
     .Build();
 Console.WriteLine($"PostgreSQL: {postgresInsert.Sql}");
+var mysql = new SelectQueryBuilder(new MySqlDialect(), cache);
+var mysqlInsert = mysql.CreateInsert<User>()
+    .Value(user => user.Name, "Katherine Johnson")
+    .Build();
+Console.WriteLine($"MySQL: {mysqlInsert.Sql}");
 return;
 
 async Task<int> ExecuteAsync(IBuiltQuery query)

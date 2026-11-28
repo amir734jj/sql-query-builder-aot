@@ -1,4 +1,5 @@
 using System.Text;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
@@ -7,8 +8,16 @@ namespace SqlQueryBuilderAot.Rendering;
 
 internal static class CreateTableQueryRenderer
 {
+    /// <summary>
+    /// Renders a CREATE TABLE statement using the selected dialect.
+    /// </summary>
     internal static IBuiltQuery Build(CreateTableQueryState table, ISqlDialect dialect)
     {
+        if (dialect is MySqlDialect)
+        {
+            MySqlDialect.ValidateTable(table);
+        }
+
         var sql = new StringBuilder("CREATE TABLE ");
         if (table.IfNotExists)
         {

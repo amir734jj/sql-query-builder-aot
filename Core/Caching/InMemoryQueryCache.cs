@@ -8,6 +8,7 @@ public sealed class InMemoryQueryCache : IQueryCache
 {
     private readonly ConcurrentDictionary<object, Lazy<object>> _entries = new();
 
+    /// <inheritdoc />
     public T GetOrAdd<T>(object key, Func<T> valueFactory) where T : class
     {
         Guard.NotNull(key);

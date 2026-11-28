@@ -10,6 +10,9 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class ExistsPredicateFactory
 {
+    /// <summary>
+    /// Builds an EXISTS predicate from a configured subquery.
+    /// </summary>
     internal static WhereExistsPredicate Create(Action<ISelectQueryBuilder> configure, bool negated, QueryBuilderContext context)
     {
         Guard.NotNull(configure);
@@ -18,6 +21,9 @@ internal static class ExistsPredicateFactory
         return new WhereExistsPredicate(builder.Snapshot(forExists: true), negated, false);
     }
 
+    /// <summary>
+    /// Builds an EXISTS predicate from a configured subquery.
+    /// </summary>
     internal static WhereExistsPredicate Create<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TOuter,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
@@ -38,6 +44,9 @@ internal static class ExistsPredicateFactory
         return new WhereExistsPredicate(builder.Snapshot(), negated, on is not null);
     }
 
+    /// <summary>
+    /// Validates and creates a comparison between two columns.
+    /// </summary>
     internal static WhereColumnsPredicate Compare(
         ColumnReference left, WhereOperator @operator, ColumnReference right)
     {

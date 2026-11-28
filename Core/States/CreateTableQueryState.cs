@@ -14,6 +14,9 @@ internal sealed class CreateTableQueryState
     internal List<string[]> UniqueConstraints { get; } = [];
     internal List<ForeignKeyDefinition> ForeignKeys { get; } = [];
 
+    /// <summary>
+    /// Returns the index of a named column or throws if it is absent.
+    /// </summary>
     internal int ColumnIndex(string name)
     {
         Guard.NotNullOrWhiteSpace(name);
@@ -21,6 +24,9 @@ internal sealed class CreateTableQueryState
         return index >= 0 ? index : throw new ArgumentException($"Unknown column '{name}'.", nameof(name));
     }
 
+    /// <summary>
+    /// Validates the table definition and its constraints before rendering.
+    /// </summary>
     internal void Validate()
     {
         if (Table is null || Columns.Count == 0)

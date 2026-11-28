@@ -15,11 +15,15 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     private readonly QueryBuilderContext _context;
     private readonly CreateTableQueryState _state = new();
 
+    /// <summary>
+    /// Initializes a name-based CREATE TABLE builder.
+    /// </summary>
     internal StringCreateTableQueryBuilder(QueryBuilderContext context)
     {
         _context = context;
     }
 
+    /// <inheritdoc />
     public ICreateTableColumnsQueryBuilder Table(string table)
     {
         Guard.NotNullOrWhiteSpace(table);
@@ -27,18 +31,21 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableReadyQueryBuilder IfNotExists()
     {
         _state.IfNotExists = true;
         return this;
     }
 
+    /// <inheritdoc />
     ICreateTableColumnsQueryBuilder ICreateTableColumnsQueryBuilder.IfNotExists()
     {
         IfNotExists();
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableReadyQueryBuilder Column(string name, ColumnType type, bool nullable = true,
         int? length = null, int? precision = null, int? scale = null)
     {
@@ -53,6 +60,9 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         return this;
     }
 
+    /// <summary>
+    /// Updates the type and options of an existing column.
+    /// </summary>
     internal void ConfigureColumn(string name, ColumnType type, bool? nullable,
         int? length, int? precision, int? scale)
     {
@@ -69,12 +79,14 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         _state.Columns[index] = column;
     }
 
+    /// <inheritdoc />
     public ICreateTableReadyQueryBuilder PrimaryKey(params string[] columns)
     {
         _state.PrimaryKey = ValidateNames(columns);
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableReadyQueryBuilder AutoIncrement(string column)
     {
         Guard.NotNullOrWhiteSpace(column);
@@ -87,12 +99,14 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableReadyQueryBuilder Unique(params string[] columns)
     {
         _state.UniqueConstraints.Add(ValidateNames(columns));
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableReadyQueryBuilder Default(string column, object? value)
     {
         var index = _state.ColumnIndex(column);
@@ -106,6 +120,7 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableReadyQueryBuilder ForeignKey(string[] columns, string referencedTable, params string[] referencedColumns)
     {
         Guard.NotNullOrWhiteSpace(referencedTable);
@@ -120,12 +135,16 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         return this;
     }
 
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         _state.Validate();
         return CreateTableQueryRenderer.Build(_state, _context.Dialect);
     }
 
+    /// <summary>
+    /// Validates a nonempty list of distinct constraint column names.
+    /// </summary>
     private static string[] ValidateNames(string[] columns)
     {
         Guard.NotNull(columns);
@@ -154,6 +173,9 @@ internal sealed class TypedCreateTableQueryBuilder<
     private readonly QueryBuilderContext _context;
     private readonly StringCreateTableQueryBuilder _builder;
 
+    /// <summary>
+    /// Initializes a CREATE TABLE builder from the mapped model schema.
+    /// </summary>
     internal TypedCreateTableQueryBuilder(QueryBuilderContext context)
     {
         _context = context;
@@ -161,12 +183,14 @@ internal sealed class TypedCreateTableQueryBuilder<
         ModelSchema<T>.Configure(_builder, context.Cache);
     }
 
+    /// <inheritdoc />
     public ICreateTableQueryBuilder<T> IfNotExists()
     {
         _builder.IfNotExists();
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableQueryBuilder<T> Column<TValue>(Expression<Func<T, TValue>> property, ColumnType type,
         bool? nullable = null, int? length = null, int? precision = null, int? scale = null)
     {
@@ -174,30 +198,35 @@ internal sealed class TypedCreateTableQueryBuilder<
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableQueryBuilder<T> PrimaryKey(params Expression<Func<T, object?>>[] properties)
     {
         _builder.PrimaryKey(Names(properties));
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableQueryBuilder<T> AutoIncrement<TValue>(Expression<Func<T, TValue>> property)
     {
         _builder.AutoIncrement(ModelMetadata<T>.GetColumnName(property, _context.Cache));
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableQueryBuilder<T> Unique(params Expression<Func<T, object?>>[] properties)
     {
         _builder.Unique(Names(properties));
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableQueryBuilder<T> Default<TValue>(Expression<Func<T, TValue>> property, TValue value)
     {
         _builder.Default(ModelMetadata<T>.GetColumnName(property, _context.Cache), value);
         return this;
     }
 
+    /// <inheritdoc />
     public ICreateTableQueryBuilder<T> ForeignKey<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TReferenced>(
         Expression<Func<T, object?>>[] properties,
@@ -209,11 +238,15 @@ internal sealed class TypedCreateTableQueryBuilder<
         return this;
     }
 
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         return _builder.Build();
     }
 
+    /// <summary>
+    /// Resolves mapped column names from property selectors.
+    /// </summary>
     private string[] Names(Expression<Func<T, object?>>[] properties)
     {
         Guard.NotNull(properties);

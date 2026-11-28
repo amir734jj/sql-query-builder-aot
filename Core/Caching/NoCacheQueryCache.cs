@@ -5,6 +5,7 @@ namespace SqlQueryBuilderAot.Caching;
 
 public sealed class NoCacheQueryCache : IQueryCache
 {
+    /// <inheritdoc />
     public T GetOrAdd<T>(object key, Func<T> valueFactory) where T : class
     {
         Guard.NotNull(key);

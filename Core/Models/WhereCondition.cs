@@ -6,11 +6,17 @@ namespace SqlQueryBuilderAot.Models;
 
 internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Operator, string Keyword, object[] Values) : WherePredicate
 {
+    /// <summary>
+    /// Validates a comparison and creates its SQL condition and values.
+    /// </summary>
     internal static WhereCondition Create(ColumnReference column, WhereOperator @operator, object? value, object? upperBound)
     {
         return Create(new SqlExpression(column), @operator, value, upperBound);
     }
 
+    /// <summary>
+    /// Validates a comparison and creates its SQL condition and values.
+    /// </summary>
     internal static WhereCondition Create(SqlExpression expression, WhereOperator @operator, object? value, object? upperBound)
     {
         if (expression.Column is not null)

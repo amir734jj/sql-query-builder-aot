@@ -14,6 +14,9 @@ internal sealed class WriteQueryState
     private string? _table;
     private bool _allowAllRows;
 
+    /// <summary>
+    /// Initializes write state and its condition group.
+    /// </summary>
     internal WriteQueryState(QueryBuilderContext context)
     {
         Context = context;
@@ -23,22 +26,34 @@ internal sealed class WriteQueryState
     internal WhereGroup Conditions { get; }
     internal bool HasFilterOrAllRows => Conditions.Terms.Count > 0 || _allowAllRows;
 
+    /// <summary>
+    /// Sets the target table for the write.
+    /// </summary>
     internal void SetTable(string table)
     {
         Guard.NotNullOrWhiteSpace(table);
         _table = table;
     }
 
+    /// <summary>
+    /// Explicitly permits a write without row filters.
+    /// </summary>
     internal void AllowAllRows()
     {
         _allowAllRows = true;
     }
 
+    /// <summary>
+    /// Returns the target table or throws if none was specified.
+    /// </summary>
     internal string RequireTable()
     {
         return _table ?? throw new InvalidOperationException("A table must be specified.");
     }
 
+    /// <summary>
+    /// Requires a target table and either a filter or explicit all-rows permission.
+    /// </summary>
     internal string ValidateFilteredWrite()
     {
         var table = RequireTable();
@@ -50,6 +65,9 @@ internal sealed class WriteQueryState
         return table;
     }
 
+    /// <summary>
+    /// Configures and adds a write-filter group.
+    /// </summary>
     internal void AddGroup(Action<IWhereGroup> configure, bool isOr)
     {
         Guard.NotNull(configure);
@@ -62,6 +80,9 @@ internal sealed class WriteQueryState
 internal sealed class TypedWriteQueryState<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>
+    /// Initializes write state for the mapped model&apos;s table.
+    /// </summary>
     internal TypedWriteQueryState(QueryBuilderContext context)
     {
         State = new WriteQueryState(context);
@@ -70,6 +91,9 @@ internal sealed class TypedWriteQueryState<
 
     internal WriteQueryState State { get; }
 
+    /// <summary>
+    /// Adds a condition on a mapped target property.
+    /// </summary>
     internal void Where<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value, object? upperBound, bool isOr)
     {
@@ -77,6 +101,9 @@ internal sealed class TypedWriteQueryState<
         State.Conditions.AddCondition(column, @operator, value, upperBound, isOr);
     }
 
+    /// <summary>
+    /// Configures and adds a typed write-filter group.
+    /// </summary>
     internal void AddGroup(Action<IWhereGroup<T>> configure, bool isOr)
     {
         Guard.NotNull(configure);
@@ -85,6 +112,9 @@ internal sealed class TypedWriteQueryState<
         State.Conditions.AddGroup(group.Conditions, isOr);
     }
 
+    /// <summary>
+    /// Returns the target table name for a supported write-filter model.
+    /// </summary>
     private string GetAlias(Type model)
     {
         return model == typeof(T)

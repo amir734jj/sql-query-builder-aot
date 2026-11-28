@@ -6,11 +6,17 @@ namespace SqlQueryBuilderAot.Rendering;
 
 internal static class SqlLiteral
 {
+    /// <summary>
+    /// Quotes and escapes a SQL string literal.
+    /// </summary>
     internal static string Quote(string value)
     {
         return $"'{value.Replace("'", "''")}'";
     }
 
+    /// <summary>
+    /// Formats a supported scalar value as a SQL literal.
+    /// </summary>
     internal static string Format(object? value)
     {
         return value switch
@@ -41,6 +47,9 @@ internal static class SqlLiteral
         };
     }
 
+    /// <summary>
+    /// Formats a text value as a SQL literal, rejecting unsupported characters.
+    /// </summary>
     internal static string QuoteText(string value)
     {
         if (value.Contains('\0'))

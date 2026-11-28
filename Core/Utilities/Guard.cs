@@ -5,6 +5,9 @@ namespace SqlQueryBuilderAot.Utilities;
 
 internal static class Guard
 {
+    /// <summary>
+    /// Throws if the supplied value is null.
+    /// </summary>
     internal static void NotNull([NotNull] object? value,
         [CallerArgumentExpression(nameof(value))] string? paramName = null)
     {
@@ -14,6 +17,9 @@ internal static class Guard
         }
     }
 
+    /// <summary>
+    /// Throws if the supplied string is null, empty, or whitespace.
+    /// </summary>
     internal static void NotNullOrWhiteSpace([NotNull] string? value,
         [CallerArgumentExpression(nameof(value))] string? paramName = null)
     {
@@ -24,6 +30,9 @@ internal static class Guard
         }
     }
 
+    /// <summary>
+    /// Throws if the supplied value is negative.
+    /// </summary>
     internal static void NotNegative(int value,
         [CallerArgumentExpression(nameof(value))] string? paramName = null)
     {

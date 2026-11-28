@@ -22,6 +22,9 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     private bool _distinct;
     private WhereColumnsPredicate? _correlation;
 
+    /// <summary>
+    /// Initializes a name-based SELECT builder with the shared query context.
+    /// </summary>
     internal StringSelectQueryBuilder(QueryBuilderContext context)
     {
         _context = context;
@@ -29,6 +32,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _having = new WhereGroup(context);
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder Select(params string[] columns)
     {
         Guard.NotNull(columns);
@@ -36,6 +40,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder From(string table, string? alias = null)
     {
         SetTable(table, alias);
@@ -43,12 +48,14 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder Distinct()
     {
         _distinct = true;
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder GroupBy(params string[] columns)
     {
         Guard.NotNull(columns);
@@ -56,12 +63,14 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder Select(AggregateFunction function, string? column = null, string? alias = null)
     {
         AddAggregate(function, column is null ? null : new ColumnReference(column), alias);
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder Having(AggregateFunction function, WhereOperator @operator, object? value,
         string? column = null, object? upperBound = null)
     {
@@ -69,12 +78,14 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder Having(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         AddHaving(new ColumnReference(column), @operator, value, upperBound);
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
         string? leftAlias = null, string? rightAlias = null)
     {
@@ -82,77 +93,95 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder WhereExists(Action<ISelectQueryBuilder> configure)
     {
         return AddExists(configure, false, false);
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder OrWhereExists(Action<ISelectQueryBuilder> configure)
     {
         return AddExists(configure, false, true);
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder WhereNotExists(Action<ISelectQueryBuilder> configure)
     {
         return AddExists(configure, true, false);
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder OrWhereNotExists(Action<ISelectQueryBuilder> configure)
     {
         return AddExists(configure, true, true);
     }
 
+    /// <summary>
+    /// Adds an EXISTS or NOT EXISTS predicate to the WHERE clause.
+    /// </summary>
     private ISelectQueryBuilder AddExists(Action<ISelectQueryBuilder> configure, bool negated, bool isOr)
     {
         AddPredicate(ExistsPredicateFactory.Create(configure, negated, _context), isOr);
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder OrderBy(string column, SortDirection direction = SortDirection.Ascending)
     {
         AddOrderBy(new ColumnReference(column), direction);
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _conditions.Where(column, @operator, value, upperBound);
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         return Where(column, @operator, value, upperBound);
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         _conditions.OrWhere(column, @operator, value, upperBound);
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder Where(Action<IWhereGroup> configure)
     {
         return AndWhere(configure);
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder AndWhere(Action<IWhereGroup> configure)
     {
         _conditions.AndWhere(configure);
         return this;
     }
 
+    /// <inheritdoc />
     public ISelectQueryBuilder OrWhere(Action<IWhereGroup> configure)
     {
         _conditions.OrWhere(configure);
         return this;
     }
 
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         return QueryRenderer.Build(Snapshot(), _context.Dialect);
     }
 
+    /// <summary>
+    /// Creates and validates a query state snapshot, resolving typed projection aliases.
+    /// </summary>
     internal QueryState Snapshot(bool forExists = false, Func<Type, string>? resolveProjectionAlias = null,
         IReadOnlyList<SqlExpression>? projection = null)
     {
@@ -191,6 +220,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
         var columns = (projection ?? _columns).Select(expression =>
         {
+            // Resolve a typed projection column to its query alias.
             ColumnReference ResolveColumn(ColumnReference column)
             {
                 if (column.ProjectionSource is not { } source)
@@ -206,6 +236,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
                 return new ColumnReference(column.Name, resolveProjectionAlias(source));
             }
 
+            // Resolve aliases throughout a projected arithmetic expression.
             ArithmeticExpression ResolveArithmetic(ArithmeticExpression node)
             {
                 return node switch
@@ -231,6 +262,9 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return query;
     }
 
+    /// <summary>
+    /// Sets the source table and optional alias.
+    /// </summary>
     internal void SetTable(string table, string? alias)
     {
         Guard.NotNullOrWhiteSpace(table);
@@ -243,6 +277,9 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _alias = alias;
     }
 
+    /// <summary>
+    /// Adds columns to the selection.
+    /// </summary>
     internal void AddColumns(ColumnReference[] columns)
     {
         if (columns.Length == 0)
@@ -253,6 +290,9 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _columns.AddRange(columns.Select(column => new SqlExpression(column)));
     }
 
+    /// <summary>
+    /// Adds an expression to the selection.
+    /// </summary>
     internal void AddExpression(SqlExpression expression)
     {
         _columns.Add(expression);
@@ -260,22 +300,34 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
     internal bool HasColumns => _columns.Count != 0;
 
+    /// <summary>
+    /// Adds an aggregate expression to the selection.
+    /// </summary>
     internal void AddAggregate(AggregateFunction function, ColumnReference? column, string? alias)
     {
         _columns.Add(AggregateExpression.Create(function, column, alias));
     }
 
+    /// <summary>
+    /// Adds a condition to the HAVING clause.
+    /// </summary>
     internal void AddHaving(AggregateFunction function, ColumnReference? column, WhereOperator @operator, object? value, object? upperBound)
     {
         _having.AddPredicate(WhereCondition.Create(AggregateExpression.Create(function, column), @operator, value,
             upperBound));
     }
 
+    /// <summary>
+    /// Adds a condition to the HAVING clause.
+    /// </summary>
     internal void AddHaving(ColumnReference column, WhereOperator @operator, object? value, object? upperBound)
     {
         _having.AddPredicate(WhereCondition.Create(column, @operator, value, upperBound));
     }
 
+    /// <summary>
+    /// Adds columns to the GROUP BY clause.
+    /// </summary>
     internal void AddGroupBy(ColumnReference[] columns)
     {
         if (columns.Length == 0)
@@ -291,32 +343,50 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _groupBy.AddRange(columns);
     }
 
+    /// <summary>
+    /// Adds a column condition to the WHERE clause.
+    /// </summary>
     internal void AddCondition(ColumnReference column, WhereOperator @operator, object? value, object? upperBound, bool isOr = false)
     {
         _conditions.AddCondition(column, @operator, value, upperBound, isOr);
     }
 
+    /// <summary>
+    /// Adds a parenthesized group to the WHERE clause.
+    /// </summary>
     internal void AddGroup(WhereGroup group, bool isOr)
     {
         _conditions.AddGroup(group, isOr);
     }
 
+    /// <summary>
+    /// Adds a predicate to the WHERE clause.
+    /// </summary>
     internal void AddPredicate(WherePredicate predicate, bool isOr = false)
     {
         _conditions.AddPredicate(predicate, isOr);
     }
 
+    /// <summary>
+    /// Sets the outer-column correlation for an EXISTS subquery.
+    /// </summary>
     internal void SetCorrelation(WhereColumnsPredicate correlation)
     {
         _correlation = correlation;
         _forceAlias = true;
     }
 
+    /// <summary>
+    /// Adds a join to the query.
+    /// </summary>
     internal void AddJoin(JoinClause join)
     {
         _joins.Add(join);
     }
 
+    /// <summary>
+    /// Adds a column and direction to the ORDER BY clause.
+    /// </summary>
     internal void AddOrderBy(ColumnReference column, SortDirection direction)
     {
         Guard.NotNullOrWhiteSpace(column.Name);

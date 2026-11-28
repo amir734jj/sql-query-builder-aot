@@ -18,11 +18,15 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     private readonly List<string> _returning = [];
     private string? _table;
 
+    /// <summary>
+    /// Initializes a name-based INSERT builder with the shared query context.
+    /// </summary>
     internal StringInsertQueryBuilder(QueryBuilderContext context)
     {
         _context = context;
     }
 
+    /// <inheritdoc />
     public IInsertTargetQueryBuilder Into(string table)
     {
         Guard.NotNullOrWhiteSpace(table);
@@ -35,6 +39,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
         return this;
     }
 
+    /// <inheritdoc />
     public IInsertColumnsQueryBuilder Columns(params string[] columns)
     {
         if (_rows.Count > 0 || _returning.Count > 0)
@@ -67,6 +72,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
         return this;
     }
 
+    /// <inheritdoc />
     public IMultiRowInsertQueryBuilder Values(params object?[] values)
     {
         if (_assignments.Count > 0)
@@ -99,6 +105,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
         return this;
     }
 
+    /// <inheritdoc />
     public ISingleRowInsertQueryBuilder Value(string column, object? value)
     {
         if (_returning.Count > 0)
@@ -121,6 +128,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
         return this;
     }
 
+    /// <inheritdoc />
     public IInsertReturningQueryBuilder Returning(params string[] columns)
     {
         Guard.NotNull(columns);
@@ -143,6 +151,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
         return this;
     }
 
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         if (_table is null)
@@ -180,6 +189,9 @@ internal sealed class TypedInsertQueryBuilder<
     private readonly List<PropertyInfo> _properties = [];
     private bool _hasRows;
 
+    /// <summary>
+    /// Initializes an INSERT builder for the mapped model.
+    /// </summary>
     internal TypedInsertQueryBuilder(QueryBuilderContext context)
     {
         _context = context;
@@ -187,6 +199,7 @@ internal sealed class TypedInsertQueryBuilder<
         _builder.Into(ModelMetadata<T>.GetTableName(context.Cache));
     }
 
+    /// <inheritdoc />
     public IInsertColumnsQueryBuilder<T> Columns(params Expression<Func<T, object?>>[] properties)
     {
         Guard.NotNull(properties);
@@ -202,12 +215,14 @@ internal sealed class TypedInsertQueryBuilder<
         return this;
     }
 
+    /// <inheritdoc />
     public ISingleRowInsertQueryBuilder<T> Value<TValue>(Expression<Func<T, TValue>> property, TValue value)
     {
         _builder.Value(ModelMetadata<T>.GetColumnName(property, _context.Cache), value);
         return this;
     }
 
+    /// <inheritdoc />
     public IMultiRowInsertQueryBuilder<T> Values(IEnumerable<T> rows)
     {
         Guard.NotNull(rows);
@@ -235,6 +250,7 @@ internal sealed class TypedInsertQueryBuilder<
         return this;
     }
 
+    /// <inheritdoc />
     public IInsertReturningQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties)
     {
         Guard.NotNull(properties);
@@ -243,6 +259,7 @@ internal sealed class TypedInsertQueryBuilder<
         return this;
     }
 
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         return _builder.Build();

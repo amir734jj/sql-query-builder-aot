@@ -8,6 +8,9 @@ namespace SqlQueryBuilderAot.Rendering;
 
 internal static class WriteQueryRenderer
 {
+    /// <summary>
+    /// Renders an INSERT statement, its parameters, and any supported RETURNING clause.
+    /// </summary>
     internal static IBuiltQuery Insert(string table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows,
         IReadOnlyList<string> returning, ISqlDialect dialect)
     {
@@ -49,6 +52,9 @@ internal static class WriteQueryRenderer
         return new BuiltQuery(sql.ToString(), parameters);
     }
 
+    /// <summary>
+    /// Renders an UPDATE statement and its parameters.
+    /// </summary>
     internal static IBuiltQuery Update(string table, IReadOnlyList<(string Column, object? Value)> assignments,
         WhereTerm[] conditions, ISqlDialect dialect)
     {
@@ -69,12 +75,18 @@ internal static class WriteQueryRenderer
         return Finish(sql, parameters, table, conditions, dialect);
     }
 
+    /// <summary>
+    /// Renders a DELETE statement and its parameters.
+    /// </summary>
     internal static IBuiltQuery Delete(string table, WhereTerm[] conditions, ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
         return Finish(new StringBuilder("DELETE FROM ").Append(dialect.QuoteIdentifier(table)), [], table, conditions, dialect);
     }
 
+    /// <summary>
+    /// Appends write filters and returns the rendered statement and parameters.
+    /// </summary>
     private static IBuiltQuery Finish(StringBuilder sql, List<QueryParameter> parameters, string table,
         WhereTerm[] conditions, ISqlDialect dialect)
     {

@@ -9,6 +9,9 @@ namespace SqlQueryBuilderAot.Utilities;
 internal static class ProjectionParser<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>
+    /// Converts an object projection into aliased SQL expressions.
+    /// </summary>
     internal static SqlExpression[] Parse<TResult>(Expression<Func<T, TResult>> projection, IQueryCache cache)
     {
         IEnumerable<(MemberInfo Member, Expression Value)> bindings = projection.Body switch

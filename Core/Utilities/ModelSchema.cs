@@ -13,6 +13,9 @@ namespace SqlQueryBuilderAot.Utilities;
 internal static class ModelSchema<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>
+    /// Applies the cached or inferred model schema to a CREATE TABLE builder.
+    /// </summary>
     internal static void Configure(StringCreateTableQueryBuilder builder, IQueryCache cache)
     {
         var schema = cache.GetOrAdd(typeof(ModelSchema<T>), () => Infer(cache));
@@ -37,6 +40,9 @@ internal static class ModelSchema<
         }
     }
 
+    /// <summary>
+    /// Infers columns, defaults, and keys from model properties and attributes.
+    /// </summary>
     private static InferredTableSchema Infer(IQueryCache cache)
     {
         var table = ModelMetadata<T>.GetTableName(cache);
@@ -108,6 +114,9 @@ internal static class ModelSchema<
         return new InferredTableSchema(table, columns.ToArray(), keys.ToArray(), generatedKey);
     }
 
+    /// <summary>
+    /// Maps a supported scalar model type to a portable column type.
+    /// </summary>
     private static ColumnType InferType(Type type)
     {
         if (type.IsEnum)

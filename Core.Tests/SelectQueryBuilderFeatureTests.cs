@@ -79,6 +79,43 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(projected.Build().Sql).IsEqualTo(query.Sql);
     }
 
+    [Test]
+    public async Task ProjectedConditionsCombineAndOrAndPreserveSnapshots()
+    {
+        var projected = Queries.CreateSelect<UserRow>()
+            .Select(user => new { Name = user.Name, NextId = user.Id + 1 })
+            .Where(item => item.NextId, WhereOperator.GreaterThan, 1)
+            .AndWhere(item => item.Name, WhereOperator.Equal, "Ada")
+            .OrWhere(item => item.Name, WhereOperator.Equal, "Grace");
+        await Assert.That(() => projected.Select()).Throws<ArgumentException>();
+        var snapshot = projected.Build();
+        projected.Select(item => item.NextId);
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, snapshot);
+        await using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        await Assert.That(string.Join(",", names)).IsEqualTo("Ada,Grace");
+        await Assert.That(snapshot.Sql.Contains(" AND \"projection\".\"Name\" = @p2 OR \"projection\".\"Name\" = @p3")).IsTrue();
+        await Assert.That(projected.Build().Sql.StartsWith("SELECT \"projection\".\"NextId\" FROM ")).IsTrue();
+    }
+
+    [Test]
+    public async Task TypedProjectionRejectsDuplicateAliasesAndEarlierSelections()
+    {
+        var source = Queries.CreateSelect<UserRow>();
+        await Assert.That(() => source.Select(user => new { Name = user.Name, name = user.Name }))
+            .Throws<ArgumentException>();
+        var selected = source.Select([user => user.Id]);
+        await Assert.That(() => selected.Select(user => new { user.Name })).Throws<InvalidOperationException>();
+        await Assert.That(selected.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
+    }
+
     private sealed class ProjectionRow
     {
         public string? Name { get; set; }
