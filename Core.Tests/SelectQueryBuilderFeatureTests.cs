@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching;
@@ -502,6 +503,173 @@ public sealed partial class SelectQueryBuilderTests
     }
 
     [Test]
+    public async Task SafeProjectionExpressionsExecuteWithCSharpResults()
+    {
+        var query = Queries.CreateSelect<SafeProjectionRow>()
+            .Select(row => new
+            {
+                row.Id,
+                Remainder = row.Id % 3,
+                Negative = -(long)row.Id,
+                Widened = (long)row.Id,
+                Absolute = Math.Abs((long)row.Id),
+                Name = row.Name ?? "unknown",
+                Choice = row.Id > 0 ? row.Optional ?? 7 : 99
+            }).OrderBy(row => row.Id).Build();
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value)))
+            .IsEqualTo("3,unknown,0,7,99");
+
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE ProjectionValues (Id INTEGER NOT NULL, Optional INTEGER, Name TEXT);
+            INSERT INTO ProjectionValues VALUES (-2147483648, NULL, NULL), (-1, 5, 'negative'),
+                (1, NULL, NULL), (2, 8, 'positive');
+            """;
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        var inputs = new[]
+        {
+            new SafeProjectionRow { Id = int.MinValue },
+            new SafeProjectionRow { Id = -1, Optional = 5, Name = "negative" },
+            new SafeProjectionRow { Id = 1 },
+            new SafeProjectionRow { Id = 2, Optional = 8, Name = "positive" }
+        };
+        foreach (var row in inputs)
+        {
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(row.Id);
+            await Assert.That(reader.GetInt32(1)).IsEqualTo(row.Id % 3);
+            await Assert.That(reader.GetInt64(2)).IsEqualTo(-(long)row.Id);
+            await Assert.That(reader.GetInt64(3)).IsEqualTo((long)row.Id);
+            await Assert.That(reader.GetInt64(4)).IsEqualTo(Math.Abs((long)row.Id));
+            await Assert.That(reader.GetString(5)).IsEqualTo(row.Name ?? "unknown");
+            await Assert.That(reader.GetInt32(6)).IsEqualTo(row.Id > 0 ? row.Optional ?? 7 : 99);
+        }
+        await Assert.That(reader.Read()).IsFalse();
+        await reader.DisposeAsync();
+
+        var aliased = Queries.CreateSelect<SafeProjectionRow>()
+            .Select(row => row.Id % 3, "Remainder")
+            .Where(row => row.Id, WhereOperator.Equal, int.MinValue).Build();
+        SetQuery(command, aliased);
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(int.MinValue % 3);
+    }
+
+    [Test]
+    public async Task SafeProjectionBoundariesAndConditionalComparisonsMatchCSharp()
+    {
+        var query = Queries.CreateSelect<BoundaryProjectionRow>()
+            .OrderBy(row => row.Value)
+            .Select(row => new
+            {
+                Remainder = row.Value % 7L,
+                NegativeRemainder = -(row.Value % 7L),
+                AbsoluteRemainder = Math.Abs(row.Value % 7L),
+                NegativeSmall = checked(-row.Small),
+                NegativeUnsigned = checked(-row.Unsigned),
+                Equal = row.Value == 0L ? 1 : 0,
+                NotEqual = row.Value != 0L ? 1 : 0,
+                Greater = row.Value > 0L ? 1 : 0,
+                GreaterOrEqual = row.Value >= 0L ? 1 : 0,
+                Less = row.Value < 0L ? 1 : 0,
+                LessOrEqual = row.Value <= 0L ? 1 : 0
+            }).Build();
+        var inputs = new[] { long.MinValue, -1L, 0L, 1L, long.MaxValue };
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE BoundaryProjectionRow (Value INTEGER, Small INTEGER, Unsigned INTEGER)";
+        command.ExecuteNonQuery();
+        command.CommandText = "INSERT INTO BoundaryProjectionRow VALUES (@value, @small, @unsigned)";
+        var value = command.Parameters.Add("@value", SqliteType.Integer);
+        command.Parameters.AddWithValue("@small", short.MinValue);
+        command.Parameters.AddWithValue("@unsigned", ushort.MaxValue);
+        foreach (var input in inputs)
+        {
+            value.Value = input;
+            command.ExecuteNonQuery();
+        }
+
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        foreach (var input in inputs)
+        {
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt64(0)).IsEqualTo(input % 7L);
+            await Assert.That(reader.GetInt64(1)).IsEqualTo(-(input % 7L));
+            await Assert.That(reader.GetInt64(2)).IsEqualTo(Math.Abs(input % 7L));
+            await Assert.That(reader.GetInt32(3)).IsEqualTo(checked(-short.MinValue));
+            await Assert.That(reader.GetInt32(4)).IsEqualTo(checked(-ushort.MaxValue));
+            await Assert.That(reader.GetInt32(5)).IsEqualTo(input == 0L ? 1 : 0);
+            await Assert.That(reader.GetInt32(6)).IsEqualTo(input != 0L ? 1 : 0);
+            await Assert.That(reader.GetInt32(7)).IsEqualTo(input > 0L ? 1 : 0);
+            await Assert.That(reader.GetInt32(8)).IsEqualTo(input >= 0L ? 1 : 0);
+            await Assert.That(reader.GetInt32(9)).IsEqualTo(input < 0L ? 1 : 0);
+            await Assert.That(reader.GetInt32(10)).IsEqualTo(input <= 0L ? 1 : 0);
+        }
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task SafeProjectionExpressionsRenderForSupportedDialectsAndRespectGrouping()
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect() })
+        {
+            var factory = new SelectQueryBuilder(dialect, new NoCacheQueryCache());
+            var query = factory.CreateSelect<SafeProjectionRow>().GroupBy(row => row.Id)
+                .Select(row => new { Neg = -(long)row.Id, Abs = Math.Abs(row.Id % 3), Choice = row.Id > 0 ? 1 : 2 })
+                .Build();
+            var castType = dialect is MySqlDialect ? "SIGNED" : dialect.GetColumnType(ColumnType.BigInt);
+            await Assert.That(query.Sql.Contains($" AS {castType})")).IsTrue();
+            await Assert.That(query.Sql.Contains("ABS(")).IsTrue();
+            await Assert.That(query.Sql.Contains("CASE WHEN")).IsTrue();
+            await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("3,0,1,2");
+            await Assert.That(() => factory.CreateSelect<SafeProjectionRow>().GroupBy(row => row.Id)
+                .Select(row => new { Name = row.Name ?? "unknown" })).Throws<InvalidOperationException>();
+            await Assert.That(() => factory.CreateSelect<SafeProjectionRow>().GroupBy(row => row.Id)
+                .Select(row => new { Value = row.Id > 0 ? row.Optional ?? 7 : 99 })).Throws<InvalidOperationException>();
+            await Assert.That(() => factory.CreateSelect<SafeProjectionRow>().GroupBy(row => row.Optional)
+                .Select(row => new { Value = -(long)row.Id })).Throws<InvalidOperationException>();
+            await Assert.That(() => factory.CreateSelect<SafeProjectionRow>().GroupBy(row => row.Optional)
+                .Select(row => new { Value = (long)row.Id })).Throws<InvalidOperationException>();
+            await Assert.That(() => factory.CreateSelect<SafeProjectionRow>().GroupBy(row => row.Optional)
+                .Select(row => new { Value = Math.Abs(row.Id % 3) })).Throws<InvalidOperationException>();
+        }
+    }
+
+    [Test]
+    public async Task UnsafeProjectionExpressionsAreRejectedWithoutMutatingTheBuilder()
+    {
+        var source = Queries.CreateSelect<SafeProjectionRow>();
+        await Assert.That(() => source.Select(row => new { Value = row.Id % row.Id })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = row.Id % -1 })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = row.Id % 0 })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = -row.Id })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = Math.Abs(row.Id) })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = (short)row.Id })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = row.Name == "x" ? 1 : 2 })).Throws<ArgumentException>();
+        await Assert.That(source.Select([row => row.Id]).Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"ProjectionValues\"");
+    }
+
+    [Table("ProjectionValues")]
+    private sealed class SafeProjectionRow
+    {
+        public int Id { get; set; }
+        public int? Optional { get; set; }
+        public string? Name { get; set; }
+    }
+
+    private sealed class BoundaryProjectionRow
+    {
+        public long Value { get; set; }
+        public short Small { get; set; }
+        public ushort Unsigned { get; set; }
+    }
+
+    [Test]
     public async Task DtoProjectionValidatesAssignedMembersAndKeepsSourceSnapshot()
     {
         var source = Queries.CreateSelect<UserRow>().Where(user => user.Id, WhereOperator.Equal, 1);
@@ -637,7 +805,7 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => Queries.CreateSelect<UserRow>()
             .Select(user => user.Id + offset, alias: "Value")).Throws<ArgumentException>();
         await Assert.That(() => Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id % 2, alias: "Value")).Throws<ArgumentException>();
+            .Select(user => user.Id % user.Id, alias: "Value")).Throws<ArgumentException>();
         await Assert.That(() => Queries.CreateSelect<UserRow>()
             .Select(user => user.Name + "x", alias: "Value")).Throws<ArgumentException>();
     }

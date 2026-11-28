@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations.Schema;
 
+namespace Sample;
+
 [Table("SampleBadges")]
 public sealed class Badge
 {

@@ -297,6 +297,19 @@ public sealed class CreateTableQueryBuilderTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AdditionalScalarTypesAreInferredForEachDialect(bool postgres)
+    {
+        var factory = new SelectQueryBuilder(postgres ? new PostgreSqlDialect() : new SqliteDialect(), Cache);
+        var query = factory.CreateTable<AdditionalTemporalRow>().Build();
+        var expected = postgres
+            ? "CREATE TABLE \"AdditionalTemporalRow\" (\"Enabled\" BOOLEAN NOT NULL, \"Key\" UUID NOT NULL, \"Created\" TIMESTAMP NOT NULL, \"Offset\" TIMESTAMP WITH TIME ZONE NOT NULL, \"Duration\" INTERVAL NOT NULL)"
+            : "CREATE TABLE \"AdditionalTemporalRow\" (\"Enabled\" INTEGER NOT NULL, \"Key\" TEXT NOT NULL, \"Created\" TEXT NOT NULL, \"Offset\" TEXT NOT NULL, \"Duration\" TEXT NOT NULL)";
+        await Assert.That(query.Sql).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task UnsupportedModelsAndUnsafeDefaultsFailExplicitly()
     {
         await Assert.That(() => Queries.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
@@ -377,6 +390,15 @@ public sealed class CreateTableQueryBuilderTests
         public TimeOnly Time { get; set; }
         public Half Factor { get; set; }
         public DateOnly? OptionalDay { get; set; }
+    }
+
+    private sealed class AdditionalTemporalRow
+    {
+        public bool Enabled { get; set; }
+        public Guid Key { get; set; }
+        public DateTime Created { get; set; }
+        public DateTimeOffset Offset { get; set; }
+        public TimeSpan Duration { get; set; }
     }
 
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",

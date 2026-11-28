@@ -1,0 +1,178 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using SqlQueryBuilderAot;
+
+namespace Core.Analyzers.Tests;
+
+public sealed class QueryAnalyzerTests
+{
+    [Test]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)", "SQLAOT001")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Hidden])", "SQLAOT001")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new int[0])", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, Array.Empty<int>())", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, 3)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.In, new string[] { \"Ada\", null })", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, (WhereOperator)999, 1)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Equal, 1, 2)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNull, 1)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNotNull, 1)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, 1)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, null, 2)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.GreaterThan, null)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Like, 12)", "SQLAOT002")]
+    [Arguments("q.CreateSelect().From(\"Users\").WhereColumns(\"Id\", WhereOperator.In, \"Id\")", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().WhereSubquery<User>(x => x.Id, WhereOperator.In, s => s.Select([x => x.Id]))", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = Math.Abs(x.Id) })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Id % -1 })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = -x.Id })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = (short)x.Id })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name.ToUpper() })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Id % 0, \"Value\")", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new Result { Value = x.Name.Length })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name == \"Ada\" ? 1 : 0 })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Name = x.Name, name = x.Name })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select(x => x.Id, x => x.Name))", "SQLAOT004")]
+    [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id, x => x.Name]))", "SQLAOT004")]
+    [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Where(x => x.Id, WhereOperator.Equal, 1))", "SQLAOT004")]
+    [Arguments("q.CreateSelect().From(\"Users\").WhereInSubquery(\"Id\", s => s.From(\"Users\").Select(\"Id\").Select(\"Name\"))", "SQLAOT004")]
+    [Arguments("q.CreateSelect().From(\"Users\").SelectSubquery(s => s.From(\"Users\").Select(\"Id\").SelectSubquery(t => t.Select(\"Id\").From(\"Users\"), \"nested\"), \"value\")", "SQLAOT004")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Name]).Select(AggregateFunction.Count).Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().GroupBy(x => x.Id).Select(x => new { x.Name })", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).OrderBy(x => x.Id).Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect().Select(\"Name\").Select(AggregateFunction.Count).From(\"Users\").Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().GroupBy(x => x.Id).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>((JoinType)999, (x, y) => x.Id == y.Id)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id, (JoinInclusivity)999)", "SQLAOT006")]
+    [Arguments("q.CreateSelect().From(\"Users\").JoinSubquery(JoinType.Left, s => s.Select(\"Id\").From(\"Users\"), \"d\")", "SQLAOT006")]
+    [Arguments("q.CreateSelect().From(\"Users\").JoinSubquery(JoinType.Cross, s => s.Select(\"Id\").From(\"Users\"), \"d\", \"Id\", \"Id\")", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Cross, (x, y) => x.Id == y.Id)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id > y.Id)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == x.Id)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Key == y.Key)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Inner, (x, y) => x.Id == y.Id, JoinInclusivity.Exclusive)", "SQLAOT006")]
+    [Arguments("new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache()).CreateSelect<User>().Join<Department>(JoinType.Full, (x, y) => x.Id == y.Id)", "SQLAOT006")]
+    public async Task ReportsProvablyInvalidQueries(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+    }
+
+    [Test]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new[] { 1, 2 })")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, 1, 2)")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Equal, null)")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNull)")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.In, new[] { \"Ada\", \"Grace\" })")]
+    [Arguments("q.CreateSelect().From(\"Users\").WhereColumns(\"Id\", WhereOperator.Equal, \"Id\")")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = Math.Abs((long)x.Id), Name = x.Name ?? \"unknown\" })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Id % 3, Name = x.Id > 0 ? \"yes\" : \"no\" })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = -x.Small, Abs = Math.Abs(x.UnsignedShort) })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = (object)x.Id, Optional = (int?)x.Id })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Optional + x.Optional })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new Result { Value = x.Id + 1 })")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Id % 3, \"Value\")")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Name]).Select(AggregateFunction.Count).GroupBy(x => x.Name).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Name]).Select(AggregateFunction.Count).GroupBy(x => x.Name).OrderBy(x => x.Name).Build()")]
+    [Arguments("q.CreateSelect<User>().GroupBy(x => x.Name).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Select([x => x.Name]).Build()")]
+    [Arguments("q.CreateSelect().From(\"Users\").Select(\"DISPLAY_NAME\").Select(AggregateFunction.Count).GroupBy(\"display_name\").Build()")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id)")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Optional == (int?)y.Id)")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Cross)")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Full, (x, y) => x.Id == y.Id)")]
+    [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]))")]
+    [Arguments("q.CreateSelect().From(\"Users\").WhereInSubquery(\"Id\", s => s.SelectColumn(\"Id\", \"u\").From(\"Users\", \"u\"))")]
+    [Arguments("q.CreateSelect().From(\"Users\").SelectSubquery(s => s.SelectSubquery(t => t.Select(\"Id\").From(\"Users\"), \"nested\").From(\"Users\"), \"value\")")]
+    public async Task DoesNotWarnOnSupportedQueries(string query)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task DynamicValuesAndUnrelatedMethodsAreNotDiagnosed()
+    {
+        var diagnostics = await Analyze("""
+            q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, values);
+            Other.Select(x => Math.Abs(x.Id))
+            """, "int[] values");
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+        diagnostics = await Analyze("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Like, pattern)", "IComparable pattern");
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+        diagnostics = await Analyze("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Like, (string)pattern)", "Pattern pattern");
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+        diagnostics = await Analyze("q.CreateSelect<User>().Where(x => x.Id, op, 1)", "WhereOperator op");
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+        diagnostics = await Analyze("q.CreateSelect().From(\"Users\").WhereInSubquery(\"Id\", configure)", "Action<ISelectQueryBuilder> configure");
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+        diagnostics = await Analyze("q.CreateSelect().From(\"Users\").WhereInSubquery(\"Id\", s => s.From(\"Users\").Select(columns))", "string[] columns");
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+        diagnostics = await Analyze("q.CreateSelect().From(\"Users\").Select(\"Name\").Select(AggregateFunction.Count).GroupBy(columns).Build()", "string[] columns");
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task DiagnosticsIdentifyTheInvalidPropertyAndExplainTheFix()
+    {
+        var unmapped = (await Analyze("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)")).Single();
+        await Assert.That(unmapped.Location.SourceTree!.GetText().ToString(unmapped.Location.SourceSpan)).IsEqualTo("x.Hidden");
+        await Assert.That(unmapped.GetMessage()).IsEqualTo("Property 'Hidden' is marked NotMapped");
+        var absolute = (await Analyze("q.CreateSelect<User>().Select(x => new { Value = Math.Abs(x.Id) })")).Single();
+        await Assert.That(absolute.GetMessage().Contains("consider widening the operand")).IsTrue();
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> Analyze(string query, string extraParameter = "")
+    {
+        var extra = extraParameter.Length == 0 ? "" : ", " + extraParameter;
+        var source = $$"""
+            using System;
+            using System.ComponentModel.DataAnnotations.Schema;
+            using SqlQueryBuilderAot;
+            using SqlQueryBuilderAot.Caching;
+            using SqlQueryBuilderAot.Dialects;
+            using SqlQueryBuilderAot.Enums;
+            using SqlQueryBuilderAot.Interfaces;
+
+            public sealed class User
+            {
+                public int Id { get; set; }
+                public short Small { get; set; }
+                public ushort UnsignedShort { get; set; }
+                public int? Optional { get; set; }
+                public Guid Key { get; set; }
+                [Column("display_name")] public string Name { get; set; } = "";
+                [NotMapped] public int Hidden { get; set; }
+            }
+            public sealed class Department { public int Id { get; set; } public Guid Key { get; set; } }
+            public sealed class Result { public int Value { get; set; } }
+            public sealed class Pattern { public static implicit operator string(Pattern value) => "ok"; }
+            public static class Other { public static int Select(Func<User, int> value) => 0; }
+            public sealed class Example
+            {
+                public void Run(SelectQueryBuilder q{{extra}}) { {{query}}; }
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));
+        var platform = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
+        var references = platform.Split(Path.PathSeparator)
+            .Append(typeof(SelectQueryBuilder).Assembly.Location)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create("AnalyzerExample", [tree], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        if (errors.Length != 0)
+        {
+            throw new InvalidOperationException(string.Join("\n", errors.Select(error => error.ToString())));
+        }
+
+        return await compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new QueryAnalyzer()))
+            .GetAnalyzerDiagnosticsAsync();
+    }
+}

@@ -179,6 +179,18 @@ public sealed class SqlDialectTests
     }
 
     [Test]
+    public async Task CustomDialectRetainsArithmeticButRejectsRestrictedProjectionForms()
+    {
+        var factory = new SelectQueryBuilder(new CustomDialect(), new InMemoryQueryCache());
+        var query = factory.CreateSelect<UserRow>().Select(user => user.Id + 1, "Next").Build();
+        await Assert.That(query.Sql).IsEqualTo("SELECT ([Id] + :value00) AS [Next] FROM [Users]");
+        await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => user.Id % 3, "Value"))
+            .Throws<NotSupportedException>();
+        await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => -(long)user.Id, "Value"))
+            .Throws<NotSupportedException>();
+    }
+
+    [Test]
     public async Task CustomDialectControlsEveryExistingBuilder()
     {
         var dialect = new CustomDialect();

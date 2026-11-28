@@ -1,0 +1,447 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Core.Analyzers;
+
+public sealed partial class QueryAnalyzer
+{
+    private static void AnalyzeSubquery(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        if (invocation.TargetMethod.Name is not ("SelectSubquery" or "WhereSubquery" or "WhereInSubquery"))
+        {
+            return;
+        }
+
+        var configure = Argument(invocation, "configure");
+        var lambda = configure?.Syntax switch
+        {
+            ArgumentSyntax { Expression: LambdaExpressionSyntax direct } => direct,
+            LambdaExpressionSyntax direct => direct,
+            _ => null
+        };
+        if (lambda?.Body is not InvocationExpressionSyntax body)
+        {
+            return;
+        }
+
+        var parameter = LambdaSymbol(context, lambda)?.Parameters.FirstOrDefault();
+        if (parameter is null)
+        {
+            return;
+        }
+
+        var count = 0;
+        ExpressionSyntax current = body;
+        while (current is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call)
+        {
+            if (context.SemanticModel.GetSymbolInfo(call, context.CancellationToken).Symbol is not IMethodSymbol method
+                || !IsBuilderMethod(method))
+            {
+                return;
+            }
+
+            if (method.Name == "Select")
+            {
+                if (!TryCountSelections(context, call, method, out var selected))
+                {
+                    return;
+                }
+
+                count += selected;
+            }
+            else if (method.Name is "SelectColumn" or "SelectSubquery")
+            {
+                count++;
+            }
+
+            current = access.Expression;
+        }
+
+        if (!SymbolEqualityComparer.Default.Equals(context.SemanticModel.GetSymbolInfo(current, context.CancellationToken).Symbol, parameter))
+        {
+            return;
+        }
+
+        if (count != 1)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Subquery, lambda.GetLocation(), count));
+        }
+    }
+
+    private static bool TryCountSelections(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call, IMethodSymbol method, out int count)
+    {
+        count = 0;
+        if (method.Parameters.Any(parameter => parameter.Name == "projection"))
+        {
+            return false;
+        }
+
+        if (method.Parameters.Any(parameter => parameter.Name == "function" || parameter.Name == "expression"))
+        {
+            count = 1;
+            return true;
+        }
+        foreach (var argument in call.ArgumentList.Arguments)
+        {
+            if (argument.Expression is LambdaExpressionSyntax || argument.Expression is LiteralExpressionSyntax)
+            {
+                count++;
+            }
+            else if (argument.Expression is ArrayCreationExpressionSyntax { Initializer: { } array })
+            {
+                count += array.Expressions.Count;
+            }
+            else if (argument.Expression is ImplicitArrayCreationExpressionSyntax { Initializer: { } implicitArray })
+            {
+                count += implicitArray.Expressions.Count;
+            }
+            else if (argument.Expression.Kind().ToString() == "CollectionExpression")
+            {
+                var elements = argument.Expression.ChildNodes().ToArray();
+                if (elements.Any(element => element.Kind().ToString() != "ExpressionElement"))
+                {
+                    return false;
+                }
+
+                count += elements.Length;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void AnalyzeJoin(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax syntax, IInvocationOperation invocation)
+    {
+        var method = invocation.TargetMethod;
+        var joinType = Argument(invocation, "joinType");
+        var kind = ConstantInt(joinType?.Value);
+        if (method.Name is "Join" or "JoinSubquery" && kind is { } join)
+        {
+            string? error = null;
+            var on = Argument(invocation, "on");
+            var inclusivity = ConstantInt(Argument(invocation, "inclusivity")?.Value);
+            if (join is < 0 or > 4)
+            {
+                error = "Unknown join type";
+            }
+            else if (inclusivity is < 0 or > 1)
+            {
+                error = "Unknown join inclusivity";
+            }
+            else if (inclusivity == 1 && join is 0 or 4)
+            {
+                error = "Exclusive joins require LEFT, RIGHT, or FULL";
+            }
+            else if (on is not null && join == 4
+                                    && (on.Syntax.DescendantNodesAndSelf().OfType<LambdaExpressionSyntax>().Any()
+                                        || on.Value.ConstantValue is { HasValue: true, Value: not null }))
+            {
+                error = "CROSS JOIN cannot have an ON expression";
+            }
+            else if (on is not null && join != 4 && IsNull(on))
+            {
+                error = "This join requires an ON expression";
+            }
+            else if (on is null && method.Name == "JoinSubquery")
+            {
+                var left = Argument(invocation, "leftColumn");
+                var right = Argument(invocation, "rightColumn");
+                var alias = Argument(invocation, "leftAlias");
+                if (join == 4 && new[] { left, right, alias }.Any(argument =>
+                    argument is not null && Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: not null }))
+                {
+                    error = "CROSS JOIN cannot have ON columns";
+                }
+                else if (join != 4 && (IsNull(left) || IsNull(right)))
+                {
+                    error = "This join requires both ON columns";
+                }
+            }
+            if (error is null && join == 3 && UsesInlineMySql(invocation))
+            {
+                error = "MySQL does not support FULL JOIN";
+            }
+
+            if (error is not null)
+            {
+                Report(context, Join, syntax.GetLocation(), error);
+            }
+        }
+
+        foreach (var (lambda, parameter) in Lambdas(context, syntax))
+        {
+            if (parameter.Name != "on" || lambda.Body is not ExpressionSyntax body)
+            {
+                continue;
+            }
+
+            var lambdaSymbol = LambdaSymbol(context, lambda);
+            if (lambdaSymbol?.Parameters.Length != 2)
+            {
+                continue;
+            }
+
+            if (body is not BinaryExpressionSyntax binary || !binary.IsKind(SyntaxKind.EqualsExpression)
+                                                          || context.SemanticModel.GetOperation(binary, context.CancellationToken) is IBinaryOperation
+                                                              { OperatorMethod: { } op } && op.ContainingType.SpecialType != SpecialType.System_String
+                                                          || !CorrelationProperty(binary.Left, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
+                                                          || !CorrelationProperty(binary.Right, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
+                                                          || SameCorrelationOwner(binary, context))
+            {
+                Report(context, Join, body.GetLocation(), "Correlation requires equality between direct properties of the two models");
+            }
+        }
+    }
+
+    private static bool CorrelationProperty(ExpressionSyntax expression, IParameterSymbol first, IParameterSymbol second,
+        SyntaxNodeAnalysisContext context)
+    {
+        expression = StripCorrelationConversion(expression, context);
+        if (expression is not MemberAccessExpressionSyntax member
+            || context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is not IPropertySymbol)
+        {
+            return false;
+        }
+
+        var owner = context.SemanticModel.GetSymbolInfo(member.Expression, context.CancellationToken).Symbol;
+        return SymbolEqualityComparer.Default.Equals(owner, first) || SymbolEqualityComparer.Default.Equals(owner, second);
+    }
+
+    private static bool SameCorrelationOwner(BinaryExpressionSyntax binary, SyntaxNodeAnalysisContext context)
+    {
+        var left = (StripCorrelationConversion(binary.Left, context) as MemberAccessExpressionSyntax)?.Expression;
+        var right = (StripCorrelationConversion(binary.Right, context) as MemberAccessExpressionSyntax)?.Expression;
+        return left is not null && right is not null
+            && SymbolEqualityComparer.Default.Equals(context.SemanticModel.GetSymbolInfo(left, context.CancellationToken).Symbol,
+                context.SemanticModel.GetSymbolInfo(right, context.CancellationToken).Symbol);
+    }
+
+    private static ExpressionSyntax StripCorrelationConversion(ExpressionSyntax expression, SyntaxNodeAnalysisContext context)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
+        if (expression is CastExpressionSyntax cast)
+        {
+            var source = context.SemanticModel.GetTypeInfo(cast.Expression, context.CancellationToken).Type;
+            var target = context.SemanticModel.GetTypeInfo(cast, context.CancellationToken).Type;
+            if (target?.SpecialType == SpecialType.System_Object
+                || target is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                    && SymbolEqualityComparer.Default.Equals(nullable.TypeArguments[0], source))
+            {
+                expression = cast.Expression;
+            }
+        }
+        while (expression is ParenthesizedExpressionSyntax wrapped) expression = wrapped.Expression;
+        return expression;
+    }
+
+    private static bool UsesInlineMySql(IInvocationOperation invocation)
+    {
+        IOperation? current = invocation.Instance;
+        while (current is IInvocationOperation call) current = call.Instance;
+        return current is IObjectCreationOperation creation
+            && creation.Type?.ToDisplayString() == "SqlQueryBuilderAot.SelectQueryBuilder"
+            && creation.Arguments.Any(argument => Unwrap(argument.Value) is IObjectCreationOperation dialect
+                && dialect.Type?.ToDisplayString() == "SqlQueryBuilderAot.Dialects.MySqlDialect");
+    }
+
+    private static void AnalyzeGrouping(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax build)
+    {
+        var selected = new List<(string Name, Location Location)>();
+        var grouped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasGrouping = false;
+        var aggregate = false;
+        ExpressionSyntax current = build;
+        while (current is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call)
+        {
+            if (context.SemanticModel.GetSymbolInfo(call, context.CancellationToken).Symbol is not IMethodSymbol method)
+            {
+                return;
+            }
+
+            if (method.Name == "CreateSelect")
+            {
+                if (hasGrouping || aggregate)
+                {
+                    foreach (var (name, location) in selected)
+                        if (!grouped.Contains(name))
+                        {
+                            Report(context, Grouping, location, name);
+                        }
+                }
+
+                return;
+            }
+            if (!IsBuilderMethod(method) || method.Name is "Join" or "JoinSubquery" or "FromSubquery")
+            {
+                return;
+            }
+
+            if (method.Name == "GroupBy")
+            {
+                hasGrouping = true;
+                if (!ReadColumns(context, call, grouped, null))
+                {
+                    return;
+                }
+            }
+            else if (method.Name == "Having")
+            {
+                hasGrouping = true;
+                if (!method.Parameters.Any(parameter => parameter.Name == "function")
+                    && !ReadSingleColumn(context, call, "property", "column", selected))
+                {
+                    return;
+                }
+            }
+            else if (method.Name == "OrderBy"
+                && !ReadSingleColumn(context, call, "property", "column", selected))
+            {
+                return;
+            }
+            else if (method.Name == "Select")
+            {
+                if (method.Parameters.Any(parameter => parameter.Name == "function"))
+                {
+                    aggregate = true;
+                }
+                else if (method.Parameters.Any(parameter => parameter.Name == "projection"))
+                {
+                    if (!ReadProjectionColumns(context, call, selected))
+                    {
+                        return;
+                    }
+                }
+                else if (method.Parameters.Any(parameter => parameter.Name == "expression")
+                    || !ReadColumns(context, call, null, selected))
+                {
+                    return;
+                }
+            }
+            current = access.Expression;
+        }
+    }
+
+    private static bool ReadSingleColumn(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call,
+        string firstName, string secondName, List<(string Name, Location Location)> selected)
+    {
+        if (context.SemanticModel.GetOperation(call, context.CancellationToken) is not IInvocationOperation invocation)
+        {
+            return false;
+        }
+
+        var argument = Argument(invocation, firstName) ?? Argument(invocation, secondName);
+        var expression = argument?.Syntax is ArgumentSyntax syntax ? syntax.Expression : argument?.Syntax as ExpressionSyntax;
+        if (expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            selected.Add((literal.Token.ValueText, literal.GetLocation()));
+            return true;
+        }
+        if (expression is LambdaExpressionSyntax { Body: MemberAccessExpressionSyntax member }
+            && context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is IPropertySymbol property)
+        {
+            selected.Add((ColumnName(property), member.GetLocation()));
+            return true;
+        }
+        return false;
+    }
+
+    private static bool ReadProjectionColumns(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call,
+        List<(string Name, Location Location)> selected)
+    {
+        var lambda = Lambdas(context, call).FirstOrDefault().Lambda;
+        if (lambda?.Body is not (AnonymousObjectCreationExpressionSyntax or ObjectCreationExpressionSyntax))
+        {
+            return false;
+        }
+
+        var input = LambdaSymbol(context, lambda)?.Parameters.FirstOrDefault();
+        if (input is null)
+        {
+            return false;
+        }
+
+        foreach (var member in lambda.Body.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+        {
+            if (context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is not IPropertySymbol property)
+            {
+                continue;
+            }
+
+            if (!SymbolEqualityComparer.Default.Equals(
+                    context.SemanticModel.GetSymbolInfo(member.Expression, context.CancellationToken).Symbol, input))
+            {
+                return false;
+            }
+
+            selected.Add((ColumnName(property), member.GetLocation()));
+        }
+        return true;
+    }
+
+    private static bool ReadColumns(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call,
+        HashSet<string>? grouped, List<(string Name, Location Location)>? selected)
+    {
+        foreach (var argument in call.ArgumentList.Arguments)
+        {
+            if (argument.Expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+            {
+                Add(literal.Token.ValueText, literal.GetLocation());
+                continue;
+            }
+
+            var lambdas = DirectLambdas(argument.Expression).ToArray();
+            if (lambdas.Length == 0)
+            {
+                return false;
+            }
+
+            if (argument.Expression.Kind().ToString() == "CollectionExpression"
+                && argument.Expression.ChildNodes().Count() != lambdas.Length)
+            {
+                return false;
+            }
+
+            if (argument.Expression is ArrayCreationExpressionSyntax { Initializer: { } explicitArray }
+                && explicitArray.Expressions.Count != lambdas.Length)
+            {
+                return false;
+            }
+
+            if (argument.Expression is ImplicitArrayCreationExpressionSyntax { Initializer: { } implicitArray }
+                && implicitArray.Expressions.Count != lambdas.Length)
+            {
+                return false;
+            }
+
+            foreach (var lambda in lambdas)
+            {
+                if (lambda.Body is not MemberAccessExpressionSyntax member
+                    || context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is not IPropertySymbol property)
+                {
+                    return false;
+                }
+
+                Add(ColumnName(property), member.GetLocation());
+            }
+
+        }
+        return true;
+
+        void Add(string name, Location location)
+        {
+            grouped?.Add(name);
+            selected?.Add((name, location));
+        }
+    }
+
+    private static string ColumnName(IPropertySymbol property) =>
+        property.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString()
+            == "System.ComponentModel.DataAnnotations.Schema.ColumnAttribute")?.ConstructorArguments.FirstOrDefault().Value as string
+            ?? property.Name;
+}

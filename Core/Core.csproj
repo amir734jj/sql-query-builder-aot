@@ -10,7 +10,7 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.5</Version>
+        <Version>1.0.6</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
         <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -20,9 +20,29 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <None Include="../README.md" Pack="true" PackagePath="/" />
         <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0" />
         <AssemblyMetadata Include="IsTrimmable" Value="True" />
     </ItemGroup>
+
+    <ItemGroup>
+        <None Include="../README.md" Pack="true" PackagePath="/" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../Core.Analyzers/Core.Analyzers.csproj">
+            <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+            <PrivateAssets>all</PrivateAssets>
+            <OutputItemType>Analyzer</OutputItemType>
+        </ProjectReference>
+    </ItemGroup>
+
+    <Target Name="IncludeQueryAnalyzerInPackage" BeforeTargets="_GetPackageFiles">
+        <MSBuild Projects="../Core.Analyzers/Core.Analyzers.csproj" Targets="GetTargetPath">
+            <Output TaskParameter="TargetOutputs" ItemName="_QueryAnalyzerAssembly" />
+        </MSBuild>
+        <ItemGroup>
+            <None Include="@(_QueryAnalyzerAssembly)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+        </ItemGroup>
+    </Target>
 
 </Project>

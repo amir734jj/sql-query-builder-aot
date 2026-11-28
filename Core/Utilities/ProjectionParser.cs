@@ -12,7 +12,7 @@ internal static class ProjectionParser<
     /// <summary>
     /// Converts an object projection into aliased SQL expressions.
     /// </summary>
-    internal static SqlExpression[] Parse<TResult>(Expression<Func<T, TResult>> projection, IQueryCache cache)
+    internal static SqlExpression[] Parse<TResult>(Expression<Func<T, TResult>> projection, IQueryCache cache, ISqlDialect dialect)
     {
         IEnumerable<(MemberInfo Member, Expression Value)> bindings = projection.Body switch
         {
@@ -34,10 +34,14 @@ internal static class ProjectionParser<
                 throw new ArgumentException("Projected members must be uniquely named public properties.", nameof(projection));
             }
 
-            if (value is BinaryExpression)
+            var directProperty = value is MemberExpression
+                || value is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
+                    && (conversion.Type == typeof(object)
+                        || Nullable.GetUnderlyingType(conversion.Type) == conversion.Operand.Type);
+            if (!directProperty)
             {
                 result.Add(new SqlExpression(null, Alias: member.Name,
-                    Arithmetic: ArithmeticProjection<T>.Parse(value, projection.Parameters[0], cache)));
+                    Arithmetic: ArithmeticProjection<T>.Parse(value, projection.Parameters[0], cache, dialect)));
             }
             else
             {

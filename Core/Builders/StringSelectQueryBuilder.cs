@@ -346,6 +346,12 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
                 {
                     ArithmeticColumn item => new ArithmeticColumn(ResolveColumn(item.Column)),
                     ArithmeticBinary item => new ArithmeticBinary(item.Operator, ResolveArithmetic(item.Left), ResolveArithmetic(item.Right)),
+                    ArithmeticUnary item => new ArithmeticUnary(item.Operator, ResolveArithmetic(item.Operand)),
+                    ArithmeticCast item => new ArithmeticCast(ResolveArithmetic(item.Operand), item.Type),
+                    ArithmeticFunction item => new ArithmeticFunction(item.Name, ResolveArithmetic(item.Operand)),
+                    ArithmeticCoalesce item => new ArithmeticCoalesce(ResolveArithmetic(item.Left), ResolveArithmetic(item.Right)),
+                    ArithmeticConditional item => new ArithmeticConditional(
+                        ResolveArithmetic(item.Test), ResolveArithmetic(item.IfTrue), ResolveArithmetic(item.IfFalse)),
                     ArithmeticValue => node,
                     _ => throw new InvalidOperationException("Unknown arithmetic expression.")
                 };

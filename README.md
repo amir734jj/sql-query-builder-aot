@@ -13,6 +13,9 @@ It generates SQL and parameters; execution stays with [Dapper.AOT](https://githu
 - **Extensible dialects:** customize SQL details through `ISqlDialect`, without
   adding database-provider dependencies.
 
+## What this library is NOT:
+- Not an ORM, it's a fancy SQL builder
+
 ## Runtime compatibility
 
 Core targets **netstandard2.1**, supporting .NET Core 3.0+ and .NET 5+, but
@@ -72,10 +75,37 @@ var nextIds = queries.CreateSelect<User>()
     .Build();
 ```
 
-Arithmetic projections support numeric properties, literal constants, and `+`,
-`-`, `*`, and `/`. Other expression forms, including captured variables, are
-rejected. SQL arithmetic, including division and overflow, follows the database's
-semantics; it can differ from C#. The alias does not create a C# property.
+Existing arithmetic projections support numeric properties, literal constants,
+and `+`, `-`, `*`, and `/`. These operators follow database semantics, which
+can differ from C# in division and overflow. The alias does not create a C#
+property.
+
+SQLite, PostgreSQL, and MySQL also support restricted forms intended to preserve
+C# behavior for correctly mapped values:
+
+```csharp
+var values = queries.CreateSelect<User>()
+    .Select(user => new
+    {
+        Remainder = user.Id % 3,
+        Negative = -(long)user.Id,
+        Absolute = Math.Abs((long)user.Id),
+        Label = user.Name ?? "unknown",
+        Category = user.Id > 0 ? "positive" : "other"
+    })
+    .Build();
+```
+
+Modulo requires an `int` or `long` property or literal and a positive literal
+divisor. Widening integer casts to `int` or `long` are supported; narrowing and
+floating-point casts are rejected. Negation and `Math.Abs` require an operand
+proven not to overflow, such as a widening cast or supported modulo expression.
+Coalescing supports strings and integral values; conditional expressions support
+those result types and comparisons of non-nullable `int` or `long` properties
+and literals. Operands in these forms must themselves be supported safe
+expressions. Other forms, including captured variables and arbitrary method
+calls, are rejected. The database columns must contain values valid for their
+mapped C# property types.
 
 Use an anonymous type or a result model to reference projected properties:
 
@@ -96,8 +126,8 @@ var dto = queries.CreateSelect<User>()
 projection snapshots the source query and creates a subquery; subsequent `Where`,
 `OrderBy`, and `Select` reference projected properties. If the second `Select`
 is omitted, all projected properties are returned. Source joins, filters, and
-grouping must be configured before this projection. Projections accept direct
-source properties and numeric arithmetic; unsupported expressions are rejected.
+grouping must be configured before this projection. Unsupported expressions are
+rejected.
 
 **Breaking change:** to select a single source property without a typed
 projection, use `.Select([user => user.Name])`. This disambiguates it from the
@@ -142,6 +172,33 @@ var queries = new SelectQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(
 - `Between` is inclusive; `Like` requires a string.
 - Repeated `OrderBy` calls append keys; ascending is the default.
 - `Distinct()` applies to the complete projection.
+
+<details>
+<summary>Compile-time query diagnostics</summary>
+
+The NuGet package includes a C# analyzer that reports warnings for statically
+identifiable query errors:
+
+| ID | Checks |
+| --- | --- |
+| `SQLAOT001` | Properties marked `[NotMapped]` in model selectors. |
+| `SQLAOT002` | Invalid constant operators and condition values, such as an empty `IN` list or missing `BETWEEN` bound. |
+| `SQLAOT003` | Unsupported projection expressions and duplicate projection aliases. |
+| `SQLAOT004` | Inline scalar and `IN` subqueries with an incorrect number of selected columns. |
+| `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queries. |
+| `SQLAOT006` | Invalid joins, correlations, and inline MySQL `FULL JOIN` calls. |
+
+For example, `Math.Abs(user.Id)` warns because it can overflow. Consider
+`Math.Abs((long)user.Id)` instead. Configure severity using standard
+`.editorconfig` settings, for example `dotnet_diagnostic.SQLAOT003.severity = error`.
+
+The analyzer checks directly visible expressions and simple fluent chains; it
+does not execute callbacks or follow mutable builders and cannot validate the
+live database schema. Runtime validation remains necessary. The analyzer runs
+only in the compiler and is not included in the application's Native AOT
+runtime dependencies.
+
+</details>
 
 <details>
 <summary>Grouped conditions</summary>

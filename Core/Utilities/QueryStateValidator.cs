@@ -79,6 +79,24 @@ internal static class QueryStateValidator
                 ValidateGroupedArithmetic(binary.Left, groupBy);
                 ValidateGroupedArithmetic(binary.Right, groupBy);
                 break;
+            case ArithmeticUnary unary:
+                ValidateGroupedArithmetic(unary.Operand, groupBy);
+                break;
+            case ArithmeticCast cast:
+                ValidateGroupedArithmetic(cast.Operand, groupBy);
+                break;
+            case ArithmeticFunction function:
+                ValidateGroupedArithmetic(function.Operand, groupBy);
+                break;
+            case ArithmeticCoalesce coalesce:
+                ValidateGroupedArithmetic(coalesce.Left, groupBy);
+                ValidateGroupedArithmetic(coalesce.Right, groupBy);
+                break;
+            case ArithmeticConditional conditional:
+                ValidateGroupedArithmetic(conditional.Test, groupBy);
+                ValidateGroupedArithmetic(conditional.IfTrue, groupBy);
+                ValidateGroupedArithmetic(conditional.IfFalse, groupBy);
+                break;
         }
     }
 }

@@ -1,6 +1,4 @@
-global using System.Diagnostics.CodeAnalysis;
-
-namespace System.Diagnostics.CodeAnalysis;
+namespace SqlQueryBuilderAot.Compatibility;
 
 /// <summary>
 /// Identifies members that must be preserved for dynamically accessed types.

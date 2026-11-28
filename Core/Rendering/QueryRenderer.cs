@@ -1,4 +1,5 @@
 using System.Text;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
@@ -35,7 +36,11 @@ internal static class QueryRenderer
         {
             for (var index = 0; index < query.Columns.Length; index++)
             {
-                if (index > 0) sql.Append(", ");
+                if (index > 0)
+                {
+                    sql.Append(", ");
+                }
+
                 var expression = query.Columns[index];
                 if (expression.Subquery is { } subquery)
                 {
@@ -131,6 +136,37 @@ internal static class QueryRenderer
                 sql.Append(' ').Append(binary.Operator).Append(' ');
                 AppendArithmetic(sql, parameters, query, binary.Right, dialect);
                 sql.Append(')');
+                break;
+            case ArithmeticUnary unary:
+                sql.Append('(').Append(unary.Operator);
+                AppendArithmetic(sql, parameters, query, unary.Operand, dialect);
+                sql.Append(')');
+                break;
+            case ArithmeticCast cast:
+                sql.Append("CAST(");
+                AppendArithmetic(sql, parameters, query, cast.Operand, dialect);
+                sql.Append(" AS ").Append(dialect is MySqlDialect ? "SIGNED" : dialect.GetColumnType(cast.Type)).Append(')');
+                break;
+            case ArithmeticFunction function:
+                sql.Append(function.Name).Append('(');
+                AppendArithmetic(sql, parameters, query, function.Operand, dialect);
+                sql.Append(')');
+                break;
+            case ArithmeticCoalesce coalesce:
+                sql.Append("COALESCE(");
+                AppendArithmetic(sql, parameters, query, coalesce.Left, dialect);
+                sql.Append(", ");
+                AppendArithmetic(sql, parameters, query, coalesce.Right, dialect);
+                sql.Append(')');
+                break;
+            case ArithmeticConditional conditional:
+                sql.Append("(CASE WHEN ");
+                AppendArithmetic(sql, parameters, query, conditional.Test, dialect);
+                sql.Append(" THEN ");
+                AppendArithmetic(sql, parameters, query, conditional.IfTrue, dialect);
+                sql.Append(" ELSE ");
+                AppendArithmetic(sql, parameters, query, conditional.IfFalse, dialect);
+                sql.Append(" END)");
                 break;
             default:
                 throw new InvalidOperationException("Unknown arithmetic expression.");

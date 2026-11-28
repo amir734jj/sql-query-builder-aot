@@ -10,8 +10,13 @@ internal sealed record SqlExpression(ColumnReference? Column, AggregateFunction?
 
 internal abstract record ArithmeticExpression;
 internal sealed record ArithmeticColumn(ColumnReference Column) : ArithmeticExpression;
-internal sealed record ArithmeticValue(object Value) : ArithmeticExpression;
+internal sealed record ArithmeticValue(object? Value) : ArithmeticExpression;
 internal sealed record ArithmeticBinary(string Operator, ArithmeticExpression Left, ArithmeticExpression Right) : ArithmeticExpression;
+internal sealed record ArithmeticUnary(string Operator, ArithmeticExpression Operand) : ArithmeticExpression;
+internal sealed record ArithmeticCast(ArithmeticExpression Operand, ColumnType Type) : ArithmeticExpression;
+internal sealed record ArithmeticFunction(string Name, ArithmeticExpression Operand) : ArithmeticExpression;
+internal sealed record ArithmeticCoalesce(ArithmeticExpression Left, ArithmeticExpression Right) : ArithmeticExpression;
+internal sealed record ArithmeticConditional(ArithmeticExpression Test, ArithmeticExpression IfTrue, ArithmeticExpression IfFalse) : ArithmeticExpression;
 
 internal abstract record WherePredicate;
 

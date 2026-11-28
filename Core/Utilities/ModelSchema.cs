@@ -124,21 +124,81 @@ internal static class ModelSchema<
             type = Enum.GetUnderlyingType(type);
         }
 
-        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)) return ColumnType.SmallInt;
-        if (type == typeof(ushort) || type == typeof(int)) return ColumnType.Integer;
-        if (type == typeof(uint) || type == typeof(long)) return ColumnType.BigInt;
-        if (type == typeof(ulong) || type == typeof(decimal)) return ColumnType.Decimal;
-        if (PlatformScalarTypes.IsHalf(type) || type == typeof(float)) return ColumnType.Real;
-        if (type == typeof(double)) return ColumnType.Double;
-        if (type == typeof(bool)) return ColumnType.Boolean;
-        if (type == typeof(string) || type == typeof(char)) return ColumnType.Text;
-        if (type == typeof(byte[])) return ColumnType.Binary;
-        if (type == typeof(Guid)) return ColumnType.Guid;
-        if (PlatformScalarTypes.IsDateOnly(type)) return ColumnType.Date;
-        if (PlatformScalarTypes.IsTimeOnly(type)) return ColumnType.Time;
-        if (type == typeof(DateTime)) return ColumnType.Timestamp;
-        if (type == typeof(DateTimeOffset)) return ColumnType.TimestampWithTimeZone;
-        if (type == typeof(TimeSpan)) return ColumnType.Interval;
+        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short))
+        {
+            return ColumnType.SmallInt;
+        }
+
+        if (type == typeof(ushort) || type == typeof(int))
+        {
+            return ColumnType.Integer;
+        }
+
+        if (type == typeof(uint) || type == typeof(long))
+        {
+            return ColumnType.BigInt;
+        }
+
+        if (type == typeof(ulong) || type == typeof(decimal))
+        {
+            return ColumnType.Decimal;
+        }
+
+        if (PlatformScalarTypes.IsHalf(type) || type == typeof(float))
+        {
+            return ColumnType.Real;
+        }
+
+        if (type == typeof(double))
+        {
+            return ColumnType.Double;
+        }
+
+        if (type == typeof(bool))
+        {
+            return ColumnType.Boolean;
+        }
+
+        if (type == typeof(string) || type == typeof(char))
+        {
+            return ColumnType.Text;
+        }
+
+        if (type == typeof(byte[]))
+        {
+            return ColumnType.Binary;
+        }
+
+        if (type == typeof(Guid))
+        {
+            return ColumnType.Guid;
+        }
+
+        if (PlatformScalarTypes.IsDateOnly(type))
+        {
+            return ColumnType.Date;
+        }
+
+        if (PlatformScalarTypes.IsTimeOnly(type))
+        {
+            return ColumnType.Time;
+        }
+
+        if (type == typeof(DateTime))
+        {
+            return ColumnType.Timestamp;
+        }
+
+        if (type == typeof(DateTimeOffset))
+        {
+            return ColumnType.TimestampWithTimeZone;
+        }
+
+        if (type == typeof(TimeSpan))
+        {
+            return ColumnType.Interval;
+        }
+
         throw new NotSupportedException($"Property type '{type.Name}' cannot be inferred as a SQL column. Use NotMapped for non-scalar properties.");
     }
 }

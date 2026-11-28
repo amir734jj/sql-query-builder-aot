@@ -64,7 +64,7 @@ internal sealed partial class TypedSelectQueryBuilder<T>
     {
         Guard.NotNull(expression);
         Guard.NotNullOrWhiteSpace(alias);
-        var arithmetic = ArithmeticProjection<T>.Parse(expression.Body, expression.Parameters[0], _context.Cache);
+        var arithmetic = ArithmeticProjection<T>.Parse(expression.Body, expression.Parameters[0], _context.Cache, _context.Dialect);
         _builder.AddExpression(new SqlExpression(null, Alias: alias, Arithmetic: arithmetic));
         return this;
     }

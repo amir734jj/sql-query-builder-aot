@@ -106,7 +106,7 @@ internal sealed partial class TypedSelectQueryBuilder<
             throw new InvalidOperationException("A typed projection must be the first selection.");
         }
 
-        var expressions = ProjectionParser<T>.Parse(projection, _context.Cache);
+        var expressions = ProjectionParser<T>.Parse(projection, _context.Cache, _context.Dialect);
         var snapshot = _builder.Snapshot(resolveProjectionAlias: GetAlias, projection: expressions);
         return new ProjectedSelectQueryBuilder<TResult>(snapshot, expressions.Select(expression => expression.Alias!).ToArray(), _context.Dialect);
     }

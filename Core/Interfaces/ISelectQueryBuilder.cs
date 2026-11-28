@@ -232,6 +232,8 @@ public interface ISelectQueryBuilder<
 
     /// <summary>
     /// Adds an aliased expression, for example <c>("Id" + @p0) AS "NextId"</c>.
+    /// Supported conditional, coalescing, modulo, negation, cast, and absolute-value forms are restricted
+    /// to translations that preserve C# behavior for valid mapped values.
     /// </summary>
     ISelectQueryBuilder<T> Select<TValue>(Expression<Func<T, TValue>> expression, string alias);
 
