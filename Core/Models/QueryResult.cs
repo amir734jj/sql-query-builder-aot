@@ -5,10 +5,7 @@ namespace SqlQueryBuilderAot.Models;
 
 internal sealed record BuiltQuery(string Sql, IReadOnlyList<QueryParameter> QueryParameters) : IBuiltQuery
 {
-    public IReadOnlyList<IQueryParameter> Parameters
-    {
-        get { return QueryParameters; }
-    }
+    public IReadOnlyList<IQueryParameter> Parameters => QueryParameters;
 
     public override string ToString()
     {

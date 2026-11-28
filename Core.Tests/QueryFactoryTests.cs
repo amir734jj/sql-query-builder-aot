@@ -140,10 +140,7 @@ public sealed class QueryFactoryTests
     {
         private readonly InMemoryQueryCache _inner = new();
         private int _initializations;
-        internal int Initializations
-        {
-            get { return Volatile.Read(ref _initializations); }
-        }
+        internal int Initializations => Volatile.Read(ref _initializations);
 
         public T GetOrAdd<T>(object key, Func<T> valueFactory) where T : class
         {
@@ -179,15 +176,9 @@ public sealed class QueryFactoryTests
             throw Failure;
         }
 
-        public string AutoIncrementClause
-        {
-            get { return _sqlite.AutoIncrementClause; }
-        }
+        public string AutoIncrementClause => _sqlite.AutoIncrementClause;
 
-        public bool AutoIncrementIncludesPrimaryKey
-        {
-            get { return _sqlite.AutoIncrementIncludesPrimaryKey; }
-        }
+        public bool AutoIncrementIncludesPrimaryKey => _sqlite.AutoIncrementIncludesPrimaryKey;
     }
 
     [Table("cache_rows")]

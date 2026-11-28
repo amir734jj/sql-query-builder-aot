@@ -9,10 +9,7 @@ internal sealed class CachedModelMetadata(Func<string> tableFactory, Func<string
     private readonly Lazy<string> _tableName = new(tableFactory);
     private readonly ConcurrentDictionary<string, Lazy<ModelColumnMetadata>> _columns = new(StringComparer.Ordinal);
 
-    internal string TableName
-    {
-        get { return _tableName.Value; }
-    }
+    internal string TableName => _tableName.Value;
 
     internal string GetColumnName(string propertyName)
     {

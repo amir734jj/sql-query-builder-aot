@@ -299,15 +299,9 @@ public sealed class CreateTableQueryBuilderTests
         public byte[]? Data { get; set; }
         [NotMapped]
         public object? Ignored { get; set; }
-        public static int Static
-        {
-            get { return 0; }
-        }
+        public static int Static => 0;
 
-        public int this[int index]
-        {
-            get { return index; }
-        }
+        public int this[int index] => index;
     }
 
     [Table("Parents")]

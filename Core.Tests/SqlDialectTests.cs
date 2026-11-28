@@ -265,15 +265,9 @@ public sealed class SqlDialectTests
             return ":value" + index.ToString("D2", CultureInfo.InvariantCulture);
         }
 
-        public string AutoIncrementClause
-        {
-            get { return "PRIMARY KEY"; }
-        }
+        public string AutoIncrementClause => "PRIMARY KEY";
 
-        public bool AutoIncrementIncludesPrimaryKey
-        {
-            get { return true; }
-        }
+        public bool AutoIncrementIncludesPrimaryKey => true;
 
         public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
         {

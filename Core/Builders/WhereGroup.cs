@@ -18,10 +18,7 @@ internal sealed class WhereGroup : IWhereGroup
         _context = context;
     }
 
-    internal IReadOnlyList<WhereTerm> Terms
-    {
-        get { return _terms; }
-    }
+    internal IReadOnlyList<WhereTerm> Terms => _terms;
 
     public IWhereGroup WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
         string? leftAlias = null, string? rightAlias = null)

@@ -8,15 +8,9 @@ namespace SqlQueryBuilderAot.Dialects;
 
 public sealed class SqliteDialect : IInsertReturningDialect
 {
-    public string AutoIncrementClause
-    {
-        get { return "PRIMARY KEY AUTOINCREMENT"; }
-    }
+    public string AutoIncrementClause => "PRIMARY KEY AUTOINCREMENT";
 
-    public bool AutoIncrementIncludesPrimaryKey
-    {
-        get { return true; }
-    }
+    public bool AutoIncrementIncludesPrimaryKey => true;
 
     public string QuoteIdentifier(string identifier)
     {

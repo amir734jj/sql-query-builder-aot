@@ -9,7 +9,7 @@ using SqlQueryBuilderAot.Interfaces;
 
 var cache = new InMemoryQueryCache();
 var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
-await using var connection = new SqliteConnection("Data Source=users.db");
+await using var connection = new SqliteConnection("Data Source=users2.db");
 await connection.OpenAsync();
 
 // CREATE TABLE with typed columns, keys, defaults, and a foreign key.
@@ -138,6 +138,8 @@ return;
 
 async Task<int> ExecuteAsync(IBuiltQuery query)
 {
+    Console.WriteLine(query.ToString());
+    
     return await connection.ExecuteAsync(query.Sql, Parameters(query));
 }
 
