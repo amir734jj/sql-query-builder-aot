@@ -2,5 +2,6 @@ bin
 obj
 .idea
 TestResults
+BenchmarkDotNet.Artifacts/
 *.db
 *.user

@@ -1,0 +1,54 @@
+name: Update benchmark results
+
+on:
+  push:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test report generation
+        run: dotnet test --project Core.Tests/Core.Tests.csproj --treenode-filter '/*/*/BenchmarkReportUpdaterTests/*'
+
+      - name: Run benchmarks
+        run: >-
+          dotnet run -c Release --project Benchmark/Benchmark.csproj --
+          --iterationCount 10 --warmupCount 5 --launchCount 1
+          --filter '*LibraryComparisonBenchmarks*' --exporters json
+
+      - name: Update README
+        run: >-
+          dotnet run -c Release --no-build --project Benchmark/Benchmark.csproj -- --update-readme
+          BenchmarkDotNet.Artifacts/results/Benchmark.LibraryComparisonBenchmarks-report-full-compressed.json
+          README.md
+
+      - name: Commit results
+        run: |
+          git fetch --no-tags origin "+refs/heads/$GITHUB_REF_NAME:refs/remotes/origin/$GITHUB_REF_NAME"
+          if [ "$(git rev-parse "refs/remotes/origin/$GITHUB_REF_NAME")" != "$GITHUB_SHA" ]; then
+            echo "Default branch has advanced; a newer run will publish its results."
+            exit 0
+          fi
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "Benchmark results are unchanged."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Update benchmark results [skip ci]"
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"

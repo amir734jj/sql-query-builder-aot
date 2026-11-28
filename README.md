@@ -34,6 +34,16 @@ using SqlQueryBuilderAot.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
+var cache = new LruQueryCache();
+var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
+var query = queries.CreateSelect<User>()
+    .Select(user => user.Id, user => user.Name)
+    .Where(user => user.Name, WhereOperator.Like, "Ada%")
+    .OrderBy(user => user.Id)
+    .Build();
+// SELECT "Id", "Name" FROM "Users" WHERE "Name" LIKE @p0 ORDER BY "Id" ASC
+// @p0 = "Ada%"
+
 [Table("Users")]
 public class User
 {
@@ -45,25 +55,25 @@ public class User
 
     public int? DepartmentId { get; set; }
 }
-
-var cache = new LruQueryCache();
-var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
-var query = queries.CreateSelect<User>()
-    .Select(user => user.Id, user => user.Name)
-    .Where(user => user.Name, WhereOperator.Like, "Ada%")
-    .OrderBy(user => user.Id)
-    .Build();
-// SELECT "Id", "Name" FROM "Users" WHERE "Name" LIKE @p0 ORDER BY "Id" ASC
 ```
 
-`Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. For execution, see the
-[SQLite/Dapper.AOT sample](Sample/Program.cs).
+`Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
+database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
+The following independent examples use the same `queries` factory and `User`
+model, and show SQLite SQL. Other dialects may generate different SQL. Some
+examples use C# 12 syntax, including collection expressions.
 
 Names default to class/property names; `[Table]` and `[Column]` override them.
 Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
 
-For strings, use `CreateSelect().Select("Id", "Name").From("Users")`.
-All factories have typed and string-based versions.
+All factories have typed and string-based versions:
+
+```csharp
+var byName = queries.CreateSelect().Select("Id", "Name").From("Users")
+    .Where("Id", WhereOperator.Equal, 7).Build();
+// SELECT "Id", "Name" FROM "Users" WHERE "Id" = @p0
+// @p0 = 7
+```
 
 <details>
 <summary>Arithmetic and typed projections</summary>
@@ -82,27 +92,10 @@ and `+`, `-`, `*`, and `/`. These operators follow database semantics, which
 can differ from C# in division and overflow. The alias does not create a C#
 property.
 
-SQLite, PostgreSQL, and MySQL also support restricted forms intended to preserve
-C# behavior for correctly mapped values:
-
-```csharp
-var values = queries.CreateSelect<User>()
-    .Select(user => new
-    {
-        Remainder = user.Id % 3,
-        Negative = -(long)user.Id,
-        Absolute = Math.Abs((long)user.Id),
-        Label = user.Name ?? "unknown",
-        Category = user.Id > 0 ? "positive" : "other"
-    })
-    .Build();
-// SELECT "Id" % @p0 AS "Remainder", -CAST("Id" AS INTEGER) AS "Negative",
-// CAST("Id" AS INTEGER) AS "Absolute", COALESCE("Name", @p1) AS "Label",
-// CASE WHEN "Id" > @p2 THEN @p3 ELSE @p4 END AS "Category" FROM "Users"
-```
-
-Modulo requires an `int` or `long` property or literal and a positive literal
-divisor. Widening integer casts to `int` or `long` are supported; narrowing and
+SQLite, PostgreSQL, and MySQL also support restricted expressions intended to
+preserve C# behavior for correctly mapped values. Modulo requires an `int` or
+`long` property or literal and a positive literal divisor. Widening integer
+casts to `int` or `long` are supported; narrowing and
 floating-point casts are rejected. Negation and `Math.Abs` require an operand
 proven not to overflow, such as a widening cast or supported modulo expression.
 Coalescing supports strings and integral values; conditional expressions support
@@ -123,23 +116,17 @@ var projected = queries.CreateSelect<User>()
 // SELECT "projection"."Taha" FROM
 // (SELECT "Name" AS "Taha", ("Id" + @p0) AS "NextId" FROM "Users") AS "projection"
 // WHERE "projection"."NextId" > @p1
-
-var dto = queries.CreateSelect<User>()
-    .Select(user => new UserResult { Taha = user.Name, NextId = user.Id + 1 })
-    .OrderBy(x => x.NextId)
-    .Build();
-// SELECT "Name" AS "Taha", ("Id" + @p0) AS "NextId"
-// FROM "Users" ORDER BY "NextId" ASC
+// @p0 = 1, @p1 = 1
 ```
 
-`UserResult` needs public properties matching the initializer. The first typed
-projection snapshots the source query and creates a subquery; subsequent `Where`,
-`OrderBy`, and `Select` reference projected properties. If the second `Select`
-is omitted, all projected properties are returned. Source joins, filters, and
-grouping must be configured before this projection. Unsupported expressions are
-rejected.
+The first typed projection snapshots the source query and creates a subquery;
+subsequent `Where`, `OrderBy`, and `Select` reference projected properties. If
+the second `Select` is omitted, all projected properties are returned. Source
+joins, filters, and grouping must be configured before this projection.
+Unsupported expressions are rejected. Result models need public properties
+matching the initializer.
 
-**Breaking change:** to select a single source property without a typed
+To select a single source property without a typed
 projection, use `.Select([user => user.Name])`. This disambiguates it from the
 typed projection overload. Multiple source properties remain
 `.Select(user => user.Id, user => user.Name)`.
@@ -152,43 +139,67 @@ test the published application for each projection shape.
 
 ## Factory and caching
 
-Reuse `SelectQueryBuilder(dialect, cache)`, but create a separate
-mutable builder for each query. Use `new PostgreSqlDialect()` for PostgreSQL.
-
-[IQueryCache](Core/Interfaces/IQueryCache.cs) stores SQL strings keyed by query
-structure and dialect. For built-in dialects, cache hits reuse SQL without
-rendering it again; parameter values remain on each built query and are not
-cached. CREATE TABLE default literals are part of the cached statement and key.
-Custom dialects bypass SQL caching because their behavior may be mutable.
-Caches that return a different string instance for each hit may require
-rendering again to reconstruct parameter offsets.
-Cache-key generation also has a cost and can be slower than rendering simple
-queries; benchmark your workload or use `NoCacheQueryCache`.
-[LruQueryCache](Core/Caching/LruQueryCache.cs) and
-[FifoQueryCache](Core/Caching/FifoQueryCache.cs) are thread-safe and shareable
-across dialects. Both default to 10 entries and accept a positive `maxSize`
-constructor argument. When full, LRU evicts the least recently used entry;
-FIFO evicts the earliest inserted entry, regardless of access.
-`LruQueryCache` replaces `InMemoryQueryCache`. An evicted entry can be computed
-again, even while an earlier computation of that key is still running.
-`IQueryCache.GetOrAdd` uses ordinal, case-sensitive string keys and string values.
-
-Model mappings and inferred schemas use a separate
-[IMetadataCache](Core/Interfaces/IMetadataCache.cs). Each `SelectQueryBuilder`
-creates an unbounded [InMemoryMetadataCache](Core/Caching/InMemoryMetadataCache.cs)
-by default; pass one as the third constructor argument to share or customize it.
-Metadata caches must be thread-safe, compare keys ordinally, and preserve each
-cached key's value type. Builder-generated metadata keys are opaque and stable
-only within the current process.
-
-To implement a custom bounded eviction strategy, derive from
-[BoundedQueryCache](Core/Caching/BoundedQueryCache.cs) and override
-`SelectEvictionKey`. Optional access, insertion, and eviction hooks can maintain
-strategy-specific state. Strategy members run under the cache lock and must not
-reenter the cache, retain the key enumeration, or block on other cache users.
-For example, this strategy evicts the most recently used entry:
+Reuse the factory and cache, but create a new mutable builder for each query:
 
 ```csharp
+var cache = new LruQueryCache(maxSize: 10);
+var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
+
+var ada = queries.CreateSelect<User>()
+    .Select([user => user.Id])
+    .Where(user => user.Name, WhereOperator.Equal, "Ada")
+    .Build();
+
+var grace = queries.CreateSelect<User>()
+    .Select([user => user.Id])
+    .Where(user => user.Name, WhereOperator.Equal, "Grace")
+    .Build();
+
+// Both: SELECT "Id" FROM "Users" WHERE "Name" = @p0
+// ada.Parameters:   @p0 = "Ada"
+// grace.Parameters: @p0 = "Grace"
+```
+
+The second query reuses the cached SQL for the same shape; each query keeps its
+own parameter values. Keys include the dialect, tables, columns, operators,
+joins, subqueries, and parameter counts, but not parameter values. `NULL` can
+change the query shape. CREATE TABLE defaults are SQL literals and are included
+in the key.
+
+Choose an eviction strategy or disable SQL caching:
+
+```csharp
+var lru = new LruQueryCache(maxSize: 100);   // Evicts the least recently used.
+var fifo = new FifoQueryCache(maxSize: 100); // Evicts the earliest inserted.
+var noCache = new NoCacheQueryCache();        // Does not retain SQL.
+
+var queries = new SelectQueryBuilder(new SqliteDialect(), fifo);
+```
+
+LRU and FIFO are thread-safe, default to 10 entries, and require a positive
+`maxSize`. SQL caching is bypassed for custom dialects. Benchmark your workload:
+caching may be slower for simple queries.
+
+Model metadata uses a separate cache, even with `NoCacheQueryCache`. Share it
+between factories when needed:
+
+```csharp
+var metadata = new InMemoryMetadataCache();
+var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), metadata);
+var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache(), metadata);
+```
+
+By default, each factory creates its own unbounded metadata cache. See
+[IMetadataCache](Core/Interfaces/IMetadataCache.cs) for custom implementations.
+
+For a custom eviction strategy, derive from
+[BoundedQueryCache](Core/Caching/BoundedQueryCache.cs). For example:
+
+```csharp
+using System.Collections.Generic;
+using System.Linq;
+using SqlQueryBuilderAot.Caching;
+
 public sealed class MostRecentlyUsedCache(int maxSize = 10) : BoundedQueryCache(maxSize)
 {
     protected override bool UpdateOrderOnAccess => true;
@@ -197,18 +208,42 @@ public sealed class MostRecentlyUsedCache(int maxSize = 10) : BoundedQueryCache(
 }
 ```
 
-<details>
-<summary>Using NoCacheQueryCache</summary>
+Strategy callbacks run under the cache lock: don't reenter the cache, retain
+the keys, or wait on other cache users. For a fully custom SQL cache, implement
+[IQueryCache](Core/Interfaces/IQueryCache.cs) with thread-safe, ordinal string
+keys and string values. Returning a different SQL string instance on each hit
+may cause rendering to run again.
 
-Use `NoCacheQueryCache` to avoid retaining SQL strings. Model metadata is still
-cached separately:
+## Benchmarks
 
-```csharp
-var queries = new SelectQueryBuilder(new SqliteDialect(), new NoCacheQueryCache());
-// (none; this example configures a builder only)
+Run the cross-library comparison in Release mode:
+
+```bash
+dotnet run -c Release --project Benchmark/Benchmark.csproj -- --iterationCount 10 --warmupCount 5 --launchCount 1 --filter '*LibraryComparisonBenchmarks*'
 ```
 
-</details>
+The [benchmark workflow](.github/workflows/benchmark.yml) updates the results
+below after pushes to the default branch. Publishing requires Actions to have
+permission to push to that branch, including any branch protection rules.
+Newer pushes supersede in-progress runs. The results commit uses `[skip ci]`
+to avoid triggering another run.
+
+<!-- benchmark-results:start -->
+<!-- benchmark-results:end -->
+
+These are warm, parameterized SQLite queries; no database execution is timed.
+Dapper.SqlBuilder uses handwritten SQL fragments and defers provider parameter
+creation, while EF Core creates and disposes a `DbCommand`. Their APIs do
+different work, so these numbers aren't a complete library comparison. This
+is a snapshot, not an AOT benchmark; results vary by machine and workload.
+See [the comparison code](Benchmark/LibraryComparisonBenchmarks.cs).
+
+To compare this library's cache strategies, including rotating and mixed
+hot/cold query shapes:
+
+```bash
+dotnet run -c Release --project Benchmark/Benchmark.csproj -- --filter '*QueryBuildingBenchmarks*'
+```
 
 ## Filtering and SELECT features
 
@@ -279,8 +314,18 @@ public class Department
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    public int? CompanyId { get; set; }
 }
 
+[Table("Companies")]
+public class Company
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+}
+```
+
+```csharp
 var joined = queries.CreateSelect<User>().Select([user => user.Id])
     .Select<Department>(department => department.Name)
     .Join<Department>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
@@ -302,9 +347,10 @@ var exists = queries.CreateSelect<User>().Select([user => user.Id])
         subquery => subquery.Where(department => department.Name, WhereOperator.Equal, "Engineering"),
         (user, department) => user.DepartmentId == department.Id)
     .Build();
-// SELECT "Id" FROM "Users"
-// WHERE EXISTS (SELECT 1 FROM "Departments"
-// WHERE "DepartmentId" = "Id" AND "Name" = @p0)
+// SELECT "t0"."Id" FROM "Users" AS "t0"
+// WHERE EXISTS (SELECT 1 FROM "Departments" AS "t0e0"
+// WHERE "t0"."DepartmentId" = "t0e0"."Id" AND ("t0e0"."Name" = @p0))
+// @p0 = "Engineering"
 ```
 
 Omit the equality callback for an uncorrelated subquery. String subqueries use
@@ -333,8 +379,9 @@ var departmentCounts = queries.CreateSelect<User>()
         sub => sub.Select(AggregateFunction.Count), "DepartmentCount",
         (user, department) => user.DepartmentId == department.Id)
     .Build();
-// SELECT "Name", (SELECT COUNT(*) FROM "Departments"
-// WHERE "DepartmentId" = "DepartmentId") AS "DepartmentCount" FROM "Users"
+// SELECT "t0"."Name", (SELECT COUNT(*) FROM "Departments" AS "t0e0"
+// WHERE "t0"."DepartmentId" = "t0e0"."Id") AS "DepartmentCount"
+// FROM "Users" AS "t0"
 
 var departmentCompany = queries.CreateSelect<User>()
     .Select([user => user.Name])
@@ -343,17 +390,17 @@ var departmentCompany = queries.CreateSelect<User>()
             "CompanyName", (department, company) => department.CompanyId == company.Id),
         "Company", (user, department) => user.DepartmentId == department.Id)
     .Build();
-// SELECT "Name", (SELECT (SELECT "Name" FROM "Companies"
-// WHERE "Department"."CompanyId" = "Company"."Id") AS "CompanyName"
-// FROM "Departments" AS "Department"
-// WHERE "User"."DepartmentId" = "Department"."Id") AS "Company" FROM "Users"
+// SELECT "t0"."Name", (SELECT (SELECT "t0e0e0"."Name"
+// FROM "Companies" AS "t0e0e0" WHERE "t0e0"."CompanyId" = "t0e0e0"."Id")
+// AS "CompanyName" FROM "Departments" AS "t0e0"
+// WHERE "t0"."DepartmentId" = "t0e0"."Id") AS "Company" FROM "Users" AS "t0"
 
 var filteredSource = queries.CreateSelect<User>()
     .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.GreaterThan, 0))
     .Select([user => user.Name])
     .Build();
-// SELECT "Name" FROM
+// SELECT "t0"."Name" FROM
 // (SELECT "Id", "Name" FROM "Users" WHERE "Id" > @p0) AS "t0"
 
 var joined = queries.CreateSelect<User>()
@@ -436,12 +483,11 @@ UPDATE requires at least one `Set` before the filter.
 
 ```csharp
 var insert = queries.CreateInsert<User>()
-    .Value(user => user.Id, 1)
     .Value(user => user.Name, "Ada")
-    .Returning(user => user.Id, user => user.Name)
+    .Returning(user => user.Id)
     .Build();
-// INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1)
-// RETURNING "Id", "Name"
+// INSERT INTO "Users" ("Name") VALUES (@p0) RETURNING "Id"
+// @p0 = "Ada"
 
 var multiRowInsert = queries.CreateInsert<User>()
     .Columns(user => user.Id, user => user.Name)
