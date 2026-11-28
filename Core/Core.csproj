@@ -18,6 +18,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <None Include="../README.md" Pack="true" PackagePath="/" />
         <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0" />
         <AssemblyMetadata Include="IsTrimmable" Value="True" />
     </ItemGroup>
