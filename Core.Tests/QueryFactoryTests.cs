@@ -2,6 +2,10 @@ using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
 
 namespace Core.Tests;
 
@@ -136,27 +140,54 @@ public sealed class QueryFactoryTests
     {
         private readonly InMemoryQueryCache _inner = new();
         private int _initializations;
-        internal int Initializations => Volatile.Read(ref _initializations);
+        internal int Initializations
+        {
+            get { return Volatile.Read(ref _initializations); }
+        }
 
-        public T GetOrAdd<T>(object key, Func<T> valueFactory) where T : class =>
-            _inner.GetOrAdd(key, () =>
+        public T GetOrAdd<T>(object key, Func<T> valueFactory) where T : class
+        {
+            return _inner.GetOrAdd(key, () =>
             {
                 Interlocked.Increment(ref _initializations);
                 return valueFactory();
             });
+        }
     }
 
     private sealed class FailingLiteralDialect : ISqlDialect
     {
         private readonly SqliteDialect _sqlite = new();
         internal NotSupportedException Failure { get; } = new("secret-default");
-        public string QuoteIdentifier(string identifier) => _sqlite.QuoteIdentifier(identifier);
-        public string GetParameterName(int index) => _sqlite.GetParameterName(index);
-        public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null) =>
-            _sqlite.GetColumnType(type, length, precision, scale);
-        public string FormatLiteral(object? value) => throw Failure;
-        public string AutoIncrementClause => _sqlite.AutoIncrementClause;
-        public bool AutoIncrementIncludesPrimaryKey => _sqlite.AutoIncrementIncludesPrimaryKey;
+        public string QuoteIdentifier(string identifier)
+        {
+            return _sqlite.QuoteIdentifier(identifier);
+        }
+
+        public string GetParameterName(int index)
+        {
+            return _sqlite.GetParameterName(index);
+        }
+
+        public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
+        {
+            return _sqlite.GetColumnType(type, length, precision, scale);
+        }
+
+        public string FormatLiteral(object? value)
+        {
+            throw Failure;
+        }
+
+        public string AutoIncrementClause
+        {
+            get { return _sqlite.AutoIncrementClause; }
+        }
+
+        public bool AutoIncrementIncludesPrimaryKey
+        {
+            get { return _sqlite.AutoIncrementIncludesPrimaryKey; }
+        }
     }
 
     [Table("cache_rows")]

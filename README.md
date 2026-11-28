@@ -148,6 +148,12 @@ Repeated HAVING conditions use AND.
 
 ```csharp
 var insert = queries.CreateInsert<User>()
+    .Value(user => user.Id, 1)
+    .Value(user => user.Name, "Ada")
+    .Returning(user => user.Id, user => user.Name)
+    .Build();
+
+var multiRowInsert = queries.CreateInsert<User>()
     .Columns(user => user.Id, user => user.Name)
     .Values(1, "Ada").Values(2, "Grace")
     .Build();
@@ -163,7 +169,12 @@ var delete = queries.CreateDelete<User>()
 ```
 
 String targets use `CreateInsert().Into(...)`, `CreateUpdate().Table(...)`,
-and `CreateDelete().From(...)`. Each values row must match the insert columns.
+and `CreateDelete().From(...)`. Chained `Value(column, value)` calls insert one row.
+For multiple rows, use `Columns` and `Values` instead; each row must match the
+insert columns. The two insert styles cannot be combined.
+`Returning` requests inserted columns from SQLite (3.35.0 or later) and PostgreSQL;
+execute the built query as a query to read the returned rows. Custom dialects can
+implement `IInsertReturningDialect` when they support the same syntax.
 
 **UPDATE/DELETE require WHERE**, unless explicitly opted into `AllowAllRows()`.
 This preserves existing filters; callers remain responsible for predicates and
@@ -229,4 +240,4 @@ Always execute `query.Sql` with `query.Parameters`, not the preview.
 Unsupported preview values and non-finite numbers throw.
 
 Unsupported features include pagination, CTEs/UNION, arbitrary SQL expressions,
-self/repeated joins, schema-qualified identifiers, upserts, and RETURNING/OUTPUT.
+self/repeated joins, schema-qualified identifiers, upserts, UPDATE/DELETE RETURNING, and OUTPUT.

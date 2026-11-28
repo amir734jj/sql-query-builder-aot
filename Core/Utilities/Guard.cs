@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Utilities;
 
 internal static class Guard
 {

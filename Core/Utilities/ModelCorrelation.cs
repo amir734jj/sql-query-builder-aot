@@ -1,7 +1,9 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Utilities;
 
 internal static class ModelCorrelation
 {

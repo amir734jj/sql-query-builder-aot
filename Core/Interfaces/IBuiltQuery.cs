@@ -1,4 +1,4 @@
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Interfaces;
 
 public interface IBuiltQuery
 {

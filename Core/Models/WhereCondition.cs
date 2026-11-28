@@ -1,11 +1,15 @@
 using System.Collections;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Models;
 
 internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Operator, string Keyword, object[] Values) : WherePredicate
 {
-    internal static WhereCondition Create(ColumnReference column, WhereOperator @operator, object? value, object? upperBound) =>
-        Create(new SqlExpression(column), @operator, value, upperBound);
+    internal static WhereCondition Create(ColumnReference column, WhereOperator @operator, object? value, object? upperBound)
+    {
+        return Create(new SqlExpression(column), @operator, value, upperBound);
+    }
 
     internal static WhereCondition Create(SqlExpression expression, WhereOperator @operator, object? value, object? upperBound)
     {

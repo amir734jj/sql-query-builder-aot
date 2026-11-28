@@ -1,4 +1,6 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+
+namespace SqlQueryBuilderAot.Interfaces;
 
 public interface ISqlDialect
 {

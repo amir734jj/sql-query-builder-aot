@@ -1,4 +1,8 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Utilities;
+
+namespace SqlQueryBuilderAot.States;
 
 internal sealed class CreateTableQueryState
 {

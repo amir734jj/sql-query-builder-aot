@@ -1,10 +1,14 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using SqlQueryBuilderAot.Builders;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Utilities;
 
 internal static class ModelSchema<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>

@@ -1,14 +1,23 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Builders;
 
 internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder
 {
     private readonly QueryBuilderContext _context;
     private readonly CreateTableQueryState _state = new();
 
-    internal StringCreateTableQueryBuilder(QueryBuilderContext context) => _context = context;
+    internal StringCreateTableQueryBuilder(QueryBuilderContext context)
+    {
+        _context = context;
+    }
 
     public ICreateTableQueryBuilder Table(string table)
     {
@@ -193,7 +202,10 @@ internal sealed class TypedCreateTableQueryBuilder<
         return this;
     }
 
-    public IBuiltQuery Build() => _builder.Build();
+    public IBuiltQuery Build()
+    {
+        return _builder.Build();
+    }
 
     private string[] Names(Expression<Func<T, object?>>[] properties)
     {

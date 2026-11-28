@@ -1,4 +1,6 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+
+namespace SqlQueryBuilderAot.Models;
 
 internal sealed record ColumnDefinition(
     string Name, ColumnType Type, bool Nullable, int? Length, int? Precision, int? Scale,

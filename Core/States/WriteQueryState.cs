@@ -1,7 +1,12 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Builders;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.States;
 
 internal sealed class WriteQueryState
 {
@@ -23,9 +28,15 @@ internal sealed class WriteQueryState
         _table = table;
     }
 
-    internal void AllowAllRows() => _allowAllRows = true;
+    internal void AllowAllRows()
+    {
+        _allowAllRows = true;
+    }
 
-    internal string RequireTable() => _table ?? throw new InvalidOperationException("A table must be specified.");
+    internal string RequireTable()
+    {
+        return _table ?? throw new InvalidOperationException("A table must be specified.");
+    }
 
     internal string ValidateFilteredWrite()
     {
@@ -73,7 +84,11 @@ internal sealed class TypedWriteQueryState<
         State.Conditions.AddGroup(group.Conditions, isOr);
     }
 
-    private string GetAlias(Type model) => model == typeof(T)
-        ? State.RequireTable()
-        : throw new InvalidOperationException("Write filters can only reference the target model directly; use EXISTS for other models.");
+    private string GetAlias(Type model)
+    {
+        return model == typeof(T)
+            ? State.RequireTable()
+            : throw new InvalidOperationException(
+                "Write filters can only reference the target model directly; use EXISTS for other models.");
+    }
 }

@@ -4,6 +4,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
 
 namespace Core.Tests;
 
@@ -15,9 +19,13 @@ public sealed class CreateTableQueryBuilderTests
     [Test]
     public async Task FactoriesRenderTheirConfiguredDialectAndFormatNumbersInvariantly()
     {
-        static ICreateTableQueryBuilder Configure(SelectQueryBuilder factory) => factory.CreateTable().Table("Rows")
-            .Column("Amount", ColumnType.Decimal, precision: 8, scale: 2).Default("Amount", 12.50m)
-            .Column("Name", ColumnType.Text, length: 20).Default("Name", "A\\B");
+        static ICreateTableQueryBuilder Configure(SelectQueryBuilder factory)
+        {
+            return factory.CreateTable().Table("Rows")
+                .Column("Amount", ColumnType.Decimal, precision: 8, scale: 2).Default("Amount", 12.50m)
+                .Column("Name", ColumnType.Text, length: 20).Default("Name", "A\\B");
+        }
+
         var postgresBuilder = Configure(new SelectQueryBuilder(new PostgreSqlDialect(), Cache));
         var sqliteBuilder = Configure(Queries);
         var culture = CultureInfo.CurrentCulture;
@@ -39,8 +47,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(sqlite.Sql).IsEqualTo(
             "CREATE TABLE \"Rows\" (\"Amount\" NUMERIC(8, 2) DEFAULT (12.50), \"Name\" TEXT DEFAULT ('A\\B'))");
         await Assert.That(postgresBuilder.Build().Sql).IsEqualTo(postgres.Sql);
-        using var connection = OpenDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = OpenDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = sqlite.Sql + "; INSERT INTO Rows DEFAULT VALUES; SELECT Amount FROM Rows";
         await Assert.That(Convert.ToDecimal(command.ExecuteScalar(), CultureInfo.InvariantCulture)).IsEqualTo(12.50m);
     }
@@ -66,8 +74,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(query.Parameters.Count).IsEqualTo(0);
         await Assert.That(query.ToString()).IsEqualTo(query.Sql);
 
-        using var connection = OpenDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = OpenDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "CREATE TABLE Parents (Id INTEGER PRIMARY KEY); INSERT INTO Parents VALUES (1)";
         command.ExecuteNonQuery();
         command.CommandText = query.Sql;
@@ -76,7 +84,7 @@ public sealed class CreateTableQueryBuilderTests
         command.CommandText = "INSERT INTO \"people\"\"rows\" (ParentId) VALUES (1)";
         command.ExecuteNonQuery();
         command.CommandText = "SELECT Id, Name, Active, hex(Data) FROM \"people\"\"rows\"";
-        using (var reader = command.ExecuteReader())
+        await using (var reader = command.ExecuteReader())
         {
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetInt64(0)).IsEqualTo(1);
@@ -112,8 +120,8 @@ public sealed class CreateTableQueryBuilderTests
         columns[0] = "Changed";
         references[0] = "Changed";
         var query = builder.Build();
-        using var connection = OpenDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = OpenDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = parent.Sql + "; " + query.Sql + "; INSERT INTO Parents VALUES (1, 2); INSERT INTO Children VALUES (1, 1, 1, 2)";
         command.ExecuteNonQuery();
         command.CommandText = "INSERT INTO Children VALUES (1, 1, NULL, NULL)";
@@ -167,8 +175,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(expected);
         if (!postgres)
         {
-            using var connection = OpenDatabase();
-            using var command = connection.CreateCommand();
+            await using var connection = OpenDatabase();
+            await using var command = connection.CreateCommand();
             command.CommandText = query.Sql + "; INSERT INTO \"mapped\"\"schema\" DEFAULT VALUES; SELECT \"display\"\"name\" FROM \"mapped\"\"schema\"";
             await Assert.That(command.ExecuteScalar()).IsEqualTo("O'Brien");
         }
@@ -184,8 +192,8 @@ public sealed class CreateTableQueryBuilderTests
             .Default(row => row.Name, "Ada").Default(row => row.Price, 2.5m)
             .PrimaryKey(row => row.Id, row => row.Part).Unique(row => row.Name)
             .ForeignKey<ParentRow>([row => row.ParentId], row => row.Id).Build();
-        using var connection = OpenDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = OpenDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = parent.Sql + "; " + query.Sql + "; INSERT INTO Parents VALUES (1); INSERT INTO Children (Id, Part, ParentId) VALUES (1, 2, 1); SELECT Name FROM Children";
         await Assert.That(command.ExecuteScalar()).IsEqualTo("Ada");
         command.CommandText = "INSERT INTO Children (Id, Part, ParentId, Name) VALUES (1, 3, 2, 'Other')";
@@ -242,10 +250,10 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(schema.Sql).IsEqualTo(expected);
         if (!postgres)
         {
-            using var connection = OpenDatabase();
-            using var command = connection.CreateCommand();
+            await using var connection = OpenDatabase();
+            await using var command = connection.CreateCommand();
             command.CommandText = schema.Sql + "; INSERT INTO RuntimeScalarRow DEFAULT VALUES; SELECT Day, Time, Factor, OptionalDay FROM RuntimeScalarRow";
-            using var reader = command.ExecuteReader();
+            await using var reader = command.ExecuteReader();
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetString(0)).IsEqualTo("2026-01-02");
             await Assert.That(reader.GetString(1)).IsEqualTo("03:04:05.0000000");
@@ -291,8 +299,15 @@ public sealed class CreateTableQueryBuilderTests
         public byte[]? Data { get; set; }
         [NotMapped]
         public object? Ignored { get; set; }
-        public static int Static => 0;
-        public int this[int index] => index;
+        public static int Static
+        {
+            get { return 0; }
+        }
+
+        public int this[int index]
+        {
+            get { return index; }
+        }
     }
 
     [Table("Parents")]

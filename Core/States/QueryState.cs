@@ -1,4 +1,6 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Models;
+
+namespace SqlQueryBuilderAot.States;
 
 internal sealed record QueryState(
     string Table, string? Alias, bool Qualify, bool Distinct,

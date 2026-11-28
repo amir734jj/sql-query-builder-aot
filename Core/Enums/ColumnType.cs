@@ -1,4 +1,4 @@
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Enums;
 
 public enum ColumnType
 {

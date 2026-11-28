@@ -1,4 +1,4 @@
-namespace System.Diagnostics.CodeAnalysis;
+namespace SqlQueryBuilderAot.Compatibility;
 
 [Flags]
 internal enum DynamicallyAccessedMemberTypes

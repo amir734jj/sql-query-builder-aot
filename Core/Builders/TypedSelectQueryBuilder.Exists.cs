@@ -1,29 +1,42 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Builders;
 
 internal sealed partial class TypedSelectQueryBuilder<T>
 {
     public ISelectQueryBuilder<T> WhereExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null) =>
-        AddExists(configure, on, false, false);
+        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
+    {
+        return AddExists(configure, on, false, false);
+    }
 
     public ISelectQueryBuilder<T> OrWhereExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null) =>
-        AddExists(configure, on, false, true);
+        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
+    {
+        return AddExists(configure, on, false, true);
+    }
 
     public ISelectQueryBuilder<T> WhereNotExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null) =>
-        AddExists(configure, on, true, false);
+        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
+    {
+        return AddExists(configure, on, true, false);
+    }
 
     public ISelectQueryBuilder<T> OrWhereNotExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null) =>
-        AddExists(configure, on, true, true);
+        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
+    {
+        return AddExists(configure, on, true, true);
+    }
 
     private ISelectQueryBuilder<T> AddExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
@@ -38,5 +51,8 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         _builder.SetCorrelation(ExistsPredicateFactory.Compare(left, WhereOperator.Equal, right));
     }
 
-    internal QueryState Snapshot() => _builder.Snapshot(forExists: true);
+    internal QueryState Snapshot()
+    {
+        return _builder.Snapshot(forExists: true);
+    }
 }

@@ -1,4 +1,7 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Models;
+
+namespace SqlQueryBuilderAot.Utilities;
 
 internal static class AggregateExpression
 {
@@ -23,13 +26,16 @@ internal static class AggregateExpression
         return new SqlExpression(column, function, alias);
     }
 
-    internal static string Keyword(AggregateFunction function) => function switch
+    internal static string Keyword(AggregateFunction function)
     {
-        AggregateFunction.Count => "COUNT",
-        AggregateFunction.Sum => "SUM",
-        AggregateFunction.Average => "AVG",
-        AggregateFunction.Min => "MIN",
-        AggregateFunction.Max => "MAX",
-        _ => throw new ArgumentOutOfRangeException(nameof(function), function, "Unknown aggregate function.")
-    };
+        return function switch
+        {
+            AggregateFunction.Count => "COUNT",
+            AggregateFunction.Sum => "SUM",
+            AggregateFunction.Average => "AVG",
+            AggregateFunction.Min => "MIN",
+            AggregateFunction.Max => "MAX",
+            _ => throw new ArgumentOutOfRangeException(nameof(function), function, "Unknown aggregate function.")
+        };
+    }
 }

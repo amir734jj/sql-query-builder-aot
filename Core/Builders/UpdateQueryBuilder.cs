@@ -1,7 +1,12 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Builders;
 
 internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
 {
@@ -10,7 +15,10 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
 
     internal StringUpdateQueryBuilder(QueryBuilderContext context) : this(new WriteQueryState(context)) { }
 
-    internal StringUpdateQueryBuilder(WriteQueryState state) => _state = state;
+    internal StringUpdateQueryBuilder(WriteQueryState state)
+    {
+        _state = state;
+    }
 
     public IUpdateQueryBuilder Table(string table)
     {
@@ -30,8 +38,10 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
         return this;
     }
 
-    public IUpdateQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        AndWhere(column, @operator, value, upperBound);
+    public IUpdateQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return AndWhere(column, @operator, value, upperBound);
+    }
 
     public IUpdateQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
@@ -45,7 +55,10 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder
         return this;
     }
 
-    public IUpdateQueryBuilder Where(Action<IWhereGroup> configure) => AndWhere(configure);
+    public IUpdateQueryBuilder Where(Action<IWhereGroup> configure)
+    {
+        return AndWhere(configure);
+    }
 
     public IUpdateQueryBuilder AndWhere(Action<IWhereGroup> configure)
     {
@@ -96,8 +109,10 @@ internal sealed class TypedUpdateQueryBuilder<
     }
 
     public IUpdateQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        AndWhere(property, @operator, value, upperBound);
+        WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return AndWhere(property, @operator, value, upperBound);
+    }
 
     public IUpdateQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
@@ -113,7 +128,10 @@ internal sealed class TypedUpdateQueryBuilder<
         return this;
     }
 
-    public IUpdateQueryBuilder<T> Where(Action<IWhereGroup<T>> configure) => AndWhere(configure);
+    public IUpdateQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
+    {
+        return AndWhere(configure);
+    }
 
     public IUpdateQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
     {
@@ -133,5 +151,8 @@ internal sealed class TypedUpdateQueryBuilder<
         return this;
     }
 
-    public IBuiltQuery Build() => _builder.Build();
+    public IBuiltQuery Build()
+    {
+        return _builder.Build();
+    }
 }

@@ -1,4 +1,7 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.States;
+
+namespace SqlQueryBuilderAot.Models;
 
 internal sealed record ColumnReference(string Name, string? Alias = null);
 

@@ -1,11 +1,15 @@
 using System.Text;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Rendering;
 
 internal static class WriteQueryRenderer
 {
     internal static IBuiltQuery Insert(string table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows,
-        ISqlDialect dialect)
+        IReadOnlyList<string> returning, ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
         var sql = new StringBuilder("INSERT INTO ").Append(dialect.QuoteIdentifier(table))
@@ -30,6 +34,16 @@ internal static class WriteQueryRenderer
             }
 
             sql.Append(')');
+        }
+
+        if (returning.Count > 0)
+        {
+            if (dialect is not IInsertReturningDialect)
+            {
+                throw new NotSupportedException("The SQL dialect does not support INSERT RETURNING.");
+            }
+
+            sql.Append(" RETURNING ").AppendJoin(", ", returning.Select(dialect.QuoteIdentifier));
         }
 
         return new BuiltQuery(sql.ToString(), parameters);

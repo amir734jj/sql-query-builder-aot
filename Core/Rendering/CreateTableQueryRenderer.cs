@@ -1,6 +1,9 @@
 using System.Text;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Rendering;
 
 internal static class CreateTableQueryRenderer
 {

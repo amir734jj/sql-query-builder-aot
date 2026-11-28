@@ -1,11 +1,43 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
 
 namespace Core.Tests;
 
 public sealed class SqlDialectTests
 {
+    [Test]
+    public async Task InvalidParameterIndexReportsItsName()
+    {
+        await Assert.That(() => new SqliteDialect().GetParameterName(-1))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("index");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task BuiltInDialectsSupportInsertReturning(bool postgres)
+    {
+        ISqlDialect dialect = postgres ? new PostgreSqlDialect() : new SqliteDialect();
+        var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache());
+        var query = factory.CreateInsert<UserRow>().Value(user => user.Name, "Ada")
+            .Returning(user => user.Id, user => user.Name).Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "INSERT INTO \"Users\" (\"Name\") VALUES (@p0) RETURNING \"Id\", \"Name\"");
+    }
+
+    [Test]
+    public async Task CustomDialectWithoutReturningCapabilityRejectsReturning()
+    {
+        var factory = new SelectQueryBuilder(new CustomDialect(), new InMemoryQueryCache());
+        var insert = factory.CreateInsert().Into("Users").Value("Name", "Ada").Returning("Id");
+        await Assert.That(() => insert.Build()).Throws<NotSupportedException>();
+    }
+
     [Test]
     public async Task CustomDialectControlsEveryExistingBuilder()
     {
@@ -22,9 +54,9 @@ public sealed class SqlDialectTests
             "DELETE FROM [Users] WHERE [Name] = :value00",
             "DELETE FROM [Users] WHERE [Name] = :value00"
         ];
-        using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        using var command = connection.CreateCommand();
+        await using var command = connection.CreateCommand();
         command.CommandText = "CREATE TABLE Users (Id INTEGER PRIMARY KEY, Name TEXT); CREATE TABLE Departments (label TEXT); INSERT INTO Departments VALUES ('Ada')";
         command.ExecuteNonQuery();
         for (var index = 0; index < queries.Length; index++)
@@ -74,9 +106,9 @@ public sealed class SqlDialectTests
         await Assert.That(query.ToString()!.Contains(":value")).IsFalse();
         await Assert.That(query.ToString()!.Contains("'Engineering'")).IsTrue();
 
-        using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        using var command = connection.CreateCommand();
+        await using var command = connection.CreateCommand();
         command.CommandText = """
             CREATE TABLE Users (Id INTEGER, department_id INTEGER, Name TEXT);
             CREATE TABLE Departments (department_key INTEGER, label TEXT);
@@ -90,7 +122,7 @@ public sealed class SqlDialectTests
             command.Parameters.AddWithValue(parameter.Name, parameter.Value);
         }
 
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
         await Assert.That(reader.GetInt32(1)).IsEqualTo(1);
@@ -114,9 +146,9 @@ public sealed class SqlDialectTests
         await Assert.That(query.Parameters[2].Name).IsEqualTo(":value02");
         await Assert.That(query.Parameters[2].Value).IsEqualTo("Engineering");
         await Assert.That(query.ToString()!.Contains(":value")).IsFalse();
-        using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        using var command = connection.CreateCommand();
+        await using var command = connection.CreateCommand();
         command.CommandText = """
             CREATE TABLE Users (Id INTEGER, department_id INTEGER, Name TEXT);
             CREATE TABLE Departments (department_key INTEGER, label TEXT);
@@ -146,9 +178,9 @@ public sealed class SqlDialectTests
             .Unique("Name").ForeignKey(["ParentId"], "Parents", "Id").Build();
         await Assert.That(schema.Sql).IsEqualTo(
             "CREATE TABLE IF NOT EXISTS [Rows] ([Id] INTEGER PRIMARY KEY NOT NULL, [Name] VARCHAR(40) NOT NULL DEFAULT ('Ada'), [Flag] CUSTOM_INTEGER NOT NULL DEFAULT (TRUE), [ParentId] INTEGER DEFAULT (1), UNIQUE ([Name]), FOREIGN KEY ([ParentId]) REFERENCES [Parents] ([Id]))");
-        using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        using var command = connection.CreateCommand();
+        await using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA foreign_keys = ON; CREATE TABLE Parents (Id INTEGER PRIMARY KEY); INSERT INTO Parents VALUES (1); " + schema.Sql
             + "; INSERT INTO Rows DEFAULT VALUES; SELECT Flag FROM Rows";
         await Assert.That(Convert.ToInt64(command.ExecuteScalar())).IsEqualTo(1);
@@ -223,19 +255,41 @@ public sealed class SqlDialectTests
     {
         private readonly SqliteDialect _sqlite = new();
 
-        public string QuoteIdentifier(string identifier) => $"[{identifier.Replace("]", "]]")}]";
-        public string GetParameterName(int index) => ":value" + index.ToString("D2", CultureInfo.InvariantCulture);
-        public string AutoIncrementClause => "PRIMARY KEY";
-        public bool AutoIncrementIncludesPrimaryKey => true;
-
-        public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null) => type switch
+        public string QuoteIdentifier(string identifier)
         {
-            ColumnType.Text => $"VARCHAR({(length ?? 255).ToString(CultureInfo.InvariantCulture)})",
-            ColumnType.Boolean => "CUSTOM_INTEGER",
-            _ => _sqlite.GetColumnType(type, length, precision, scale)
-        };
+            return $"[{identifier.Replace("]", "]]")}]";
+        }
 
-        public string FormatLiteral(object? value) => value is bool boolean
-            ? (boolean ? "TRUE" : "FALSE") : _sqlite.FormatLiteral(value);
+        public string GetParameterName(int index)
+        {
+            return ":value" + index.ToString("D2", CultureInfo.InvariantCulture);
+        }
+
+        public string AutoIncrementClause
+        {
+            get { return "PRIMARY KEY"; }
+        }
+
+        public bool AutoIncrementIncludesPrimaryKey
+        {
+            get { return true; }
+        }
+
+        public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
+        {
+            return type switch
+            {
+                ColumnType.Text => $"VARCHAR({(length ?? 255).ToString(CultureInfo.InvariantCulture)})",
+                ColumnType.Boolean => "CUSTOM_INTEGER",
+                _ => _sqlite.GetColumnType(type, length, precision, scale)
+            };
+        }
+
+        public string FormatLiteral(object? value)
+        {
+            return value is bool boolean
+                ? (boolean ? "TRUE" : "FALSE")
+                : _sqlite.FormatLiteral(value);
+        }
     }
 }

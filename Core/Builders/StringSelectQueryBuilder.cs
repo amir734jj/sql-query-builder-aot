@@ -1,4 +1,11 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
+
+namespace SqlQueryBuilderAot.Builders;
 
 internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 {
@@ -55,7 +62,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public ISelectQueryBuilder SelectCount(string? alias = null) => SelectAggregate(AggregateFunction.Count, alias: alias);
+    public ISelectQueryBuilder SelectCount(string? alias = null)
+    {
+        return SelectAggregate(AggregateFunction.Count, alias: alias);
+    }
 
     public ISelectQueryBuilder Having(AggregateFunction function, WhereOperator @operator, object? value,
         string? column = null, object? upperBound = null)
@@ -64,8 +74,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public ISelectQueryBuilder HavingCount(WhereOperator @operator, object? value, object? upperBound = null) =>
-        Having(AggregateFunction.Count, @operator, value, upperBound: upperBound);
+    public ISelectQueryBuilder HavingCount(WhereOperator @operator, object? value, object? upperBound = null)
+    {
+        return Having(AggregateFunction.Count, @operator, value, upperBound: upperBound);
+    }
 
     public ISelectQueryBuilder WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
         string? leftAlias = null, string? rightAlias = null)
@@ -74,13 +86,25 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public ISelectQueryBuilder WhereExists(Action<ISelectQueryBuilder> configure) => AddExists(configure, false, false);
+    public ISelectQueryBuilder WhereExists(Action<ISelectQueryBuilder> configure)
+    {
+        return AddExists(configure, false, false);
+    }
 
-    public ISelectQueryBuilder OrWhereExists(Action<ISelectQueryBuilder> configure) => AddExists(configure, false, true);
+    public ISelectQueryBuilder OrWhereExists(Action<ISelectQueryBuilder> configure)
+    {
+        return AddExists(configure, false, true);
+    }
 
-    public ISelectQueryBuilder WhereNotExists(Action<ISelectQueryBuilder> configure) => AddExists(configure, true, false);
+    public ISelectQueryBuilder WhereNotExists(Action<ISelectQueryBuilder> configure)
+    {
+        return AddExists(configure, true, false);
+    }
 
-    public ISelectQueryBuilder OrWhereNotExists(Action<ISelectQueryBuilder> configure) => AddExists(configure, true, true);
+    public ISelectQueryBuilder OrWhereNotExists(Action<ISelectQueryBuilder> configure)
+    {
+        return AddExists(configure, true, true);
+    }
 
     private ISelectQueryBuilder AddExists(Action<ISelectQueryBuilder> configure, bool negated, bool isOr)
     {
@@ -100,8 +124,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public ISelectQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        Where(column, @operator, value, upperBound);
+    public ISelectQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return Where(column, @operator, value, upperBound);
+    }
 
     public ISelectQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
@@ -109,7 +135,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public ISelectQueryBuilder Where(Action<IWhereGroup> configure) => AndWhere(configure);
+    public ISelectQueryBuilder Where(Action<IWhereGroup> configure)
+    {
+        return AndWhere(configure);
+    }
 
     public ISelectQueryBuilder AndWhere(Action<IWhereGroup> configure)
     {
@@ -123,7 +152,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         return this;
     }
 
-    public IBuiltQuery Build() => QueryRenderer.Build(Snapshot(), _context.Dialect);
+    public IBuiltQuery Build()
+    {
+        return QueryRenderer.Build(Snapshot(), _context.Dialect);
+    }
 
     internal QueryState Snapshot(bool forExists = false)
     {
@@ -190,11 +222,16 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _columns.AddRange(columns.Select(column => new SqlExpression(column)));
     }
 
-    internal void AddAggregate(AggregateFunction function, ColumnReference? column, string? alias) =>
+    internal void AddAggregate(AggregateFunction function, ColumnReference? column, string? alias)
+    {
         _columns.Add(AggregateExpression.Create(function, column, alias));
+    }
 
-    internal void AddHaving(AggregateFunction function, ColumnReference? column, WhereOperator @operator, object? value, object? upperBound) =>
-        _having.AddPredicate(WhereCondition.Create(AggregateExpression.Create(function, column), @operator, value, upperBound));
+    internal void AddHaving(AggregateFunction function, ColumnReference? column, WhereOperator @operator, object? value, object? upperBound)
+    {
+        _having.AddPredicate(WhereCondition.Create(AggregateExpression.Create(function, column), @operator, value,
+            upperBound));
+    }
 
     internal void AddGroupBy(ColumnReference[] columns)
     {
@@ -211,12 +248,20 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _groupBy.AddRange(columns);
     }
 
-    internal void AddCondition(ColumnReference column, WhereOperator @operator, object? value, object? upperBound, bool isOr = false) =>
+    internal void AddCondition(ColumnReference column, WhereOperator @operator, object? value, object? upperBound, bool isOr = false)
+    {
         _conditions.AddCondition(column, @operator, value, upperBound, isOr);
+    }
 
-    internal void AddGroup(WhereGroup group, bool isOr) => _conditions.AddGroup(group, isOr);
+    internal void AddGroup(WhereGroup group, bool isOr)
+    {
+        _conditions.AddGroup(group, isOr);
+    }
 
-    internal void AddPredicate(WherePredicate predicate, bool isOr = false) => _conditions.AddPredicate(predicate, isOr);
+    internal void AddPredicate(WherePredicate predicate, bool isOr = false)
+    {
+        _conditions.AddPredicate(predicate, isOr);
+    }
 
     internal void SetCorrelation(WhereColumnsPredicate correlation)
     {
@@ -224,7 +269,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         _forceAlias = true;
     }
 
-    internal void AddJoin(JoinClause join) => _joins.Add(join);
+    internal void AddJoin(JoinClause join)
+    {
+        _joins.Add(join);
+    }
 
     internal void AddOrderBy(ColumnReference column, SortDirection direction)
     {

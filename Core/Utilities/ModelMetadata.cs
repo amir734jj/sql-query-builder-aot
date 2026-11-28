@@ -1,17 +1,25 @@
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Utilities;
 
 internal static class ModelMetadata<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
-    private static CachedModelMetadata Get(IQueryCache cache) =>
-        cache.GetOrAdd(typeof(ModelMetadata<T>), static () => new CachedModelMetadata(ReadTableName, ReadColumn));
+    private static CachedModelMetadata Get(IQueryCache cache)
+    {
+        return cache.GetOrAdd(typeof(ModelMetadata<T>),
+            static () => new CachedModelMetadata(ReadTableName, ReadColumn));
+    }
 
-    internal static string GetTableName(IQueryCache cache) => Get(cache).TableName;
+    internal static string GetTableName(IQueryCache cache)
+    {
+        return Get(cache).TableName;
+    }
 
     private static string ReadTableName()
     {

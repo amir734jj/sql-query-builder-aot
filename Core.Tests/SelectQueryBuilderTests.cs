@@ -1,6 +1,10 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
 
 namespace Core.Tests;
 
@@ -23,16 +27,16 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada' OR 1=1 --");
         await Assert.That(query.Parameters[1].Value).IsEqualTo(7);
 
-        using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        using var command = connection.CreateCommand();
+        await using var command = connection.CreateCommand();
         command.CommandText = """
             CREATE TABLE "mapped""rows" (row_id INTEGER, "display""name" TEXT);
             INSERT INTO "mapped""rows" VALUES (7, 'Ada'' OR 1=1 --'), (8, 'Other');
             """;
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(7);
         await Assert.That(reader.GetString(1)).IsEqualTo("Ada' OR 1=1 --");
@@ -99,10 +103,10 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(stringQuery.Sql).IsEqualTo(query.Sql);
         await Assert.That(query.Parameters.Count).IsEqualTo(1);
         await Assert.That(query.Parameters[0].Value).IsEqualTo(1);
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -136,12 +140,12 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters.Count).IsEqualTo(5);
         await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("1,2,3,1,2");
         await Assert.That(query.Parameters[4].Name).IsEqualTo("@p4");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, 10, 'Other')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -165,12 +169,12 @@ public sealed partial class SelectQueryBuilderTests
 
         await Assert.That(query.Sql).IsEqualTo($"SELECT \"Id\" FROM \"Users\" WHERE \"Name\" {keyword}");
         await Assert.That(query.Parameters.Count).IsEqualTo(0);
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, 10, NULL)";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -262,12 +266,12 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters.Count).IsEqualTo(3);
         await Assert.That(query.Parameters[1].Value).IsEqualTo("Ada");
         await Assert.That(query.Parameters[2].Value).IsEqualTo("Grace");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (0, 99, 'Grace'), (3, 99, 'Other')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -299,12 +303,12 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters.Count).IsEqualTo(7);
         await Assert.That(query.Parameters[5].Value).IsEqualTo("Nobody' OR 1=1 --");
         await Assert.That(query.Parameters[6].Name).IsEqualTo("@p6");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, 99, 'Other'), (4, 99, 'Nobody')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<int>();
         while (reader.Read())
         {
@@ -394,10 +398,10 @@ public sealed partial class SelectQueryBuilderTests
         }
 
         await Assert.That(query.Sql).IsEqualTo(expectedSql);
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -420,12 +424,12 @@ public sealed partial class SelectQueryBuilderTests
 
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\"");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'Linus')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -452,10 +456,10 @@ public sealed partial class SelectQueryBuilderTests
 
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t0\".\"Name\", \"t1\".\"label\", \"t2\".\"Name\" FROM \"Users\" AS \"t0\" INNER JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" LEFT JOIN \"Companies\" AS \"t2\" ON \"t1\".\"CompanyId\" = \"t2\".\"Id\" WHERE \"t0\".\"Id\" = @p0 AND \"t1\".\"label\" LIKE @p1");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
         await Assert.That(reader.GetString(1)).IsEqualTo("Engineering");
@@ -542,9 +546,9 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(stringQuery.Sql).IsEqualTo(query.Sql);
         await Assert.That(query.Parameters.Count).IsEqualTo(1);
         await Assert.That(query.Parameters[0].Value).IsEqualTo(0);
-        using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        using var command = connection.CreateCommand();
+        await using var command = connection.CreateCommand();
         command.CommandText = """
             CREATE TABLE "mapped""rows" (row_id INTEGER, "display""name" TEXT);
             INSERT INTO "mapped""rows" VALUES (3, 'Same'), (2, 'Zed'), (7, 'Same'), (-1, 'Other');
@@ -553,7 +557,7 @@ public sealed partial class SelectQueryBuilderTests
         foreach (var builtQuery in new[] { query, stringQuery })
         {
             SetQuery(command, builtQuery);
-            using var reader = command.ExecuteReader();
+            await using var reader = command.ExecuteReader();
             var rows = new List<int>();
             while (reader.Read())
             {
@@ -579,10 +583,10 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t0\".\"Id\", \"t0\".\"Name\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" CROSS JOIN \"Departments\" AS \"t1\" ORDER BY \"t0\".\"Id\" ASC, \"t1\".\"label\" DESC");
         await Assert.That(query.Parameters.Count).IsEqualTo(0);
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<string>();
         while (reader.Read())
         {

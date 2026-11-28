@@ -1,13 +1,19 @@
-namespace SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
+
+namespace SqlQueryBuilderAot.Utilities;
 
 internal static class QueryStateValidator
 {
-    internal static bool HasCorrelation(IReadOnlyList<WhereTerm> terms) => terms.Any(term => term.Predicate switch
+    internal static bool HasCorrelation(IReadOnlyList<WhereTerm> terms)
     {
-        WhereExistsPredicate exists => exists.Correlated,
-        WherePredicateGroup group => HasCorrelation(group.Terms),
-        _ => false
-    });
+        return terms.Any(term => term.Predicate switch
+        {
+            WhereExistsPredicate exists => exists.Correlated,
+            WherePredicateGroup group => HasCorrelation(group.Terms),
+            _ => false
+        });
+    }
 
     internal static void Validate(QueryState query, bool forExists)
     {

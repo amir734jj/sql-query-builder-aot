@@ -1,7 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Interfaces;
 
 public interface IUpdateQueryBuilder
 {

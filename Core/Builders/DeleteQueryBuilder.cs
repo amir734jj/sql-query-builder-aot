@@ -1,13 +1,20 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.States;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Builders;
 
 internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
 {
     private readonly WriteQueryState _state;
 
-    internal StringDeleteQueryBuilder(QueryBuilderContext context) => _state = new WriteQueryState(context);
+    internal StringDeleteQueryBuilder(QueryBuilderContext context)
+    {
+        _state = new WriteQueryState(context);
+    }
 
     public IDeleteQueryBuilder From(string table)
     {
@@ -15,8 +22,10 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
         return this;
     }
 
-    public IDeleteQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        AndWhere(column, @operator, value, upperBound);
+    public IDeleteQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return AndWhere(column, @operator, value, upperBound);
+    }
 
     public IDeleteQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
@@ -30,7 +39,10 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
         return this;
     }
 
-    public IDeleteQueryBuilder Where(Action<IWhereGroup> configure) => AndWhere(configure);
+    public IDeleteQueryBuilder Where(Action<IWhereGroup> configure)
+    {
+        return AndWhere(configure);
+    }
 
     public IDeleteQueryBuilder AndWhere(Action<IWhereGroup> configure)
     {
@@ -50,8 +62,11 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder
         return this;
     }
 
-    public IBuiltQuery Build() =>
-        WriteQueryRenderer.Delete(_state.ValidateFilteredWrite(), _state.Conditions.Terms.ToArray(), _state.Context.Dialect);
+    public IBuiltQuery Build()
+    {
+        return WriteQueryRenderer.Delete(_state.ValidateFilteredWrite(), _state.Conditions.Terms.ToArray(),
+            _state.Context.Dialect);
+    }
 }
 
 internal sealed class TypedDeleteQueryBuilder<
@@ -59,11 +74,16 @@ internal sealed class TypedDeleteQueryBuilder<
 {
     private readonly TypedWriteQueryState<T> _state;
 
-    internal TypedDeleteQueryBuilder(QueryBuilderContext context) => _state = new TypedWriteQueryState<T>(context);
+    internal TypedDeleteQueryBuilder(QueryBuilderContext context)
+    {
+        _state = new TypedWriteQueryState<T>(context);
+    }
 
     public IDeleteQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        AndWhere(property, @operator, value, upperBound);
+        WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return AndWhere(property, @operator, value, upperBound);
+    }
 
     public IDeleteQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
         WhereOperator @operator, object? value = null, object? upperBound = null)
@@ -79,7 +99,10 @@ internal sealed class TypedDeleteQueryBuilder<
         return this;
     }
 
-    public IDeleteQueryBuilder<T> Where(Action<IWhereGroup<T>> configure) => AndWhere(configure);
+    public IDeleteQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
+    {
+        return AndWhere(configure);
+    }
 
     public IDeleteQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
     {
@@ -99,6 +122,9 @@ internal sealed class TypedDeleteQueryBuilder<
         return this;
     }
 
-    public IBuiltQuery Build() =>
-        WriteQueryRenderer.Delete(_state.State.ValidateFilteredWrite(), _state.State.Conditions.Terms.ToArray(), _state.State.Context.Dialect);
+    public IBuiltQuery Build()
+    {
+        return WriteQueryRenderer.Delete(_state.State.ValidateFilteredWrite(), _state.State.Conditions.Terms.ToArray(),
+            _state.State.Context.Dialect);
+    }
 }

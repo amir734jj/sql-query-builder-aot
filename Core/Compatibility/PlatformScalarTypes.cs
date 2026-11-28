@@ -1,15 +1,28 @@
 using System.Globalization;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Compatibility;
 
 internal static class PlatformScalarTypes
 {
-    internal static bool IsDateOnly(Type type) => IsCoreType(type, "System.DateOnly");
-    internal static bool IsTimeOnly(Type type) => IsCoreType(type, "System.TimeOnly");
-    internal static bool IsHalf(Type type) => IsCoreType(type, "System.Half");
+    internal static bool IsDateOnly(Type type)
+    {
+        return IsCoreType(type, "System.DateOnly");
+    }
 
-    private static bool IsCoreType(Type type, string name) =>
-        type.Assembly == typeof(object).Assembly && type.FullName == name;
+    internal static bool IsTimeOnly(Type type)
+    {
+        return IsCoreType(type, "System.TimeOnly");
+    }
+
+    internal static bool IsHalf(Type type)
+    {
+        return IsCoreType(type, "System.Half");
+    }
+
+    private static bool IsCoreType(Type type, string name)
+    {
+        return type.Assembly == typeof(object).Assembly && type.FullName == name;
+    }
 
     internal static string FormatHalf(IFormattable value)
     {

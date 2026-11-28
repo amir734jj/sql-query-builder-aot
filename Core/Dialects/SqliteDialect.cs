@@ -1,13 +1,27 @@
 using System.Globalization;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Dialects;
 
-public sealed class SqliteDialect : ISqlDialect
+public sealed class SqliteDialect : IInsertReturningDialect
 {
-    public string AutoIncrementClause => "PRIMARY KEY AUTOINCREMENT";
-    public bool AutoIncrementIncludesPrimaryKey => true;
+    public string AutoIncrementClause
+    {
+        get { return "PRIMARY KEY AUTOINCREMENT"; }
+    }
 
-    public string QuoteIdentifier(string identifier) => SqlIdentifier.Quote(identifier);
+    public bool AutoIncrementIncludesPrimaryKey
+    {
+        get { return true; }
+    }
+
+    public string QuoteIdentifier(string identifier)
+    {
+        return SqlIdentifier.Quote(identifier);
+    }
 
     public string GetParameterName(int index)
     {
@@ -31,5 +45,8 @@ public sealed class SqliteDialect : ISqlDialect
         return SqlTypeName.WithPrecision(keyword, precision, scale);
     }
 
-    public string FormatLiteral(object? value) => SqlLiteral.Format(value);
+    public string FormatLiteral(object? value)
+    {
+        return SqlLiteral.Format(value);
+    }
 }

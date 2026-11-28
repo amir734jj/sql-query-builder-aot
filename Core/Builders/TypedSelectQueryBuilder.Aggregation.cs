@@ -1,7 +1,11 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Builders;
 
 internal sealed partial class TypedSelectQueryBuilder<T>
 {
@@ -11,7 +15,10 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         return this;
     }
 
-    public ISelectQueryBuilder<T> GroupBy(params Expression<Func<T, object?>>[] properties) => GroupBy<T>(properties);
+    public ISelectQueryBuilder<T> GroupBy(params Expression<Func<T, object?>>[] properties)
+    {
+        return GroupBy<T>(properties);
+    }
 
     public ISelectQueryBuilder<T> GroupBy<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
@@ -26,7 +33,10 @@ internal sealed partial class TypedSelectQueryBuilder<T>
     }
 
     public ISelectQueryBuilder<T> SelectAggregate<TValue>(AggregateFunction function,
-        Expression<Func<T, TValue>> property, string? alias = null) => SelectAggregate<T, TValue>(function, property, alias);
+        Expression<Func<T, TValue>> property, string? alias = null)
+    {
+        return SelectAggregate<T, TValue>(function, property, alias);
+    }
 
     public ISelectQueryBuilder<T> SelectAggregate<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
@@ -44,8 +54,10 @@ internal sealed partial class TypedSelectQueryBuilder<T>
     }
 
     public ISelectQueryBuilder<T> Having<TValue>(AggregateFunction function, Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value, object? upperBound = null) =>
-        Having<T, TValue>(function, property, @operator, value, upperBound);
+        WhereOperator @operator, object? value, object? upperBound = null)
+    {
+        return Having<T, TValue>(function, property, @operator, value, upperBound);
+    }
 
     public ISelectQueryBuilder<T> Having<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(

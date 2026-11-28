@@ -1,49 +1,172 @@
-using SqlQueryBuilderAot;
 using Dapper;
 using Microsoft.Data.Sqlite;
+using Sample;
+using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
 
-var dialect = new SqliteDialect();
 var cache = new InMemoryQueryCache();
-var queries = new SelectQueryBuilder(dialect, cache);
-using var connection = new SqliteConnection("Data Source=users.db");
-connection.Open();
+var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
+await using var connection = new SqliteConnection("Data Source=users.db");
+await connection.OpenAsync();
 
-var createTable = queries.CreateTable<User>()
+// CREATE TABLE with typed columns, keys, defaults, and a foreign key.
+var createUsers = queries.CreateTable<User>()
     .Column(user => user.Name, ColumnType.Text, nullable: false)
     .PrimaryKey(user => user.Id)
     .IfNotExists()
     .Build();
-connection.Execute(createTable.Sql);
+await ExecuteAsync(createUsers);
 
-var addedUser = await connection.QuerySingleAsync<User>(
-    "INSERT INTO Users (Name) VALUES (@Name) RETURNING Id, Name",
-    new { Name = "Ada Lovelace" });
+var createBadges = queries.CreateTable<Badge>()
+    .Column(badge => badge.Label, ColumnType.Text, nullable: false)
+    .PrimaryKey(badge => badge.Id)
+    .AutoIncrement(badge => badge.Id)
+    .Default(badge => badge.Label, "Member")
+    .ForeignKey<User>([badge => badge.UserId], user => user.Id)
+    .IfNotExists()
+    .Build();
+await ExecuteAsync(createBadges);
 
-Console.WriteLine($"Saved user {addedUser.Id}: {addedUser.Name}");
+// INSERT one row and retrieve the generated key with RETURNING.
+var insertAda = queries.CreateInsert<User>()
+    .Value(user => user.Name, "Ada Lovelace")
+    .Returning(user => user.Id, user => user.Name)
+    .Build();
+var ada = await connection.QuerySingleAsync<User>(insertAda.Sql, Parameters(insertAda));
+Console.WriteLine($"Inserted: {ada.Id}: {ada.Name}");
 
-var query = queries.CreateSelect<User>()
+// INSERT multiple rows; RETURNING produces one result per inserted row.
+var insertOthers = queries.CreateInsert<User>()
+    .Columns(user => user.Name)
+    .Values("Grace Hopper")
+    .Values("Alan Turing")
+    .Returning(user => user.Id, user => user.Name)
+    .Build();
+var others = (await connection.QueryAsync<User>(insertOthers.Sql, Parameters(insertOthers))).ToArray();
+var grace = others.Single(user => user.Name == "Grace Hopper");
+var alan = others.Single(user => user.Name == "Alan Turing");
+var sampleIds = new[] { ada.Id, grace.Id, alan.Id };
+Console.WriteLine($"Inserted {others.Length} more users.");
+
+// String-based builders can be mixed with typed builders.
+var insertBadge = queries.CreateInsert()
+    .Into("SampleBadges")
+    .Value("UserId", ada.Id)
+    .Value("Label", "Pioneer")
+    .Build();
+await ExecuteAsync(insertBadge);
+
+// UPDATE and DELETE require a filter unless AllowAllRows is explicitly used.
+var update = queries.CreateUpdate<User>()
+    .Set(user => user.Name, "Rear Admiral Grace Hopper")
+    .Where(user => user.Id, WhereOperator.Equal, grace.Id)
+    .Build();
+Console.WriteLine($"Updated rows: {await ExecuteAsync(update)}");
+
+// SELECT with grouped filters, IN, ordering, and a parameterized query.
+var filtered = queries.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
-    .Where(user => user.Name, WhereOperator.Equal, addedUser.Name)
+    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .AndWhere(group => group
+        .Where(user => user.Name, WhereOperator.Like, "Ada%")
+        .OrWhere(user => user.Name, WhereOperator.Like, "%Grace%"))
+    .OrderBy(user => user.Id, SortDirection.Descending)
+    .Build();
+await ShowRowsAsync("Filtered users", filtered);
+
+// JOIN and correlated EXISTS / NOT EXISTS.
+var joined = queries.CreateSelect<User>()
+    .Select(user => user.Id, user => user.Name)
+    .Join<Badge>(JoinType.Left, (user, badge) => user.Id == badge.UserId)
+    .Select<Badge>(badge => badge.Label)
+    .Where(user => user.Id, WhereOperator.In, sampleIds)
     .OrderBy(user => user.Id)
     .Build();
+await ShowRowsAsync("Users and badges", joined);
 
-Console.WriteLine(query.ToString());
+var withBadge = queries.CreateSelect<User>()
+    .Select(user => user.Name)
+    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .WhereExists<Badge>(badge => badge.Where(item => item.Label, WhereOperator.Equal, "Pioneer"),
+        (user, badge) => user.Id == badge.UserId)
+    .Build();
+await ShowRowsAsync("Users with a pioneer badge", withBadge);
 
-await using var command = connection.CreateCommand();
-command.CommandText = query.Sql;
-foreach (var parameter in query.Parameters)
+var withoutBadge = queries.CreateSelect<User>()
+    .Select(user => user.Name)
+    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .WhereNotExists<Badge>(_ => { }, (user, badge) => user.Id == badge.UserId)
+    .Build();
+await ShowRowsAsync("Users without a badge", withoutBadge);
+
+// GROUP BY, aggregate, HAVING, and DISTINCT.
+var totals = queries.CreateSelect<User>()
+    .Select(user => user.Name)
+    .SelectCount("Total")
+    .GroupBy(user => user.Name)
+    .HavingCount(WhereOperator.GreaterThanOrEqual, 1)
+    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .OrderBy(user => user.Name)
+    .Build();
+await ShowRowsAsync("Name counts", totals);
+
+var distinct = queries.CreateSelect()
+    .From("Users")
+    .Select("Name")
+    .Distinct()
+    .Where("Id", WhereOperator.In, sampleIds)
+    .OrderBy("Name")
+    .Build();
+await ShowRowsAsync("Distinct names (string builder)", distinct);
+
+var delete = queries.CreateDelete<User>()
+    .Where(user => user.Id, WhereOperator.Equal, alan.Id)
+    .Build();
+Console.WriteLine($"Deleted rows: {await ExecuteAsync(delete)}");
+
+// The same builders can generate PostgreSQL SQL without executing it on SQLite.
+var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), cache);
+var postgresInsert = postgres.CreateInsert<User>()
+    .Value(user => user.Name, "Katherine Johnson")
+    .Returning(user => user.Id, user => user.Name)
+    .Build();
+Console.WriteLine($"PostgreSQL: {postgresInsert.Sql}");
+return;
+
+async Task<int> ExecuteAsync(IBuiltQuery query)
 {
-    command.Parameters.AddWithValue(parameter.Name, parameter.Value);
+    return await connection.ExecuteAsync(query.Sql, Parameters(query));
 }
 
-await using var reader = await command.ExecuteReaderAsync();
-while (await reader.ReadAsync())
+async Task ShowRowsAsync(string title, IBuiltQuery query)
 {
-    var user = new User
+    Console.WriteLine($"\n{title}: {query.Sql}");
+    await using var command = connection.CreateCommand();
+    command.CommandText = query.Sql;
+    foreach (var parameter in query.Parameters)
     {
-        Id = reader.GetInt32(0),
-        Name = reader.GetString(1)
-    };
+        command.Parameters.AddWithValue(parameter.Name, parameter.Value);
+    }
 
-    Console.WriteLine(user.Name);
+    await using var reader = await command.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        var values = Enumerable.Range(0, reader.FieldCount)
+            .Select(index => reader.IsDBNull(index) ? "NULL" : reader.GetValue(index).ToString());
+        Console.WriteLine(string.Join(" | ", values));
+    }
+}
+
+static DynamicParameters Parameters(IBuiltQuery query)
+{
+    var parameters = new DynamicParameters();
+    foreach (var parameter in query.Parameters)
+    {
+        parameters.Add(parameter.Name, parameter.Value);
+    }
+
+    return parameters;
 }

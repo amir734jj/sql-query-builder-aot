@@ -1,7 +1,12 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Builders;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Utilities;
 
 internal static class ExistsPredicateFactory
 {

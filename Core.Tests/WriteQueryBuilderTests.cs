@@ -1,10 +1,122 @@
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
 
 namespace Core.Tests;
 
 public sealed partial class SelectQueryBuilderTests
 {
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InsertReturningReadsGeneratedIdsAndValues(bool typed)
+    {
+        var query = typed
+            ? Queries.CreateInsert<PlainRow>().Value(row => row.Name, "Ada' @p0")
+                .Returning(row => row.Id, row => row.Name).Build()
+            : Queries.CreateInsert().Into("PlainRow").Value("Name", "Ada' @p0")
+                .Returning("Id", "Name").Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "INSERT INTO \"PlainRow\" (\"Name\") VALUES (@p0) RETURNING \"Id\", \"Name\"");
+        await Assert.That(query.ToString()).IsEqualTo(
+            "INSERT INTO \"PlainRow\" (\"Name\") VALUES ('Ada'' @p0') RETURNING \"Id\", \"Name\"");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE PlainRow (Id INTEGER PRIMARY KEY, Name TEXT)";
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        for (var id = 1; id <= 2; id++)
+        {
+            await using var reader = command.ExecuteReader();
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(id);
+            await Assert.That(reader.GetString(1)).IsEqualTo("Ada' @p0");
+            await Assert.That(reader.Read()).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task MultiRowInsertReturningUsesMappedColumnsAndValidatesAtomically()
+    {
+        var builder = Queries.CreateInsert<MappedRow>()
+            .Columns(row => row.Id, row => row.Name).Values(10, "Ada").Values(11, "Grace")
+            .Returning(row => row.Id);
+        var snapshot = builder.Build();
+        await Assert.That(() => builder.Returning(row => row.Name, row => row.Id)).Throws<ArgumentException>();
+        await Assert.That(() => builder.Returning(row => row.Ignored)).Throws<ArgumentException>();
+        await Assert.That(() => builder.Returning()).Throws<ArgumentException>();
+        builder.Returning(row => row.Name);
+        var query = builder.Build();
+        await Assert.That(snapshot.Sql.EndsWith(" RETURNING \"row_id\"")).IsTrue();
+        await Assert.That(query.Sql).IsEqualTo(
+            "INSERT INTO \"mapped\"\"rows\" (\"row_id\", \"display\"\"name\") VALUES (@p0, @p1), (@p2, @p3) RETURNING \"row_id\", \"display\"\"name\"");
+        await using var connection = CreateMappedWriteDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = command.ExecuteReader();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(10);
+        await Assert.That(reader.GetString(1)).IsEqualTo("Ada");
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(11);
+        await Assert.That(reader.GetString(1)).IsEqualTo("Grace");
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InsertValuesPairColumnsWithValues(bool typed)
+    {
+        var query = typed
+            ? Queries.CreateInsert<MappedRow>()
+                .Value(row => row.Id, 10).Value(row => row.Name, "Ada' @p1").Build()
+            : Queries.CreateInsert().Into("mapped\"rows")
+                .Value("row_id", 10).Value("display\"name", "Ada' @p1").Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "INSERT INTO \"mapped\"\"rows\" (\"row_id\", \"display\"\"name\") VALUES (@p0, @p1)");
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(10);
+        await Assert.That(query.Parameters[1].Value).IsEqualTo("Ada' @p1");
+        await using var connection = CreateMappedWriteDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
+        command.CommandText = "SELECT \"display\"\"name\" FROM \"mapped\"\"rows\" WHERE row_id = 10";
+        await Assert.That(command.ExecuteScalar()).IsEqualTo("Ada' @p1");
+    }
+
+    [Test]
+    public async Task InsertValueValidatesColumnsAndDoesNotMixInsertStyles()
+    {
+        var paired = Queries.CreateInsert<PlainRow>().Value(row => row.Name, null);
+        var snapshot = paired.Build();
+        await Assert.That(snapshot.Parameters[0].Value).IsEqualTo(DBNull.Value);
+        await Assert.That(() => paired.Value(row => row.Name, "duplicate")).Throws<ArgumentException>();
+        await Assert.That(() => paired.Columns(row => row.Id)).Throws<InvalidOperationException>();
+        await Assert.That(() => paired.Values(1)).Throws<InvalidOperationException>();
+        paired.Value(row => row.Id, 1);
+        await Assert.That(snapshot.Parameters.Count).IsEqualTo(1);
+        await Assert.That(paired.Build().Parameters.Count).IsEqualTo(2);
+        await Assert.That(() => Queries.CreateInsert<MappedRow>().Value(row => row.Ignored, "x"))
+            .Throws<ArgumentException>();
+
+        var columns = Queries.CreateInsert().Into("Users").Columns("Id");
+        await Assert.That(() => columns.Value("Name", "Ada")).Throws<InvalidOperationException>();
+        await Assert.That(columns.Values(1).Build().Parameters.Count).IsEqualTo(1);
+        var rows = Queries.CreateInsert().Into("Users").Values(1);
+        await Assert.That(() => rows.Value("Name", "Ada")).Throws<InvalidOperationException>();
+        await Assert.That(rows.Columns("Id").Build().Parameters.Count).IsEqualTo(1);
+
+        var strings = Queries.CreateInsert().Into("Users").Value("Id", 1);
+        await Assert.That(() => strings.Value("Id", 2)).Throws<ArgumentException>();
+        await Assert.That(() => strings.Value(" ", 2)).Throws<ArgumentException>();
+        await Assert.That(strings.Build().Parameters.Count).IsEqualTo(1);
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -34,14 +146,14 @@ public sealed partial class SelectQueryBuilderTests
             "INSERT INTO \"mapped\"\"rows\" (\"row_id\", \"display\"\"name\") VALUES (7, 'Ada'' @p1'), (8, NULL)");
         await Assert.That(query.Parameters.Count).IsEqualTo(4);
         await Assert.That(query.Parameters[3].Value).IsEqualTo(DBNull.Value);
-        using var connection = CreateMappedWriteDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateMappedWriteDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM \"mapped\"\"rows\"";
         command.ExecuteNonQuery();
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
         command.CommandText = "SELECT row_id, \"display\"\"name\" FROM \"mapped\"\"rows\" ORDER BY row_id";
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(7);
         await Assert.That(reader.GetString(1)).IsEqualTo("Ada' @p1");
@@ -71,12 +183,12 @@ public sealed partial class SelectQueryBuilderTests
             "UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = @p0, \"row_id\" = @p1 WHERE (\"row_id\" = @p2 OR \"row_id\" = @p3) AND \"display\"\"name\" IS NOT NULL");
         await Assert.That(query.ToString()).IsEqualTo(
             "UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = 'Changed'' @p0', \"row_id\" = 70 WHERE (\"row_id\" = 7 OR \"row_id\" = 8) AND \"display\"\"name\" IS NOT NULL");
-        using var connection = CreateMappedWriteDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateMappedWriteDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
         command.CommandText = "SELECT row_id, \"display\"\"name\" FROM \"mapped\"\"rows\" ORDER BY row_id";
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -93,14 +205,14 @@ public sealed partial class SelectQueryBuilderTests
             .Where(row => row.Id, WhereOperator.Equal, 1).Build();
         await Assert.That(query.Sql).IsEqualTo("UPDATE \"PlainRow\" SET \"Name\" = @p0 WHERE \"Id\" = @p1");
         await Assert.That(query.ToString()).IsEqualTo("UPDATE \"PlainRow\" SET \"Name\" = NULL WHERE \"Id\" = 1");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "CREATE TABLE PlainRow (Id INTEGER, Name TEXT); INSERT INTO PlainRow VALUES (1, 'Ada'), (2, 'Grace')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
         command.CommandText = "SELECT Name FROM PlainRow ORDER BY Id";
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.IsDBNull(0)).IsTrue();
         await Assert.That(reader.Read()).IsTrue();
@@ -120,14 +232,14 @@ public sealed partial class SelectQueryBuilderTests
                 .OrWhere(group => group.Where("Name", WhereOperator.IsNull)
                     .AndWhere("Id", WhereOperator.GreaterThan, 2)).Build();
         await Assert.That(query.Sql).IsEqualTo("DELETE FROM \"Users\" WHERE \"Id\" = @p0 OR (\"Name\" IS NULL AND \"Id\" > @p1)");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, 99, NULL), (4, 99, 'Other')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
         command.CommandText = "SELECT Id FROM Users ORDER BY Id";
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var ids = new List<int>();
         while (reader.Read())
         {
@@ -160,14 +272,14 @@ public sealed partial class SelectQueryBuilderTests
                     .WhereColumns("department_key", WhereOperator.Equal, "department_id", rightAlias: "Users"))).Build();
         await Assert.That(update.Parameters[0].Value).IsEqualTo("Matched");
         await Assert.That(update.Parameters[1].Value).IsEqualTo("Engineering");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, update);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
         SetQuery(command, delete);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
         command.CommandText = "SELECT Id, Name FROM Users";
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
         await Assert.That(reader.GetString(1)).IsEqualTo("Matched");
@@ -184,8 +296,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => Queries.CreateUpdate().Table("Users").Set("Name", "All").Build())
             .Throws<InvalidOperationException>();
         await Assert.That(() => Queries.CreateDelete().From("Users").Build()).Throws<InvalidOperationException>();
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, Queries.CreateUpdate().Table("Users").Set("Name", "One")
             .Where("Id", WhereOperator.Equal, 1).AllowAllRows().Build());
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);

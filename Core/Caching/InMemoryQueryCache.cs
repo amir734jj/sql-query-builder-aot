@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Caching;
 
 public sealed class InMemoryQueryCache : IQueryCache
 {

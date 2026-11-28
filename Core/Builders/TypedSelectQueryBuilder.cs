@@ -1,7 +1,12 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot;
+namespace SqlQueryBuilderAot.Builders;
 
 internal sealed partial class TypedSelectQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : ISelectQueryBuilder<T>
@@ -20,8 +25,10 @@ internal sealed partial class TypedSelectQueryBuilder<
         _builder.SetTable(ModelMetadata<T>.GetTableName(context.Cache), alias);
     }
 
-    public ISelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties) =>
-        Select<T>(properties);
+    public ISelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties)
+    {
+        return Select<T>(properties);
+    }
 
     public ISelectQueryBuilder<T> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
@@ -36,8 +43,10 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     public ISelectQueryBuilder<T> OrderBy<TValue>(
-        Expression<Func<T, TValue>> property, SortDirection direction = SortDirection.Ascending) =>
-        OrderBy<T, TValue>(property, direction);
+        Expression<Func<T, TValue>> property, SortDirection direction = SortDirection.Ascending)
+    {
+        return OrderBy<T, TValue>(property, direction);
+    }
 
     public ISelectQueryBuilder<T> OrderBy<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
@@ -49,8 +58,10 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     public ISelectQueryBuilder<T> Where<TValue>(
-        Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        Where<T, TValue>(property, @operator, value, upperBound);
+        Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return Where<T, TValue>(property, @operator, value, upperBound);
+    }
 
     public ISelectQueryBuilder<T> Where<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
@@ -62,17 +73,23 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     public ISelectQueryBuilder<T> AndWhere<TValue>(
-        Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        Where<T, TValue>(property, @operator, value, upperBound);
+        Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return Where<T, TValue>(property, @operator, value, upperBound);
+    }
 
     public ISelectQueryBuilder<T> AndWhere<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
-        Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        Where<TSource, TValue>(property, @operator, value, upperBound);
+        Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return Where<TSource, TValue>(property, @operator, value, upperBound);
+    }
 
     public ISelectQueryBuilder<T> OrWhere<TValue>(
-        Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        OrWhere<T, TValue>(property, @operator, value, upperBound);
+        Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
+    {
+        return OrWhere<T, TValue>(property, @operator, value, upperBound);
+    }
 
     public ISelectQueryBuilder<T> OrWhere<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
@@ -83,11 +100,20 @@ internal sealed partial class TypedSelectQueryBuilder<
         return this;
     }
 
-    public ISelectQueryBuilder<T> Where(Action<IWhereGroup<T>> configure) => AndWhere(configure);
+    public ISelectQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
+    {
+        return AndWhere(configure);
+    }
 
-    public ISelectQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure) => AddGroup(configure, false);
+    public ISelectQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
+    {
+        return AddGroup(configure, false);
+    }
 
-    public ISelectQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure) => AddGroup(configure, true);
+    public ISelectQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure)
+    {
+        return AddGroup(configure, true);
+    }
 
     private ISelectQueryBuilder<T> AddGroup(Action<IWhereGroup<T>> configure, bool isOr)
     {
@@ -101,8 +127,10 @@ internal sealed partial class TypedSelectQueryBuilder<
     public ISelectQueryBuilder<T> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
         JoinType joinType, Expression<Func<T, TJoined, bool>>? on = null,
-        JoinInclusivity inclusivity = JoinInclusivity.Inclusive) =>
-        Join<T, TJoined>(joinType, on, inclusivity);
+        JoinInclusivity inclusivity = JoinInclusivity.Inclusive)
+    {
+        return Join<T, TJoined>(joinType, on, inclusivity);
+    }
 
     public ISelectQueryBuilder<T> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource,
@@ -166,7 +194,10 @@ internal sealed partial class TypedSelectQueryBuilder<
 
     private static WherePredicate CreateExclusion(JoinType joinType, ColumnReference left, ColumnReference right)
     {
-        static WhereCondition IsNull(ColumnReference column) => WhereCondition.Create(column, WhereOperator.IsNull, null, null);
+        static WhereCondition IsNull(ColumnReference column)
+        {
+            return WhereCondition.Create(column, WhereOperator.IsNull, null, null);
+        }
 
         return joinType switch
         {
@@ -180,12 +211,20 @@ internal sealed partial class TypedSelectQueryBuilder<
         };
     }
 
-    public IBuiltQuery Build() => _builder.Build();
+    public IBuiltQuery Build()
+    {
+        return _builder.Build();
+    }
 
-    private string GetAlias<TSource>() => GetAlias(typeof(TSource));
+    private string GetAlias<TSource>()
+    {
+        return GetAlias(typeof(TSource));
+    }
 
-    private string GetAlias(Type model) =>
-        _aliases.TryGetValue(model, out var alias)
+    private string GetAlias(Type model)
+    {
+        return _aliases.TryGetValue(model, out var alias)
             ? alias
             : throw new InvalidOperationException($"Model {model.Name} must be joined before it can be referenced.");
+    }
 }

@@ -1,5 +1,7 @@
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
 
 namespace Core.Tests;
 
@@ -20,14 +22,14 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT DISTINCT \"Name\", \"department_id\" FROM \"Users\" WHERE \"Name\" = @p0 ORDER BY \"department_id\" ASC");
         await Assert.That(stringQuery.Sql).IsEqualTo(query.Sql);
-        using var connection = CreateAggregateDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateAggregateDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (7, 10, 'Grace')";
         command.ExecuteNonQuery();
         foreach (var builtQuery in new[] { query, stringQuery })
         {
             SetQuery(command, builtQuery);
-            using var reader = command.ExecuteReader();
+            await using var reader = command.ExecuteReader();
             var rows = new List<string>();
             while (reader.Read())
             {
@@ -70,12 +72,12 @@ public sealed partial class SelectQueryBuilderTests
             "SELECT \"department_id\", COUNT(*) AS \"total\"\"rows\", COUNT(\"Name\"), SUM(\"Id\"), AVG(\"Id\"), MIN(\"Id\"), MAX(\"Id\") FROM \"Users\" WHERE \"Id\" >= @p0 GROUP BY \"department_id\" HAVING COUNT(*) > @p1 AND SUM(\"Id\") BETWEEN @p2 AND @p3 ORDER BY \"department_id\" ASC");
         await Assert.That(stringQuery.Sql).IsEqualTo(query.Sql);
         await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("1,2,10,20");
-        using var connection = CreateAggregateDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateAggregateDatabase();
+        await using var command = connection.CreateCommand();
         foreach (var builtQuery in new[] { query, stringQuery })
         {
             SetQuery(command, builtQuery);
-            using var reader = command.ExecuteReader();
+            await using var reader = command.ExecuteReader();
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetInt32(0)).IsEqualTo(10);
             await Assert.That(reader.GetInt32(1)).IsEqualTo(4);
@@ -104,10 +106,10 @@ public sealed partial class SelectQueryBuilderTests
             .Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t1\".\"label\", \"t0\".\"Name\", COUNT(*), SUM(\"t1\".\"department_key\") FROM \"Users\" AS \"t0\" INNER JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" GROUP BY \"t1\".\"label\", \"t0\".\"Name\" HAVING COUNT(\"t1\".\"label\") > @p0 ORDER BY \"t0\".\"Name\" ASC");
-        using var connection = CreateAggregateDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateAggregateDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -123,10 +125,10 @@ public sealed partial class SelectQueryBuilderTests
     {
         var builder = Queries.CreateSelect<UserRow>().SelectCount("count")
             .HavingCount(WhereOperator.Equal, 6);
-        using var connection = CreateAggregateDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateAggregateDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, builder.Build());
-        using (var reader = command.ExecuteReader())
+        await using (var reader = command.ExecuteReader())
         {
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetInt32(0)).IsEqualTo(6);
@@ -134,7 +136,7 @@ public sealed partial class SelectQueryBuilderTests
         }
 
         SetQuery(command, builder.HavingCount(WhereOperator.GreaterThan, 6).Build());
-        using var filtered = command.ExecuteReader();
+        await using var filtered = command.ExecuteReader();
         await Assert.That(filtered.Read()).IsFalse();
     }
 
@@ -161,12 +163,12 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(
             $"SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" WHERE \"t0\".\"Id\" > @p0 AND {keyword} (SELECT 1 FROM \"Departments\" AS \"t0e0\" WHERE \"t0\".\"department_id\" = \"t0e0\".\"department_key\" AND (\"t0e0\".\"label\" = @p1 OR \"t0e0\".\"label\" = @p2)) ORDER BY \"t0\".\"Id\" ASC");
         await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Name))).IsEqualTo("@p0,@p1,@p2");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Departments VALUES (10, 'Engineering', 100)";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var ids = new List<int>();
         while (reader.Read())
         {
@@ -182,12 +184,12 @@ public sealed partial class SelectQueryBuilderTests
         var query = Queries.CreateSelect<NullableUserRow>().Select(user => user.Id)
             .WhereExists<DepartmentRow>(subquery => { }, (user, department) => department.Id == user.DepartmentId)
             .Build();
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'Unknown')";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
         await Assert.That(reader.Read()).IsFalse();
@@ -220,10 +222,10 @@ public sealed partial class SelectQueryBuilderTests
             .IsEqualTo("0,Engineering,Example,2,Ada' OR 1=1 --");
         await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Name)))
             .IsEqualTo("@p0,@p1,@p2,@p3,@p4");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var ids = new List<int>();
         while (reader.Read())
         {
@@ -244,10 +246,10 @@ public sealed partial class SelectQueryBuilderTests
             .OrderBy("Id").Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"outer\"\"u\".\"Id\" FROM \"Users\" AS \"outer\"\"u\" WHERE \"outer\"\"u\".\"Id\" > @p0 AND (EXISTS (SELECT 1 FROM \"Departments\" AS \"d\" WHERE \"d\".\"department_key\" = \"outer\"\"u\".\"department_id\" AND \"d\".\"label\" = @p1)) ORDER BY \"outer\"\"u\".\"Id\" ASC");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
         await Assert.That(reader.Read()).IsFalse();
@@ -264,10 +266,10 @@ public sealed partial class SelectQueryBuilderTests
             .OrderBy(user => user.Id).Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"Id\" FROM \"Users\" WHERE EXISTS (SELECT COUNT(*) FROM \"Departments\" WHERE \"department_key\" < @p0) AND NOT EXISTS (SELECT 1 FROM \"Departments\" WHERE \"department_key\" < @p1) ORDER BY \"Id\" ASC");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var ids = new List<int>();
         while (reader.Read())
         {
@@ -292,12 +294,12 @@ public sealed partial class SelectQueryBuilderTests
             .Where("Id", WhereOperator.LessThan, 0)
             .OrWhereNotExists(subquery => subquery.From("Departments").Where("department_key", WhereOperator.LessThan, 0))
             .OrderBy("Id").Build();
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         foreach (var query in new[] { typed, grouped, strings })
         {
             SetQuery(command, query);
-            using var reader = command.ExecuteReader();
+            await using var reader = command.ExecuteReader();
             var ids = new List<int>();
             while (reader.Read())
             {

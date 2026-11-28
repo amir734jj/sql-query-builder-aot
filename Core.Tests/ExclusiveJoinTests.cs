@@ -1,4 +1,5 @@
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
 
 namespace Core.Tests;
 
@@ -20,12 +21,12 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(
             $"SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" {keyword} JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE {exclusion}");
         await Assert.That(query.Parameters.Count).IsEqualTo(0);
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'NullKey'); INSERT INTO Departments VALUES (NULL, 'NullDepartment', 100)";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         var rows = new List<string>();
         while (reader.Read())
         {
@@ -59,10 +60,10 @@ public sealed partial class SelectQueryBuilderTests
             "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" FULL JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE (\"t0\".\"department_id\" IS NULL OR \"t1\".\"department_key\" IS NULL) AND (\"t0\".\"Id\" = @p0 OR \"t1\".\"label\" = @p1)");
         await Assert.That(query.ToString()).IsEqualTo(
             "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" FULL JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE (\"t0\".\"department_id\" IS NULL OR \"t1\".\"department_key\" IS NULL) AND (\"t0\".\"Id\" = 1 OR \"t1\".\"label\" = 'Sales')");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.IsDBNull(0)).IsTrue();
         await Assert.That(reader.GetString(1)).IsEqualTo("Sales");
@@ -80,12 +81,12 @@ public sealed partial class SelectQueryBuilderTests
             .Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" LEFT JOIN \"Companies\" AS \"t2\" ON \"t1\".\"CompanyId\" = \"t2\".\"Id\" WHERE \"t1\".\"department_key\" IS NULL AND \"t2\".\"Id\" IS NULL");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "UPDATE Departments SET CompanyId = 999 WHERE department_key = 10";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
         await Assert.That(reader.Read()).IsFalse();
@@ -102,12 +103,12 @@ public sealed partial class SelectQueryBuilderTests
             .Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" WHERE EXISTS (SELECT 1 FROM \"Departments\" AS \"t0e0\" LEFT JOIN \"Companies\" AS \"t0e1\" ON \"t0e0\".\"CompanyId\" = \"t0e1\".\"Id\" WHERE \"t0e1\".\"Id\" IS NULL AND (\"t0\".\"department_id\" = \"t0e0\".\"department_key\"))");
-        using var connection = CreateJoinDatabase();
-        using var command = connection.CreateCommand();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
         command.CommandText = "UPDATE Departments SET CompanyId = 999 WHERE department_key = 10";
         command.ExecuteNonQuery();
         SetQuery(command, query);
-        using var reader = command.ExecuteReader();
+        await using var reader = command.ExecuteReader();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
         await Assert.That(reader.Read()).IsFalse();

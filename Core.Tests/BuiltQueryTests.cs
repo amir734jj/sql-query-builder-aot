@@ -1,5 +1,8 @@
 using System.Globalization;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
 
 namespace Core.Tests;
 
@@ -128,7 +131,9 @@ public sealed class BuiltQueryTests
 
     private sealed class UnsupportedFormattable : IFormattable
     {
-        public string ToString(string? format, IFormatProvider? formatProvider) =>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
             throw new InvalidOperationException("Unsupported formatters must not be invoked.");
+        }
     }
 }
