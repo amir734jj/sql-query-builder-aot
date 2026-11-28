@@ -1,0 +1,717 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using Microsoft.Data.Sqlite;
+using SqlQueryBuilderAot;
+
+namespace Core.Tests;
+
+public sealed partial class SelectQueryBuilderTests
+{
+    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), new InMemoryQueryCache());
+
+    [Test]
+    public async Task AttributeMappingsAndValuesExecuteCorrectly()
+    {
+        var query = Queries.CreateSelect<MappedRow>()
+            .Select(row => row.Id, row => row.Name)
+            .Where(row => row.Name, WhereOperator.Equal, "Ada' OR 1=1 --")
+            .Where(row => row.Id, WhereOperator.Equal, 7)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"row_id\", \"display\"\"name\" FROM \"mapped\"\"rows\" WHERE \"display\"\"name\" = @p0 AND \"row_id\" = @p1");
+        await Assert.That(query.Parameters.Count).IsEqualTo(2);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada' OR 1=1 --");
+        await Assert.That(query.Parameters[1].Value).IsEqualTo(7);
+
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE "mapped""rows" (row_id INTEGER, "display""name" TEXT);
+            INSERT INTO "mapped""rows" VALUES (7, 'Ada'' OR 1=1 --'), (8, 'Other');
+            """;
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(7);
+        await Assert.That(reader.GetString(1)).IsEqualTo("Ada' OR 1=1 --");
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task NullConditionsKeepParameterNamesContiguous()
+    {
+        var query = Queries.CreateSelect<PlainRow>()
+            .Select(row => row.Name)
+            .Where(row => row.Name, WhereOperator.Equal, null)
+            .Where(row => row.Id, WhereOperator.Equal, 1)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Name\" FROM \"PlainRow\" WHERE \"Name\" IS NULL AND \"Id\" = @p0");
+        await Assert.That(query.Parameters.Count).IsEqualTo(1);
+        await Assert.That(query.Parameters[0].Name).IsEqualTo("@p0");
+    }
+
+    [Test]
+    public async Task InvalidSelectionsAreRejected()
+    {
+        await Assert.That(() => Queries.CreateSelect<MappedRow>().Select(row => row.Ignored))
+            .Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateSelect<PlainRow>().Select(row => row.Name!.Length))
+            .Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateSelect<PlainRow>().Select(row => row.Id + 1))
+            .Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateSelect<PlainRow>().Select())
+            .Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateSelect<PlainRow>().Build())
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task StringBasedSelectRemainsAvailable()
+    {
+        var query = Queries.CreateSelect()
+            .Select("Id", "Name").From("Users").Where("Name", WhereOperator.Equal, "Ada").Build();
+
+        await Assert.That(query.Sql).IsEqualTo("SELECT \"Id\", \"Name\" FROM \"Users\" WHERE \"Name\" = @p0");
+        await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada");
+    }
+
+    [Test]
+    [Arguments(WhereOperator.Equal, "=", "1")]
+    [Arguments(WhereOperator.NotEqual, "<>", "2")]
+    [Arguments(WhereOperator.GreaterThan, ">", "2")]
+    [Arguments(WhereOperator.GreaterThanOrEqual, ">=", "1,2")]
+    [Arguments(WhereOperator.LessThan, "<", "")]
+    [Arguments(WhereOperator.LessThanOrEqual, "<=", "1")]
+    public async Task ComparisonOperatorsProduceCorrectSqlAndRows(WhereOperator @operator, string keyword, string expectedRows)
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id)
+            .Where(user => user.Id, @operator, 1)
+            .Build();
+        var stringQuery = Queries.CreateSelect()
+            .Select("Id").From("Users").Where("Id", @operator, 1).Build();
+
+        await Assert.That(query.Sql).IsEqualTo($"SELECT \"Id\" FROM \"Users\" WHERE \"Id\" {keyword} @p0");
+        await Assert.That(stringQuery.Sql).IsEqualTo(query.Sql);
+        await Assert.That(query.Parameters.Count).IsEqualTo(1);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(1);
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<int>();
+        while (reader.Read())
+        {
+            rows.Add(reader.GetInt32(0));
+        }
+
+        await Assert.That(string.Join(",", rows.Order())).IsEqualTo(expectedRows);
+    }
+
+    [Test]
+    public async Task InAndBetweenSnapshotValuesAndKeepParametersContiguous()
+    {
+        var ids = new List<int> { 1, 2, 3 };
+        var builder = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id)
+            .Where(user => user.Name, WhereOperator.IsNotNull)
+            .Where(user => user.Id, WhereOperator.In, ids)
+            .Where(user => user.Id, WhereOperator.Between, 1, 2);
+        ids.Clear();
+        var query = builder.Build();
+        var stringQuery = Queries.CreateSelect()
+            .Select("Id").From("Users")
+            .Where("Name", WhereOperator.IsNotNull)
+            .Where("Id", WhereOperator.In, new[] { 1, 2, 3 })
+            .Where("Id", WhereOperator.Between, 1, 2)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"Users\" WHERE \"Name\" IS NOT NULL AND \"Id\" IN (@p0, @p1, @p2) AND \"Id\" BETWEEN @p3 AND @p4");
+        await Assert.That(stringQuery.Sql).IsEqualTo(query.Sql);
+        await Assert.That(query.Parameters.Count).IsEqualTo(5);
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("1,2,3,1,2");
+        await Assert.That(query.Parameters[4].Name).IsEqualTo("@p4");
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (3, 10, 'Other')";
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<int>();
+        while (reader.Read())
+        {
+            rows.Add(reader.GetInt32(0));
+        }
+
+        await Assert.That(string.Join(",", rows.Order())).IsEqualTo("1,2");
+    }
+
+    [Test]
+    [Arguments(WhereOperator.Equal, "IS NULL", "3")]
+    [Arguments(WhereOperator.NotEqual, "IS NOT NULL", "1,2")]
+    [Arguments(WhereOperator.IsNull, "IS NULL", "3")]
+    [Arguments(WhereOperator.IsNotNull, "IS NOT NULL", "1,2")]
+    public async Task NullOperatorsExecuteWithoutParameters(WhereOperator @operator, string keyword, string expectedRows)
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id)
+            .Where(user => user.Name, @operator)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo($"SELECT \"Id\" FROM \"Users\" WHERE \"Name\" {keyword}");
+        await Assert.That(query.Parameters.Count).IsEqualTo(0);
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (3, 10, NULL)";
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<int>();
+        while (reader.Read())
+        {
+            rows.Add(reader.GetInt32(0));
+        }
+
+        await Assert.That(string.Join(",", rows.Order())).IsEqualTo(expectedRows);
+    }
+
+    [Test]
+    public async Task InvalidWhereArgumentsDoNotMutateTheBuilder()
+    {
+        var builder = Queries.CreateSelect().Select("Id").From("Users");
+        await Assert.That(() => builder.Where("Id", (WhereOperator)999, 1))
+            .Throws<ArgumentOutOfRangeException>();
+        foreach (var @operator in new[]
+                 {
+                     WhereOperator.GreaterThan, WhereOperator.GreaterThanOrEqual,
+                     WhereOperator.LessThan, WhereOperator.LessThanOrEqual, WhereOperator.Like
+                 })
+        {
+            await Assert.That(() => builder.Where("Id", @operator))
+                .Throws<ArgumentNullException>();
+        }
+
+        await Assert.That(() => builder.Where("Id", WhereOperator.In))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.In, "1,2"))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.In, Array.Empty<int>()))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.In, new object?[] { 1, null }))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.Between, null, 2))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.Between, 1))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.IsNull, 1))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.IsNotNull, 1))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.Equal, 1, 2))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Name", WhereOperator.Like, 1))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("", WhereOperator.Equal, 1))
+            .Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateSelect<MappedRow>().Where(row => row.Ignored, WhereOperator.Equal, "value"))
+            .Throws<ArgumentException>();
+
+        var query = builder.Where("Id", WhereOperator.Equal, 1).Build();
+        await Assert.That(query.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
+        await Assert.That(query.Parameters.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false, "0,2")]
+    [Arguments(true, "2")]
+    public async Task GroupsControlAndOrPrecedence(bool grouped, string expectedRows)
+    {
+        ISelectQueryBuilder<UserRow> builder = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id)
+            .AndWhere(user => user.Id, WhereOperator.GreaterThan, 1);
+        ISelectQueryBuilder stringBuilder = Queries.CreateSelect()
+            .Select("Id").From("Users")
+            .AndWhere("Id", WhereOperator.GreaterThan, 1);
+        if (grouped)
+        {
+            builder.AndWhere(group => group
+                .Where(user => user.Name, WhereOperator.Equal, "Ada")
+                .OrWhere(user => user.Name, WhereOperator.Equal, "Grace"));
+            stringBuilder.AndWhere(group => group
+                .Where("Name", WhereOperator.Equal, "Ada")
+                .OrWhere("Name", WhereOperator.Equal, "Grace"));
+        }
+        else
+        {
+            builder.Where(user => user.Name, WhereOperator.Equal, "Ada")
+                .OrWhere(user => user.Name, WhereOperator.Equal, "Grace");
+            stringBuilder.Where("Name", WhereOperator.Equal, "Ada")
+                .OrWhere("Name", WhereOperator.Equal, "Grace");
+        }
+
+        var query = builder.Build();
+        var names = "\"Name\" = @p1 OR \"Name\" = @p2";
+        await Assert.That(query.Sql).IsEqualTo(
+            $"SELECT \"Id\" FROM \"Users\" WHERE \"Id\" > @p0 AND {(grouped ? $"({names})" : names)}");
+        await Assert.That(stringBuilder.Build().Sql).IsEqualTo(query.Sql);
+        await Assert.That(query.Parameters.Count).IsEqualTo(3);
+        await Assert.That(query.Parameters[1].Value).IsEqualTo("Ada");
+        await Assert.That(query.Parameters[2].Value).IsEqualTo("Grace");
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (0, 99, 'Grace'), (3, 99, 'Other')";
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<int>();
+        while (reader.Read())
+        {
+            rows.Add(reader.GetInt32(0));
+        }
+
+        await Assert.That(string.Join(",", rows.Order())).IsEqualTo(expectedRows);
+    }
+
+    [Test]
+    public async Task NestedGroupsSupportJoinedColumnsBetweenInAndNullChecks()
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id)
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .Where(user => user.Id, WhereOperator.Between, 1, 2)
+            .AndWhere(group => group
+                .Where((DepartmentRow department) => department.Name, WhereOperator.Like, "Eng%")
+                .OrWhere(nested => nested
+                    .OrWhere((DepartmentRow department) => department.Name, WhereOperator.IsNull)
+                    .AndWhere(user => user.Id, WhereOperator.In, new[] { 2, 3 })))
+            .OrWhere(group => group
+                .Where(user => user.Name, WhereOperator.Equal, "Nobody' OR 1=1 --")
+                .AndWhere(user => user.Id, WhereOperator.Equal, 4))
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE \"t0\".\"Id\" BETWEEN @p0 AND @p1 AND (\"t1\".\"label\" LIKE @p2 OR (\"t1\".\"label\" IS NULL AND \"t0\".\"Id\" IN (@p3, @p4))) OR (\"t0\".\"Name\" = @p5 AND \"t0\".\"Id\" = @p6)");
+        await Assert.That(query.Parameters.Count).IsEqualTo(7);
+        await Assert.That(query.Parameters[5].Value).IsEqualTo("Nobody' OR 1=1 --");
+        await Assert.That(query.Parameters[6].Name).IsEqualTo("@p6");
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (3, 99, 'Other'), (4, 99, 'Nobody')";
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<int>();
+        while (reader.Read())
+        {
+            rows.Add(reader.GetInt32(0));
+        }
+
+        await Assert.That(string.Join(",", rows.Order())).IsEqualTo("1,2");
+    }
+
+    [Test]
+    public async Task FirstOrWhereAndNestedStringGroupsAreSnapshotted()
+    {
+        IWhereGroup? captured = null;
+        var builder = Queries.CreateSelect().Select("Id").From("Users")
+            .OrWhere(group =>
+            {
+                captured = group;
+                group.OrWhere("Id", WhereOperator.Equal, 1)
+                    .Where(nested => nested
+                        .Where("Name", WhereOperator.IsNotNull)
+                        .OrWhere("Id", WhereOperator.Equal, 2));
+            })
+            .Where("Id", WhereOperator.LessThan, 3);
+        captured!.OrWhere("Id", WhereOperator.Equal, 99);
+        var query = builder.Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"Users\" WHERE (\"Id\" = @p0 AND (\"Name\" IS NOT NULL OR \"Id\" = @p1)) AND \"Id\" < @p2");
+        await Assert.That(query.Parameters.Count).IsEqualTo(3);
+        await Assert.That(builder.Build().Sql).IsEqualTo(query.Sql);
+        var typed = Queries.CreateSelect<UserRow>().Select(user => user.Id)
+            .OrWhere(user => user.Id, WhereOperator.Equal, 1).Build();
+        await Assert.That(typed.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
+    }
+
+    [Test]
+    public async Task InvalidGroupsDoNotMutateTheBuilder()
+    {
+        var builder = Queries.CreateSelect().Select("Id").From("Users")
+            .Where("Id", WhereOperator.Equal, 1);
+        await Assert.That(() => builder.AndWhere(group => { })).Throws<ArgumentException>();
+        await Assert.That(() => builder.OrWhere(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => builder.Where(group => group
+            .Where("Id", WhereOperator.Equal, 2)
+            .AndWhere(nested => { }))).Throws<ArgumentException>();
+        await Assert.That(() => builder.OrWhere(group =>
+        {
+            group.Where("Id", WhereOperator.Equal, 2);
+            throw new InvalidOperationException("Callback failed.");
+        })).Throws<InvalidOperationException>();
+        await Assert.That(builder.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
+
+        var typed = Queries.CreateSelect<MappedRow>().Select(row => row.Id);
+        await Assert.That(() => typed.Where(group => { })).Throws<ArgumentException>();
+        await Assert.That(() => typed.AndWhere(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => typed.OrWhere(group => group
+            .Where(row => row.Id, WhereOperator.Equal, 1)
+            .OrWhere(row => row.Ignored, WhereOperator.Equal, "ignored"))).Throws<ArgumentException>();
+        await Assert.That(() => typed.Where(group => group
+            .Where((DepartmentRow department) => department.Name, WhereOperator.IsNull))).Throws<InvalidOperationException>();
+        await Assert.That(typed.Build().Sql).IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\"");
+    }
+
+    [Test]
+    [Arguments(JoinType.Inner, "INNER", "1:Engineering")]
+    [Arguments(JoinType.Left, "LEFT", "1:Engineering,2:null")]
+    [Arguments(JoinType.Right, "RIGHT", "1:Engineering,null:Sales")]
+    [Arguments(JoinType.Full, "FULL", "1:Engineering,2:null,null:Sales")]
+    [Arguments(JoinType.Cross, "CROSS", "1:Engineering,1:Sales,2:Engineering,2:Sales")]
+    public async Task JoinTypesProduceCorrectSqlAndRows(JoinType joinType, string keyword, string expectedRows)
+    {
+        var builder = Queries.CreateSelect<UserRow>().Select(user => user.Id);
+        if (joinType == JoinType.Cross)
+        {
+            builder.Join<DepartmentRow>(joinType);
+        }
+        else
+        {
+            builder.Join<DepartmentRow>(joinType, (user, department) => user.DepartmentId == department.Id);
+        }
+
+        var query = builder.Select<DepartmentRow>(department => department.Name).Build();
+        var expectedSql = $"SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" {keyword} JOIN \"Departments\" AS \"t1\"";
+        if (joinType != JoinType.Cross)
+        {
+            expectedSql += " ON \"t0\".\"department_id\" = \"t1\".\"department_key\"";
+        }
+
+        await Assert.That(query.Sql).IsEqualTo(expectedSql);
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<string>();
+        while (reader.Read())
+        {
+            var id = reader.IsDBNull(0) ? "null" : reader.GetInt32(0).ToString();
+            var name = reader.IsDBNull(1) ? "null" : reader.GetString(1);
+            rows.Add($"{id}:{name}");
+        }
+
+        await Assert.That(string.Join(",", rows.Order(StringComparer.Ordinal))).IsEqualTo(expectedRows);
+    }
+
+    [Test]
+    public async Task NullableForeignKeysCanJoinNonNullableKeys()
+    {
+        var query = Queries.CreateSelect<NullableUserRow>()
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .Select(user => user.Id)
+            .Select<DepartmentRow>(department => department.Name)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\"");
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'Linus')";
+        command.ExecuteNonQuery();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<string>();
+        while (reader.Read())
+        {
+            var name = reader.IsDBNull(1) ? "null" : reader.GetString(1);
+            rows.Add($"{reader.GetInt32(0)}:{name}");
+        }
+
+        await Assert.That(string.Join(",", rows.Order(StringComparer.Ordinal)))
+            .IsEqualTo("1:Engineering,2:null,3:null");
+    }
+
+    [Test]
+    public async Task ChainedJoinsCanSelectAndFilterJoinedModels()
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Name)
+            .Where(user => user.Id, WhereOperator.Equal, 1)
+            .Join<DepartmentRow>(JoinType.Inner, (user, department) => department.Id == user.DepartmentId)
+            .Join<DepartmentRow, CompanyRow>(JoinType.Left, (department, company) => department.CompanyId == company.Id)
+            .Select<DepartmentRow>(department => department.Name)
+            .Select<CompanyRow>(company => company.Name)
+            .Where((DepartmentRow department) => department.Name, WhereOperator.Like, "Eng%")
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Name\", \"t1\".\"label\", \"t2\".\"Name\" FROM \"Users\" AS \"t0\" INNER JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" LEFT JOIN \"Companies\" AS \"t2\" ON \"t1\".\"CompanyId\" = \"t2\".\"Id\" WHERE \"t0\".\"Id\" = @p0 AND \"t1\".\"label\" LIKE @p1");
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
+        await Assert.That(reader.GetString(1)).IsEqualTo("Engineering");
+        await Assert.That(reader.GetString(2)).IsEqualTo("Example");
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task InvalidJoinsDoNotMutateTheBuilder()
+    {
+        var builder = Queries.CreateSelect<UserRow>().Select(user => user.Id);
+        await Assert.That(() => builder.Select<DepartmentRow>(department => department.Name))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => builder.Join<DepartmentRow>((JoinType)999))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Inner))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Cross, (user, department) => user.DepartmentId == department.Id))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Inner, (user, department) => user.DepartmentId > department.Id))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Inner, (user, department) => user.DepartmentId == user.Id))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Inner, (user, department) => user.DepartmentId == 10))
+            .Throws<ArgumentException>();
+
+        var query = builder.Join<DepartmentRow>(JoinType.Inner, (user, department) => user.DepartmentId == department.Id)
+            .Select<DepartmentRow>(department => department.Name).Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" INNER JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\"");
+        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Cross))
+            .Throws<NotSupportedException>();
+        await Assert.That(() => builder.Join<UserRow>(JoinType.Cross))
+            .Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task FactoryCreatesIndependentBuilderState()
+    {
+        ISelectQueryBuilder<UserRow> first = Queries.CreateSelect<UserRow>();
+        ISelectQueryBuilder<UserRow> second = Queries.CreateSelect<UserRow>();
+        first.Select(user => user.Id)
+            .Join<DepartmentRow>(JoinType.Inner, (user, department) => user.DepartmentId == department.Id)
+            .Where(user => user.Id, WhereOperator.Equal, 1);
+        second.Select(user => user.Name)
+            .Where(user => user.Id, WhereOperator.Equal, 2);
+
+        await Assert.That(() => second.Select<DepartmentRow>(department => department.Name))
+            .Throws<InvalidOperationException>();
+        IBuiltQuery firstQuery = first.Build();
+        IBuiltQuery secondQuery = second.Build();
+        await Assert.That(firstQuery.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" INNER JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE \"t0\".\"Id\" = @p0");
+        await Assert.That(secondQuery.Sql).IsEqualTo(
+            "SELECT \"Name\" FROM \"Users\" WHERE \"Id\" = @p0");
+        await Assert.That(firstQuery.Parameters[0].Value).IsEqualTo(1);
+        await Assert.That(secondQuery.Parameters[0].Value).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(false, "ASC", "7,3,2")]
+    [Arguments(true, "DESC", "2,7,3")]
+    public async Task OrderingRespectsMappingsDirectionsAndTieBreakers(bool descending, string keyword, string expectedRows)
+    {
+        var builder = Queries.CreateSelect<MappedRow>().Select(row => row.Id);
+        var stringBuilder = Queries.CreateSelect().Select("row_id").From("mapped\"rows");
+        if (descending)
+        {
+            builder.OrderBy(row => row.Name, SortDirection.Descending);
+            stringBuilder.OrderBy("display\"name", SortDirection.Descending);
+        }
+        else
+        {
+            builder.OrderBy(row => row.Name);
+            stringBuilder.OrderBy("display\"name");
+        }
+
+        var query = builder.OrderBy(row => row.Id, SortDirection.Descending)
+            .Where(row => row.Id, WhereOperator.GreaterThan, 0).Build();
+        var stringQuery = stringBuilder.OrderBy("row_id", SortDirection.Descending)
+            .Where("row_id", WhereOperator.GreaterThan, 0).Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            $"SELECT \"row_id\" FROM \"mapped\"\"rows\" WHERE \"row_id\" > @p0 ORDER BY \"display\"\"name\" {keyword}, \"row_id\" DESC");
+        await Assert.That(stringQuery.Sql).IsEqualTo(query.Sql);
+        await Assert.That(query.Parameters.Count).IsEqualTo(1);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(0);
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE "mapped""rows" (row_id INTEGER, "display""name" TEXT);
+            INSERT INTO "mapped""rows" VALUES (3, 'Same'), (2, 'Zed'), (7, 'Same'), (-1, 'Other');
+            """;
+        command.ExecuteNonQuery();
+        foreach (var builtQuery in new[] { query, stringQuery })
+        {
+            SetQuery(command, builtQuery);
+            using var reader = command.ExecuteReader();
+            var rows = new List<int>();
+            while (reader.Read())
+            {
+                rows.Add(reader.GetInt32(0));
+            }
+
+            await Assert.That(string.Join(",", rows)).IsEqualTo(expectedRows);
+        }
+    }
+
+    [Test]
+    public async Task JoinedOrderingQualifiesAllSortKeys()
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id)
+            .Select(user => user.Name)
+            .OrderBy(user => user.Id)
+            .Join<DepartmentRow>(JoinType.Cross)
+            .Select<DepartmentRow>(department => department.Name)
+            .OrderBy((DepartmentRow department) => department.Name, SortDirection.Descending)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\", \"t0\".\"Name\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" CROSS JOIN \"Departments\" AS \"t1\" ORDER BY \"t0\".\"Id\" ASC, \"t1\".\"label\" DESC");
+        await Assert.That(query.Parameters.Count).IsEqualTo(0);
+        using var connection = CreateJoinDatabase();
+        using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        using var reader = command.ExecuteReader();
+        var rows = new List<string>();
+        while (reader.Read())
+        {
+            rows.Add($"{reader.GetInt32(0)}:{reader.GetString(2)}");
+        }
+
+        await Assert.That(string.Join(",", rows)).IsEqualTo("1:Sales,1:Engineering,2:Sales,2:Engineering");
+    }
+
+    [Test]
+    public async Task InvalidOrderingDoesNotMutateTheBuilder()
+    {
+        var builder = Queries.CreateSelect().Select("Id").From("Users");
+        await Assert.That(() => builder.OrderBy("Id", (SortDirection)999))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => builder.OrderBy(" "))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.OrderBy(null!))
+            .Throws<ArgumentNullException>();
+        await Assert.That(builder.OrderBy("Id").Build().Sql)
+            .IsEqualTo("SELECT \"Id\" FROM \"Users\" ORDER BY \"Id\" ASC");
+
+        var typed = Queries.CreateSelect<MappedRow>().Select(row => row.Id);
+        await Assert.That(() => typed.OrderBy(row => row.Id, (SortDirection)999))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => typed.OrderBy(row => row.Ignored))
+            .Throws<ArgumentException>();
+        await Assert.That(() => typed.OrderBy(row => row.Name.Length))
+            .Throws<ArgumentException>();
+        await Assert.That(() => typed.OrderBy(row => row.Id + 1))
+            .Throws<ArgumentException>();
+        await Assert.That(() => typed.OrderBy<int>(null!))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => typed.OrderBy((DepartmentRow department) => department.Name))
+            .Throws<InvalidOperationException>();
+        await Assert.That(typed.OrderBy(row => row.Id).Build().Sql)
+            .IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" ORDER BY \"row_id\" ASC");
+    }
+
+    private static void SetQuery(SqliteCommand command, IBuiltQuery query)
+    {
+        command.CommandText = query.Sql;
+        command.Parameters.Clear();
+        foreach (var parameter in query.Parameters)
+        {
+            command.Parameters.AddWithValue(parameter.Name, parameter.Value);
+        }
+    }
+
+    private static SqliteConnection CreateJoinDatabase()
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        try
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE Users (Id INTEGER, department_id INTEGER, Name TEXT);
+                CREATE TABLE Departments (department_key INTEGER, label TEXT, CompanyId INTEGER);
+                CREATE TABLE Companies (Id INTEGER, Name TEXT);
+                INSERT INTO Users VALUES (1, 10, 'Ada'), (2, 99, 'Grace');
+                INSERT INTO Departments VALUES (10, 'Engineering', 100), (20, 'Sales', 100);
+                INSERT INTO Companies VALUES (100, 'Example');
+                """;
+            command.ExecuteNonQuery();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+}
+
+[Table("mapped\"rows")]
+public sealed class MappedRow
+{
+    [Column("row_id")]
+    public int Id { get; set; }
+
+    [Column("display\"name")]
+    public string Name { get; set; } = "";
+
+    [NotMapped]
+    public string Ignored { get; set; } = "";
+}
+
+public sealed class PlainRow
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+}
+
+[Table("Users")]
+public sealed class UserRow
+{
+    public int Id { get; set; }
+
+    [Column("department_id")]
+    public int DepartmentId { get; set; }
+
+    public string Name { get; set; } = "";
+}
+
+[Table("Departments")]
+public sealed class DepartmentRow
+{
+    [Column("department_key")]
+    public int Id { get; set; }
+
+    [Column("label")]
+    public string Name { get; set; } = "";
+
+    public int CompanyId { get; set; }
+}
+
+[Table("Users")]
+public sealed class NullableUserRow
+{
+    public int Id { get; set; }
+
+    [Column("department_id")]
+    public int? DepartmentId { get; set; }
+}
+
+[Table("Companies")]
+public sealed class CompanyRow
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+}

@@ -1,17 +1,19 @@
-﻿using ConsoleApp;
+using SqlQueryBuilderAot;
 using Dapper;
 using Microsoft.Data.Sqlite;
 
+var dialect = new SqliteDialect();
+var cache = new InMemoryQueryCache();
+var queries = new SelectQueryBuilder(dialect, cache);
 using var connection = new SqliteConnection("Data Source=users.db");
 connection.Open();
 
-connection.Execute(
-    """
-    CREATE TABLE IF NOT EXISTS Users (
-        Id INTEGER PRIMARY KEY,
-        Name TEXT NOT NULL
-    )
-    """);
+var createTable = queries.CreateTable<User>()
+    .Column(user => user.Name, ColumnType.Text, nullable: false)
+    .PrimaryKey(user => user.Id)
+    .IfNotExists()
+    .Build();
+connection.Execute(createTable.Sql);
 
 var addedUser = await connection.QuerySingleAsync<User>(
     "INSERT INTO Users (Name) VALUES (@Name) RETURNING Id, Name",
@@ -19,11 +21,13 @@ var addedUser = await connection.QuerySingleAsync<User>(
 
 Console.WriteLine($"Saved user {addedUser.Id}: {addedUser.Name}");
 
-var query = new SqliteSelectQueryBuilder()
-    .Select("Id", "Name")
-    .From("Users")
-    .WhereEquals("Name", addedUser.Name)
+var query = queries.CreateSelect<User>()
+    .Select(user => user.Id, user => user.Name)
+    .Where(user => user.Name, WhereOperator.Equal, addedUser.Name)
+    .OrderBy(user => user.Id)
     .Build();
+
+Console.WriteLine(query.ToString());
 
 await using var command = connection.CreateCommand();
 command.CommandText = query.Sql;

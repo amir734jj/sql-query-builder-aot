@@ -1,0 +1,43 @@
+namespace SqlQueryBuilderAot;
+
+internal static class QueryStateValidator
+{
+    internal static bool HasCorrelation(IReadOnlyList<WhereTerm> terms) => terms.Any(term => term.Predicate switch
+    {
+        WhereExistsPredicate exists => exists.Correlated,
+        WherePredicateGroup group => HasCorrelation(group.Terms),
+        _ => false
+    });
+
+    internal static void Validate(QueryState query, bool forExists)
+    {
+        if (query.Columns.Length == 0 && !forExists)
+        {
+            throw new InvalidOperationException("At least one column must be specified.");
+        }
+
+        if (query.Columns.Length == 0 && query.Having.Length > 0)
+        {
+            throw new InvalidOperationException("An EXISTS query with HAVING requires an aggregate projection.");
+        }
+
+        var grouped = query.GroupBy.Length > 0 || query.Columns.Any(column => column.Aggregate is not null) || query.Having.Length > 0;
+        foreach (var expression in query.Columns)
+        {
+            if (expression.Column is not null)
+            {
+                Guard.NotNullOrWhiteSpace(expression.Column.Name);
+            }
+
+            if (grouped && expression.Aggregate is null && expression.Column is { } column && !query.GroupBy.Contains(column))
+            {
+                throw new InvalidOperationException("Every non-aggregate selected column must appear in GROUP BY.");
+            }
+        }
+
+        if (grouped && query.OrderBy.Any(order => !query.GroupBy.Contains(order.Column)))
+        {
+            throw new InvalidOperationException("Non-aggregate sort columns must appear in GROUP BY.");
+        }
+    }
+}

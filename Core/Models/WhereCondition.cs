@@ -1,0 +1,98 @@
+using System.Collections;
+
+namespace SqlQueryBuilderAot;
+
+internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Operator, string Keyword, object[] Values) : WherePredicate
+{
+    internal static WhereCondition Create(ColumnReference column, WhereOperator @operator, object? value, object? upperBound) =>
+        Create(new SqlExpression(column), @operator, value, upperBound);
+
+    internal static WhereCondition Create(SqlExpression expression, WhereOperator @operator, object? value, object? upperBound)
+    {
+        if (expression.Column is not null)
+        {
+            Guard.NotNullOrWhiteSpace(expression.Column.Name);
+        }
+        var keyword = @operator switch
+        {
+            WhereOperator.Equal => value is null ? "IS NULL" : "=",
+            WhereOperator.NotEqual => value is null ? "IS NOT NULL" : "<>",
+            WhereOperator.GreaterThan => ">",
+            WhereOperator.GreaterThanOrEqual => ">=",
+            WhereOperator.LessThan => "<",
+            WhereOperator.LessThanOrEqual => "<=",
+            WhereOperator.Like => "LIKE",
+            WhereOperator.In => "IN",
+            WhereOperator.Between => "BETWEEN",
+            WhereOperator.IsNull => "IS NULL",
+            WhereOperator.IsNotNull => "IS NOT NULL",
+            _ => throw new ArgumentOutOfRangeException(nameof(@operator), @operator, "Unknown WHERE operator.")
+        };
+        if (@operator != WhereOperator.Between && upperBound is not null)
+        {
+            throw new ArgumentException("An upper bound is only supported for Between.", nameof(upperBound));
+        }
+
+        object[] values;
+        if (@operator is WhereOperator.IsNull or WhereOperator.IsNotNull)
+        {
+            if (value is not null)
+            {
+                throw new ArgumentException("Null checks do not accept a value.", nameof(value));
+            }
+
+            values = [];
+        }
+        else if (@operator == WhereOperator.In)
+        {
+            if (value is not IEnumerable sequence || value is string)
+            {
+                throw new ArgumentException("In requires a non-empty collection of non-null values.", nameof(value));
+            }
+
+            var items = new List<object>();
+            foreach (var item in sequence)
+            {
+                if (item is null)
+                {
+                    throw new ArgumentException("In does not accept null elements.", nameof(value));
+                }
+
+                items.Add(item);
+            }
+
+            if (items.Count == 0)
+            {
+                throw new ArgumentException("In requires at least one value.", nameof(value));
+            }
+
+            values = items.ToArray();
+        }
+        else if (@operator == WhereOperator.Between)
+        {
+            Guard.NotNull(value);
+            Guard.NotNull(upperBound);
+            values = [value, upperBound];
+        }
+        else if (value is null)
+        {
+            if (@operator is not (WhereOperator.Equal or WhereOperator.NotEqual))
+            {
+                throw new ArgumentNullException(nameof(value), "This operator requires a non-null value.");
+            }
+
+            values = [];
+        }
+        else
+        {
+            if (@operator == WhereOperator.Like && value is not string)
+            {
+                throw new ArgumentException("Like requires a string pattern.", nameof(value));
+            }
+
+            values = [value];
+        }
+
+        return new WhereCondition(expression, @operator, keyword, values);
+    }
+}

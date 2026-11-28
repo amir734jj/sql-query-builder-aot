@@ -1,0 +1,62 @@
+using System.Text;
+
+namespace SqlQueryBuilderAot;
+
+internal static class CreateTableQueryRenderer
+{
+    internal static IBuiltQuery Build(CreateTableQueryState table, ISqlDialect dialect)
+    {
+        var sql = new StringBuilder("CREATE TABLE ");
+        if (table.IfNotExists)
+        {
+            sql.Append("IF NOT EXISTS ");
+        }
+
+        sql.Append(dialect.QuoteIdentifier(table.Table!)).Append(" (");
+        for (var index = 0; index < table.Columns.Count; index++)
+        {
+            if (index > 0)
+            {
+                sql.Append(", ");
+            }
+
+            var column = table.Columns[index];
+            var generated = table.GeneratedKey == column.Name;
+            sql.Append(dialect.QuoteIdentifier(column.Name)).Append(' ')
+                .Append(dialect.GetColumnType(column.Type, column.Length, column.Precision, column.Scale));
+            if (generated)
+            {
+                sql.Append(' ').Append(dialect.AutoIncrementClause);
+            }
+
+            if (!column.Nullable || table.PrimaryKey.Contains(column.Name))
+            {
+                sql.Append(" NOT NULL");
+            }
+
+            if (column.HasDefault)
+            {
+                sql.Append(" DEFAULT (").Append(dialect.FormatLiteral(column.DefaultValue)).Append(')');
+            }
+        }
+
+        if (table.PrimaryKey.Length > 0 && !(table.GeneratedKey is not null && dialect.AutoIncrementIncludesPrimaryKey))
+        {
+            sql.Append(", PRIMARY KEY (").AppendJoin(", ", table.PrimaryKey.Select(dialect.QuoteIdentifier)).Append(')');
+        }
+
+        foreach (var columns in table.UniqueConstraints)
+        {
+            sql.Append(", UNIQUE (").AppendJoin(", ", columns.Select(dialect.QuoteIdentifier)).Append(')');
+        }
+
+        foreach (var key in table.ForeignKeys)
+        {
+            sql.Append(", FOREIGN KEY (").AppendJoin(", ", key.Columns.Select(dialect.QuoteIdentifier))
+                .Append(") REFERENCES ").Append(dialect.QuoteIdentifier(key.Table)).Append(" (")
+                .AppendJoin(", ", key.ReferencedColumns.Select(dialect.QuoteIdentifier)).Append(')');
+        }
+
+        return new BuiltQuery(sql.Append(')').ToString(), []);
+    }
+}

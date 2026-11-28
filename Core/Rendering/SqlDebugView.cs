@@ -1,0 +1,52 @@
+using System.Globalization;
+using System.Text;
+
+namespace SqlQueryBuilderAot;
+
+internal static class SqlDebugView
+{
+    internal static string Format(string sql, IReadOnlyList<QueryParameter> parameters)
+    {
+        if (parameters.Count == 0)
+        {
+            return sql;
+        }
+
+        var preview = new StringBuilder();
+        var offset = 0;
+        foreach (var parameter in parameters)
+        {
+            preview.Append(sql, offset, parameter.SqlOffset - offset);
+            preview.Append(FormatValue(parameter.Value));
+            offset = parameter.SqlOffset + parameter.Name.Length;
+        }
+
+        return preview.Append(sql, offset, sql.Length - offset).ToString();
+    }
+
+    private static string FormatValue(object value) => value switch
+    {
+        null or DBNull => "NULL",
+        string text => Quote(text),
+        char character => Quote(character.ToString()),
+        bool boolean => boolean ? "1" : "0",
+        byte[] bytes => $"X'{HexEncoding.Encode(bytes)}'",
+        Guid guid => Quote(guid.ToString("D")),
+        DateTime date => Quote(date.ToString("O", CultureInfo.InvariantCulture)),
+        DateTimeOffset date => Quote(date.ToString("O", CultureInfo.InvariantCulture)),
+        IFormattable date when PlatformScalarTypes.IsDateOnly(value.GetType()) =>
+            Quote(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+        IFormattable time when PlatformScalarTypes.IsTimeOnly(value.GetType()) =>
+            Quote(time.ToString("O", CultureInfo.InvariantCulture)),
+        TimeSpan time => Quote(time.ToString("c", CultureInfo.InvariantCulture)),
+        Enum enumeration => enumeration.ToString("D"),
+        float number when float.IsFinite(number) => number.ToString("R", CultureInfo.InvariantCulture),
+        double number when double.IsFinite(number) => number.ToString("R", CultureInfo.InvariantCulture),
+        IFormattable number when PlatformScalarTypes.IsHalf(value.GetType()) => PlatformScalarTypes.FormatHalf(number),
+        IFormattable number when value is sbyte or byte or short or ushort or int or uint or long or ulong or decimal =>
+            number.ToString(null, CultureInfo.InvariantCulture),
+        _ => throw new NotSupportedException($"Values of type {value.GetType().Name} are not supported in SQL debug previews.")
+    };
+
+    private static string Quote(string value) => SqlLiteral.Quote(value);
+}

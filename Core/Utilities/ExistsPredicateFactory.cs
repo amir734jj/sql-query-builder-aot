@@ -1,0 +1,63 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
+
+namespace SqlQueryBuilderAot;
+
+internal static class ExistsPredicateFactory
+{
+    internal static WhereExistsPredicate Create(Action<ISelectQueryBuilder> configure, bool negated, QueryBuilderContext context)
+    {
+        Guard.NotNull(configure);
+        var builder = new StringSelectQueryBuilder(context);
+        configure(builder);
+        return new WhereExistsPredicate(builder.Snapshot(forExists: true), negated, false);
+    }
+
+    internal static WhereExistsPredicate Create<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TOuter,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<TOuter, TInner, bool>>? on,
+        Func<Type, string> getAlias, bool negated, QueryBuilderContext context)
+    {
+        Guard.NotNull(configure);
+        var outerAlias = getAlias(typeof(TOuter));
+        var innerAlias = $"{outerAlias}e0";
+        var builder = new TypedSelectQueryBuilder<TInner>(context, innerAlias);
+        if (on is not null)
+        {
+            var (left, right) = ModelCorrelation.Parse(on, outerAlias, innerAlias, context.Cache);
+            builder.AddCorrelation(left, right);
+        }
+
+        configure(builder);
+        return new WhereExistsPredicate(builder.Snapshot(), negated, on is not null);
+    }
+
+    internal static WhereColumnsPredicate Compare(
+        ColumnReference left, WhereOperator @operator, ColumnReference right)
+    {
+        Guard.NotNullOrWhiteSpace(left.Name);
+        Guard.NotNullOrWhiteSpace(right.Name);
+        if (left.Alias is not null)
+        {
+            Guard.NotNullOrWhiteSpace(left.Alias);
+        }
+
+        if (right.Alias is not null)
+        {
+            Guard.NotNullOrWhiteSpace(right.Alias);
+        }
+
+        var keyword = @operator switch
+        {
+            WhereOperator.Equal => "=",
+            WhereOperator.NotEqual => "<>",
+            WhereOperator.GreaterThan => ">",
+            WhereOperator.GreaterThanOrEqual => ">=",
+            WhereOperator.LessThan => "<",
+            WhereOperator.LessThanOrEqual => "<=",
+            _ => throw new ArgumentOutOfRangeException(nameof(@operator), @operator, "Column comparisons require a comparison operator.")
+        };
+        return new WhereColumnsPredicate(left, keyword, right);
+    }
+}

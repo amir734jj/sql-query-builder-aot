@@ -1,0 +1,154 @@
+using System.Text;
+
+namespace SqlQueryBuilderAot;
+
+internal static class QueryRenderer
+{
+    internal static IBuiltQuery Build(QueryState query, ISqlDialect dialect)
+    {
+        Guard.NotNull(dialect);
+        var sql = new StringBuilder();
+        var parameters = new List<QueryParameter>();
+        AppendQuery(sql, parameters, query, dialect);
+        return new BuiltQuery(sql.ToString(), parameters);
+    }
+
+    private static void AppendQuery(StringBuilder sql, List<QueryParameter> parameters, QueryState query, ISqlDialect dialect)
+    {
+        sql.Append(query.Distinct ? "SELECT DISTINCT " : "SELECT ");
+        if (query.Columns.Length == 0)
+        {
+            sql.Append('1');
+        }
+        else
+        {
+            sql.AppendJoin(", ", query.Columns.Select(expression =>
+                FormatExpression(query, expression, dialect) + (expression.Alias is null ? "" : $" AS {dialect.QuoteIdentifier(expression.Alias)}")));
+        }
+
+        sql.Append(" FROM ").Append(dialect.QuoteIdentifier(query.Table));
+        if (query.Qualify && query.Alias is not null)
+        {
+            sql.Append(" AS ").Append(dialect.QuoteIdentifier(query.Alias));
+        }
+
+        foreach (var join in query.Joins)
+        {
+            sql.Append(' ').Append(join.Keyword).Append(" JOIN ").Append(dialect.QuoteIdentifier(join.Table))
+                .Append(" AS ").Append(dialect.QuoteIdentifier(join.Alias));
+            if (join.Left is not null && join.Right is not null)
+            {
+                sql.Append(" ON ").Append(FormatColumn(query, join.Left, dialect)).Append(" = ")
+                    .Append(FormatColumn(query, join.Right, dialect));
+            }
+        }
+
+        AppendClause(sql, parameters, query, " WHERE ", query.Conditions, dialect);
+        if (query.GroupBy.Length > 0)
+        {
+            sql.Append(" GROUP BY ").AppendJoin(", ", query.GroupBy.Select(column => FormatColumn(query, column, dialect)));
+        }
+
+        AppendClause(sql, parameters, query, " HAVING ", query.Having, dialect);
+        if (query.OrderBy.Length > 0)
+        {
+            sql.Append(" ORDER BY ").AppendJoin(", ", query.OrderBy.Select(order =>
+                $"{FormatColumn(query, order.Column, dialect)} {order.Direction}"));
+        }
+    }
+
+    internal static void AppendClause(
+        StringBuilder sql, List<QueryParameter> parameters, QueryState query, string keyword, WhereTerm[] terms,
+        ISqlDialect dialect)
+    {
+        if (terms.Length > 0)
+        {
+            sql.Append(keyword);
+            AppendConditions(sql, parameters, query, terms, dialect);
+        }
+    }
+
+    private static void AppendConditions(
+        StringBuilder sql, List<QueryParameter> parameters, QueryState query, WhereTerm[] terms, ISqlDialect dialect)
+    {
+        for (var index = 0; index < terms.Length; index++)
+        {
+            var term = terms[index];
+            if (index > 0)
+            {
+                sql.Append(term.IsOr ? " OR " : " AND ");
+            }
+
+            switch (term.Predicate)
+            {
+                case WherePredicateGroup group:
+                    sql.Append('(');
+                    AppendConditions(sql, parameters, query, group.Terms, dialect);
+                    sql.Append(')');
+                    break;
+                case WhereExistsPredicate exists:
+                    sql.Append(exists.Negated ? "NOT EXISTS (" : "EXISTS (");
+                    AppendQuery(sql, parameters, exists.Query, dialect);
+                    sql.Append(')');
+                    break;
+                case WhereColumnsPredicate columns:
+                    sql.Append(FormatColumn(query, columns.Left, dialect)).Append(' ').Append(columns.Keyword)
+                        .Append(' ').Append(FormatColumn(query, columns.Right, dialect));
+                    break;
+                case WhereCondition condition:
+                    AppendCondition(sql, parameters, query, condition, dialect);
+                    break;
+                default:
+                    throw new InvalidOperationException("Unknown WHERE predicate.");
+            }
+        }
+    }
+
+    private static void AppendCondition(
+        StringBuilder sql, List<QueryParameter> parameters, QueryState query, WhereCondition condition, ISqlDialect dialect)
+    {
+        sql.Append(FormatExpression(query, condition.Expression, dialect)).Append(' ').Append(condition.Keyword);
+        if (condition.Values.Length == 0)
+        {
+            return;
+        }
+
+        sql.Append(condition.Operator == WhereOperator.In ? " (" : " ");
+        for (var index = 0; index < condition.Values.Length; index++)
+        {
+            if (index > 0)
+            {
+                sql.Append(condition.Operator == WhereOperator.Between ? " AND " : ", ");
+            }
+
+            AppendParameter(sql, parameters, condition.Values[index], dialect);
+        }
+
+        if (condition.Operator == WhereOperator.In)
+        {
+            sql.Append(')');
+        }
+    }
+
+    private static string FormatExpression(QueryState query, SqlExpression expression, ISqlDialect dialect)
+    {
+        var column = expression.Column is null ? "*" : FormatColumn(query, expression.Column, dialect);
+        return expression.Aggregate is { } aggregate ? $"{AggregateExpression.Keyword(aggregate)}({column})" : column;
+    }
+
+    private static string FormatColumn(QueryState query, ColumnReference column, ISqlDialect dialect)
+    {
+        var alias = column.Alias ?? (query.Qualify ? query.Alias : null);
+        return alias is not null && (query.Qualify || alias != query.Alias)
+            ? $"{dialect.QuoteIdentifier(alias)}.{dialect.QuoteIdentifier(column.Name)}"
+            : dialect.QuoteIdentifier(column.Name);
+    }
+
+    internal static void AppendParameter(StringBuilder sql, List<QueryParameter> parameters, object? value, ISqlDialect dialect)
+    {
+        var name = dialect.GetParameterName(parameters.Count);
+        parameters.Add(new QueryParameter(name, value ?? DBNull.Value, sql.Length));
+        sql.Append(name);
+    }
+
+}
