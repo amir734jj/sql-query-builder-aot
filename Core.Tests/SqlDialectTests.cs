@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
@@ -6,10 +10,13 @@ using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-namespace Core.Tests;
-
+/// <summary>Gets or sets the SqlDialectTests value.</summary>
 public sealed class SqlDialectTests
 {
+    /// <summary>Gets or sets the MySqlMapsPortableColumnTypes value.</summary>
+    /// <param name="type">The type value.</param>
+    /// <param name="expected">The expected value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(ColumnType.SmallInt, "SMALLINT")]
     [Arguments(ColumnType.Integer, "INTEGER")]
@@ -27,6 +34,8 @@ public sealed class SqlDialectTests
         await Assert.That(new MySqlDialect().GetColumnType(type)).IsEqualTo(expected);
     }
 
+    /// <summary>Gets or sets the MySqlRejectsUnsupportedLengthsAndLiterals value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MySqlRejectsUnsupportedLengthsAndLiterals()
     {
@@ -41,6 +50,8 @@ public sealed class SqlDialectTests
         await Assert.That(() => dialect.FormatLiteral("\ud800")).Throws<System.Text.EncoderFallbackException>();
     }
 
+    /// <summary>Gets or sets the SqliteFormatsOffsetAndIntervalDefaults value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SqliteFormatsOffsetAndIntervalDefaults()
     {
@@ -53,6 +64,8 @@ public sealed class SqlDialectTests
         await Assert.That(new PostgreSqlDialect().FormatLiteral('\'')).IsEqualTo("''''");
     }
 
+    /// <summary>Gets or sets the MySqlDialectRendersQueriesAcrossBuilders value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MySqlDialectRendersQueriesAcrossBuilders()
     {
@@ -66,7 +79,7 @@ public sealed class SqlDialectTests
             "UPDATE `Users` SET `Name` = @p0",
             "UPDATE `Users` SET `Name` = @p0",
             "DELETE FROM `Users` WHERE `Name` = @p0",
-            "DELETE FROM `Users` WHERE `Name` = @p0"
+            "DELETE FROM `Users` WHERE `Name` = @p0",
         ];
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -84,14 +97,18 @@ public sealed class SqlDialectTests
         }
     }
 
+    /// <summary>Gets or sets the MySqlRejectsUnsupportedFeaturesWithoutMutatingQueries value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MySqlRejectsUnsupportedFeaturesWithoutMutatingQueries()
     {
-        var factory = new SelectQueryBuilder(new MySqlDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
         var select = factory.CreateSelect<UserRow>().Select([user => user.Id]);
-        await Assert.That(() => select.Join<DepartmentRow>(JoinType.Full,
+        await Assert.That(() => select.Join<DepartmentRow>(
+            JoinType.Full,
             (user, department) => user.DepartmentId == department.Id)).Throws<NotSupportedException>();
-        await Assert.That(select.Join<DepartmentRow>(JoinType.Left,
+        await Assert.That(select.Join<DepartmentRow>(
+            JoinType.Left,
             (user, department) => user.DepartmentId == department.Id).Build().Sql.Contains("LEFT JOIN")).IsTrue();
         await Assert.That(() => factory.CreateInsert<UserRow>().Value(user => user.Name, "Ada")
             .Returning(user => user.Id).Build()).Throws<NotSupportedException>();
@@ -101,10 +118,12 @@ public sealed class SqlDialectTests
             .PrimaryKey("Data").Build()).Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the MySqlSupportsJoinedAndProjectedQueries value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MySqlSupportsJoinedAndProjectedQueries()
     {
-        var factory = new SelectQueryBuilder(new MySqlDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
         var joined = factory.CreateSelect<UserRow>().Select([user => user.Id])
             .Select<DepartmentRow>(department => department.Name)
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
@@ -119,10 +138,12 @@ public sealed class SqlDialectTests
             "SELECT `projection`.`Name` FROM (SELECT `Name` AS `Name`, (`Id` + @p0) AS `NextId` FROM `Users`) AS `projection` WHERE `projection`.`NextId` > @p1");
     }
 
+    /// <summary>Gets or sets the MySqlSchemaUsesSafeLiteralsAndCompatibleTypes value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MySqlSchemaUsesSafeLiteralsAndCompatibleTypes()
     {
-        var factory = new SelectQueryBuilder(new MySqlDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
         var schema = factory.CreateTable().Table("a`table")
             .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
             .Column("Name", ColumnType.Text, length: 40).Default("Name", "O'Brien\\x")
@@ -150,6 +171,8 @@ public sealed class SqlDialectTests
         await Assert.That(() => dialect.FormatLiteral(new TimeOnly(3, 4, 5).Add(TimeSpan.FromTicks(1)))).Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the InvalidParameterIndexReportsItsName value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidParameterIndexReportsItsName()
     {
@@ -157,31 +180,38 @@ public sealed class SqlDialectTests
             .Throws<ArgumentOutOfRangeException>().WithParameterName("index");
     }
 
+    /// <summary>Gets or sets the BuiltInDialectsSupportInsertReturning value.</summary>
+    /// <param name="postgres">The postgres value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task BuiltInDialectsSupportInsertReturning(bool postgres)
     {
         ISqlDialect dialect = postgres ? new PostgreSqlDialect() : new SqliteDialect();
-        var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
         var query = factory.CreateInsert<UserRow>().Value(user => user.Name, "Ada")
             .Returning(user => user.Id, user => user.Name).Build();
         await Assert.That(query.Sql).IsEqualTo(
             "INSERT INTO \"Users\" (\"Name\") VALUES (@p0) RETURNING \"Id\", \"Name\"");
     }
 
+    /// <summary>Gets or sets the CustomDialectWithoutReturningCapabilityRejectsReturning value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CustomDialectWithoutReturningCapabilityRejectsReturning()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
         var insert = factory.CreateInsert().Into("Users").Value("Name", "Ada").Returning("Id");
         await Assert.That(() => insert.Build()).Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the CustomDialectRetainsArithmeticButRejectsRestrictedProjectionForms value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CustomDialectRetainsArithmeticButRejectsRestrictedProjectionForms()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
         var query = factory.CreateSelect<UserRow>().Select(user => user.Id + 1, "Next").Build();
         await Assert.That(query.Sql).IsEqualTo("SELECT ([Id] + :value00) AS [Next] FROM [Users]");
         await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => user.Id % 3, "Value"))
@@ -190,6 +220,8 @@ public sealed class SqlDialectTests
             .Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the CustomDialectControlsEveryExistingBuilder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CustomDialectControlsEveryExistingBuilder()
     {
@@ -204,7 +236,7 @@ public sealed class SqlDialectTests
             "UPDATE [Users] SET [Name] = :value00",
             "UPDATE [Users] SET [Name] = :value00",
             "DELETE FROM [Users] WHERE [Name] = :value00",
-            "DELETE FROM [Users] WHERE [Name] = :value00"
+            "DELETE FROM [Users] WHERE [Name] = :value00",
         ];
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -231,18 +263,22 @@ public sealed class SqlDialectTests
         await Assert.That(Convert.ToInt64(command.ExecuteScalar())).IsEqualTo(0);
     }
 
+    /// <summary>Gets or sets the CustomDialectFlowsThroughJoinsGroupsNestedExistsAndPreviews value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CustomDialectFlowsThroughJoinsGroupsNestedExistsAndPreviews()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
         var query = factory.CreateSelect<UserRow>().Select([user => user.Name]).Select(AggregateFunction.Count, alias: "Total")
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
             .Where(group => group.Where(user => user.Id, WhereOperator.In, Enumerable.Range(1, 11).ToArray())
                 .AndWhere(user => user.Name, WhereOperator.IsNotNull))
-            .WhereExists<DepartmentRow>(subquery => subquery
-                .Where(department => department.Name, WhereOperator.Equal, "Engineering")
-                .WhereExists<UserRow>(inner => inner.Where(user => user.Name, WhereOperator.Equal, "Ada"),
-                    (department, user) => department.Id == user.DepartmentId),
+            .WhereExists<DepartmentRow>(
+                subquery => subquery
+                    .Where(department => department.Name, WhereOperator.Equal, "Engineering")
+                    .WhereExists<UserRow>(
+                        inner => inner.Where(user => user.Name, WhereOperator.Equal, "Ada"),
+                        (department, user) => department.Id == user.DepartmentId),
                 (user, department) => user.DepartmentId == department.Id)
             .GroupBy(user => user.Name).Having(AggregateFunction.Count, WhereOperator.GreaterThan, 0).OrderBy(user => user.Name)
             .Build();
@@ -281,10 +317,12 @@ public sealed class SqlDialectTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the CustomDialectSharesWriteParametersWithCorrelatedSubqueries value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CustomDialectSharesWriteParametersWithCorrelatedSubqueries()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
         var query = factory.CreateUpdate<UserRow>().Set(user => user.Name, "Updated")
             .Where(user => user.Id, WhereOperator.Equal, 1)
             .Where(group => group.WhereExists<DepartmentRow>(
@@ -317,11 +355,13 @@ public sealed class SqlDialectTests
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
     }
 
+    /// <summary>Gets or sets the CustomDialectControlsSchemaTypesDefaultsKeysAndConstraintIdentifiers value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CustomDialectControlsSchemaTypesDefaultsKeysAndConstraintIdentifiers()
     {
         var dialect = new CustomDialect();
-        var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
         var schema = factory.CreateTable().Table("Rows").IfNotExists()
             .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
             .Column("Name", ColumnType.Text, nullable: false, length: 40).Default("Name", "Ada")
@@ -349,6 +389,9 @@ public sealed class SqlDialectTests
             "CREATE TABLE [Pair] ([A] INTEGER NOT NULL, [B] INTEGER NOT NULL, PRIMARY KEY ([A], [B]))");
     }
 
+    /// <summary>Gets or sets the BothDialectsPreserveSqlAndParametersAcrossAllExistingBuilders value.</summary>
+    /// <param name="postgres">The postgres value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -365,7 +408,7 @@ public sealed class SqlDialectTests
             "UPDATE \"Users\" SET \"Name\" = @p0",
             "UPDATE \"Users\" SET \"Name\" = @p0",
             "DELETE FROM \"Users\" WHERE \"Name\" = @p0",
-            "DELETE FROM \"Users\" WHERE \"Name\" = @p0"
+            "DELETE FROM \"Users\" WHERE \"Name\" = @p0",
         ];
         for (var index = 0; index < queries.Length; index++)
         {
@@ -376,16 +419,21 @@ public sealed class SqlDialectTests
         }
     }
 
+    /// <summary>Gets or sets the FactoryRequiresDialectAndCache value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task FactoryRequiresDialectAndCache()
     {
-        await Assert.That(() => new SelectQueryBuilder(null!, new InMemoryQueryCache())).Throws<ArgumentNullException>();
+        await Assert.That(() => new SelectQueryBuilder(null!, new LruQueryCache())).Throws<ArgumentNullException>();
         await Assert.That(() => new SelectQueryBuilder(new SqliteDialect(), null!)).Throws<ArgumentNullException>();
     }
 
+    /// <summary>Gets or sets the BuildQueries value.</summary>
+    /// <param name="dialect">The dialect value.</param>
+    /// <returns>The operation result.</returns>
     private static IBuiltQuery[] BuildQueries(ISqlDialect dialect)
     {
-        var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
         return
         [
             factory.CreateSelect<UserRow>().Select([user => user.Id])
@@ -399,43 +447,61 @@ public sealed class SqlDialectTests
             factory.CreateUpdate<UserRow>().Set(user => user.Name, "Ada").AllowAllRows().Build(),
             factory.CreateUpdate().Table("Users").Set("Name", "Ada").AllowAllRows().Build(),
             factory.CreateDelete<UserRow>().Where(user => user.Name, WhereOperator.Equal, "Ada").Build(),
-            factory.CreateDelete().From("Users").Where("Name", WhereOperator.Equal, "Ada").Build()
+            factory.CreateDelete().From("Users").Where("Name", WhereOperator.Equal, "Ada").Build(),
         ];
     }
 
+    /// <summary>Gets or sets the CustomDialect value.</summary>
     private sealed class CustomDialect : ISqlDialect
     {
-        private readonly SqliteDialect _sqlite = new();
+        private readonly SqliteDialect sqlite = new();
 
+        /// <summary>Gets the AutoIncrementClause value.</summary>
+        public string AutoIncrementClause => "PRIMARY KEY";
+
+        /// <summary>Gets a value indicating whether gets or sets the AutoIncrementIncludesPrimaryKey value.</summary>
+        public bool AutoIncrementIncludesPrimaryKey => true;
+
+        /// <summary>Gets or sets the QuoteIdentifier value.</summary>
+        /// <param name="identifier">The identifier value.</param>
+        /// <returns>The operation result.</returns>
         public string QuoteIdentifier(string identifier)
         {
             return $"[{identifier.Replace("]", "]]")}]";
         }
 
+        /// <summary>Gets or sets the GetParameterName value.</summary>
+        /// <param name="index">The index value.</param>
+        /// <returns>The operation result.</returns>
         public string GetParameterName(int index)
         {
             return ":value" + index.ToString("D2", CultureInfo.InvariantCulture);
         }
 
-        public string AutoIncrementClause => "PRIMARY KEY";
-
-        public bool AutoIncrementIncludesPrimaryKey => true;
-
+        /// <summary>Gets or sets the GetColumnType value.</summary>
+        /// <param name="type">The type value.</param>
+        /// <param name="length">The length value.</param>
+        /// <param name="precision">The precision value.</param>
+        /// <param name="scale">The scale value.</param>
+        /// <returns>The operation result.</returns>
         public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
         {
             return type switch
             {
                 ColumnType.Text => $"VARCHAR({(length ?? 255).ToString(CultureInfo.InvariantCulture)})",
                 ColumnType.Boolean => "CUSTOM_INTEGER",
-                _ => _sqlite.GetColumnType(type, length, precision, scale)
+                _ => this.sqlite.GetColumnType(type, length, precision, scale),
             };
         }
 
+        /// <summary>Gets or sets the FormatLiteral value.</summary>
+        /// <param name="value">The value value.</param>
+        /// <returns>The operation result.</returns>
         public string FormatLiteral(object? value)
         {
             return value is bool boolean
                 ? (boolean ? "TRUE" : "FALSE")
-                : _sqlite.FormatLiteral(value);
+                : this.sqlite.FormatLiteral(value);
         }
     }
 }

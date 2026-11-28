@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
@@ -6,12 +10,13 @@ using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-namespace Core.Tests;
-
+/// <summary>Gets or sets the SelectQueryBuilderTests value.</summary>
 public sealed partial class SelectQueryBuilderTests
 {
-    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), new InMemoryQueryCache());
+    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), new LruQueryCache());
 
+    /// <summary>Gets or sets the AttributeMappingsAndValuesExecuteCorrectly value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task AttributeMappingsAndValuesExecuteCorrectly()
     {
@@ -43,6 +48,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the NullConditionsKeepParameterNamesContiguous value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NullConditionsKeepParameterNamesContiguous()
     {
@@ -58,6 +65,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters[0].Name).IsEqualTo("@p0");
     }
 
+    /// <summary>Gets or sets the InvalidSelectionsAreRejected value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidSelectionsAreRejected()
     {
@@ -73,6 +82,8 @@ public sealed partial class SelectQueryBuilderTests
             .Throws<InvalidOperationException>();
     }
 
+    /// <summary>Gets or sets the StringBasedSelectRemainsAvailable value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task StringBasedSelectRemainsAvailable()
     {
@@ -83,6 +94,11 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada");
     }
 
+    /// <summary>Gets or sets the ComparisonOperatorsProduceCorrectSqlAndRows value.</summary>
+    /// <param name="operator">The SQL comparison operator.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expectedRows">The expected rows value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(WhereOperator.Equal, "=", "1")]
     [Arguments(WhereOperator.NotEqual, "<>", "2")]
@@ -116,6 +132,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows.Order())).IsEqualTo(expectedRows);
     }
 
+    /// <summary>Gets or sets the InAndBetweenSnapshotValuesAndKeepParametersContiguous value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InAndBetweenSnapshotValuesAndKeepParametersContiguous()
     {
@@ -155,6 +173,11 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows.Order())).IsEqualTo("1,2");
     }
 
+    /// <summary>Gets or sets the NullOperatorsExecuteWithoutParameters value.</summary>
+    /// <param name="operator">The SQL comparison operator.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expectedRows">The expected rows value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(WhereOperator.Equal, "IS NULL", "3")]
     [Arguments(WhereOperator.NotEqual, "IS NOT NULL", "1,2")]
@@ -184,6 +207,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows.Order())).IsEqualTo(expectedRows);
     }
 
+    /// <summary>Gets or sets the InvalidWhereArgumentsDoNotMutateTheBuilder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidWhereArgumentsDoNotMutateTheBuilder()
     {
@@ -193,7 +218,7 @@ public sealed partial class SelectQueryBuilderTests
         foreach (var @operator in new[]
                  {
                      WhereOperator.GreaterThan, WhereOperator.GreaterThanOrEqual,
-                     WhereOperator.LessThan, WhereOperator.LessThanOrEqual, WhereOperator.Like
+                     WhereOperator.LessThan, WhereOperator.LessThanOrEqual, WhereOperator.Like,
                  })
         {
             await Assert.That(() => builder.Where("Id", @operator))
@@ -220,7 +245,7 @@ public sealed partial class SelectQueryBuilderTests
             .Throws<ArgumentException>();
         await Assert.That(() => builder.Where("Name", WhereOperator.Like, 1))
             .Throws<ArgumentException>();
-        await Assert.That(() => builder.Where("", WhereOperator.Equal, 1))
+        await Assert.That(() => builder.Where(string.Empty, WhereOperator.Equal, 1))
             .Throws<ArgumentException>();
         await Assert.That(() => Queries.CreateSelect<MappedRow>().Where(row => row.Ignored, WhereOperator.Equal, "value"))
             .Throws<ArgumentException>();
@@ -230,6 +255,10 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters.Count).IsEqualTo(1);
     }
 
+    /// <summary>Gets or sets the GroupsControlAndOrPrecedence value.</summary>
+    /// <param name="grouped">The grouped value.</param>
+    /// <param name="expectedRows">The expected rows value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false, "0,2")]
     [Arguments(true, "2")]
@@ -281,6 +310,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows.Order())).IsEqualTo(expectedRows);
     }
 
+    /// <summary>Gets or sets the NestedGroupsSupportJoinedColumnsBetweenInAndNullChecks value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NestedGroupsSupportJoinedColumnsBetweenInAndNullChecks()
     {
@@ -318,6 +349,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows.Order())).IsEqualTo("1,2");
     }
 
+    /// <summary>Gets or sets the FirstOrWhereAndNestedStringGroupsAreSnapshotted value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task FirstOrWhereAndNestedStringGroupsAreSnapshotted()
     {
@@ -344,6 +377,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(typed.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
     }
 
+    /// <summary>Gets or sets the InvalidGroupsDoNotMutateTheBuilder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidGroupsDoNotMutateTheBuilder()
     {
@@ -372,6 +407,11 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(typed.Build().Sql).IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\"");
     }
 
+    /// <summary>Gets or sets the JoinTypesProduceCorrectSqlAndRows value.</summary>
+    /// <param name="joinType">The join type value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expectedRows">The expected rows value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(JoinType.Inner, "INNER", "1:Engineering")]
     [Arguments(JoinType.Left, "LEFT", "1:Engineering,2:null")]
@@ -415,6 +455,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows.Order(StringComparer.Ordinal))).IsEqualTo(expectedRows);
     }
 
+    /// <summary>Gets or sets the NullableForeignKeysCanJoinNonNullableKeys value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NullableForeignKeysCanJoinNonNullableKeys()
     {
@@ -443,6 +485,8 @@ public sealed partial class SelectQueryBuilderTests
             .IsEqualTo("1:Engineering,2:null,3:null");
     }
 
+    /// <summary>Gets or sets the ChainedJoinsCanSelectAndFilterJoinedModels value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ChainedJoinsCanSelectAndFilterJoinedModels()
     {
@@ -469,6 +513,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the InvalidJoinsDoNotMutateTheBuilder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidJoinsDoNotMutateTheBuilder()
     {
@@ -499,6 +545,8 @@ public sealed partial class SelectQueryBuilderTests
             .Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the FactoryCreatesIndependentBuilderState value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task FactoryCreatesIndependentBuilderState()
     {
@@ -523,6 +571,11 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(secondQuery.Parameters[0].Value).IsEqualTo(2);
     }
 
+    /// <summary>Gets or sets the OrderingRespectsMappingsDirectionsAndTieBreakers value.</summary>
+    /// <param name="descending">The descending value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expectedRows">The expected rows value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false, "ASC", "7,3,2")]
     [Arguments(true, "DESC", "2,7,3")]
@@ -572,6 +625,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the JoinedOrderingQualifiesAllSortKeys value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task JoinedOrderingQualifiesAllSortKeys()
     {
@@ -600,6 +655,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows)).IsEqualTo("1:Sales,1:Engineering,2:Sales,2:Engineering");
     }
 
+    /// <summary>Gets or sets the InvalidOrderingDoesNotMutateTheBuilder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidOrderingDoesNotMutateTheBuilder()
     {
@@ -630,6 +687,9 @@ public sealed partial class SelectQueryBuilderTests
             .IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" ORDER BY \"row_id\" ASC");
     }
 
+    /// <summary>Gets or sets the SetQuery value.</summary>
+    /// <param name="command">The command value.</param>
+    /// <param name="query">The query value.</param>
     private static void SetQuery(SqliteCommand command, IBuiltQuery query)
     {
         command.CommandText = query.Sql;
@@ -640,6 +700,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the CreateJoinDatabase value.</summary>
+    /// <returns>The operation result.</returns>
     private static SqliteConnection CreateJoinDatabase()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
@@ -664,62 +726,4 @@ public sealed partial class SelectQueryBuilderTests
             throw;
         }
     }
-}
-
-[Table("mapped\"rows")]
-public sealed class MappedRow
-{
-    [Column("row_id")]
-    public int Id { get; set; }
-
-    [Column("display\"name")]
-    public string Name { get; set; } = "";
-
-    [NotMapped]
-    public string Ignored { get; set; } = "";
-}
-
-public sealed class PlainRow
-{
-    public int Id { get; set; }
-    public string? Name { get; set; }
-}
-
-[Table("Users")]
-public sealed class UserRow
-{
-    public int Id { get; set; }
-
-    [Column("department_id")]
-    public int DepartmentId { get; set; }
-
-    public string Name { get; set; } = "";
-}
-
-[Table("Departments")]
-public sealed class DepartmentRow
-{
-    [Column("department_key")]
-    public int Id { get; set; }
-
-    [Column("label")]
-    public string Name { get; set; } = "";
-
-    public int CompanyId { get; set; }
-}
-
-[Table("Users")]
-public sealed class NullableUserRow
-{
-    public int Id { get; set; }
-
-    [Column("department_id")]
-    public int? DepartmentId { get; set; }
-}
-
-[Table("Companies")]
-public sealed class CompanyRow
-{
-    public int Id { get; set; }
-    public string Name { get; set; } = "";
 }

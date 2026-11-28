@@ -1,0 +1,23 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Models;
+
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.States;
+
+/// <summary>Gets or sets the JoinClause value.</summary>
+/// <param name="Keyword">The keyword value.</param>
+/// <param name="Table">The table value.</param>
+/// <param name="Alias">The alias value.</param>
+/// <param name="Left">The left value.</param>
+/// <param name="Right">The right value.</param>
+/// <param name="Exclusion">The exclusion value.</param>
+/// <param name="Source">The source value.</param>
+internal sealed record JoinClause(
+    string Keyword,
+    string Table,
+    string Alias,
+    ColumnReference? Left,
+    ColumnReference? Right,
+    WherePredicate? Exclusion = null,
+    QueryState? Source = null);

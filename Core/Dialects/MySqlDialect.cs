@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Dialects;
+
 using System.Globalization;
 using System.Text;
 using SqlQueryBuilderAot.Compatibility;
@@ -7,14 +11,15 @@ using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Dialects;
-
 /// <summary>
 /// SQL syntax for MySQL 8.0.13 and later.
 /// </summary>
 public sealed class MySqlDialect : IJoinTypeDialect
 {
+    /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "AUTO_INCREMENT";
+
+    /// <summary>Gets a value indicating whether gets or sets the AutoIncrementIncludesPrimaryKey value.</summary>
     public bool AutoIncrementIncludesPrimaryKey => false;
 
     /// <inheritdoc />
@@ -43,7 +48,7 @@ public sealed class MySqlDialect : IJoinTypeDialect
         {
             JoinType.Inner or JoinType.Left or JoinType.Right or JoinType.Cross => true,
             JoinType.Full => false,
-            _ => throw new ArgumentOutOfRangeException(nameof(joinType), joinType, "Unknown join type.")
+            _ => throw new ArgumentOutOfRangeException(nameof(joinType), joinType, "Unknown join type."),
         };
     }
 
@@ -83,7 +88,7 @@ public sealed class MySqlDialect : IJoinTypeDialect
             ColumnType.Timestamp => "DATETIME(6)",
             ColumnType.TimestampWithTimeZone or ColumnType.Interval =>
                 throw new NotSupportedException($"MySQL does not support column type {type}."),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown column type.")
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown column type."),
         };
     }
 
@@ -102,13 +107,33 @@ public sealed class MySqlDialect : IJoinTypeDialect
             IFormattable date when PlatformScalarTypes.IsDateOnly(value.GetType()) => FormatDate(date),
             IFormattable time when PlatformScalarTypes.IsTimeOnly(value.GetType()) => FormatTime(time),
             DateTimeOffset or TimeSpan => throw new NotSupportedException("MySQL has no equivalent timezone-aware timestamp or interval type."),
-            _ => SqlLiteral.Format(value)
+            _ => SqlLiteral.Format(value),
         };
+    }
+
+    /// <summary>
+    /// Rejects TEXT and BLOB keys that would require unsupported index prefixes.
+    /// </summary>
+    /// <param name="table">The table value.</param>
+    internal static void ValidateTable(CreateTableQueryState table)
+    {
+        foreach (var column in table.Columns)
+        {
+            if ((column.Type == ColumnType.Binary || column is { Type: ColumnType.Text, Length: null })
+                && (table.PrimaryKey.Contains(column.Name)
+                    || table.UniqueConstraints.Any(columns => columns.Contains(column.Name))
+                    || table.ForeignKeys.Any(key => key.Columns.Contains(column.Name))))
+            {
+                throw new NotSupportedException("MySQL keys on TEXT or BLOB require an index prefix, which this builder does not support.");
+            }
+        }
     }
 
     /// <summary>
     /// Encodes text as a UTF-8 conversion expression independent of SQL escape modes.
     /// </summary>
+    /// <param name="value">The value value.</param>
+    /// <returns>The operation result.</returns>
     private static string TextLiteral(string value)
     {
         var bytes = new UTF8Encoding(false, true).GetBytes(value);
@@ -118,6 +143,8 @@ public sealed class MySqlDialect : IJoinTypeDialect
     /// <summary>
     /// Formats a MySQL time default after validating its precision.
     /// </summary>
+    /// <param name="time">The time value.</param>
+    /// <returns>The operation result.</returns>
     private static string FormatTime(IFormattable time)
     {
         var value = time.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
@@ -132,6 +159,8 @@ public sealed class MySqlDialect : IJoinTypeDialect
     /// <summary>
     /// Formats a MySQL date default after validating its supported range.
     /// </summary>
+    /// <param name="date">The date value.</param>
+    /// <returns>The operation result.</returns>
     private static string FormatDate(IFormattable date)
     {
         var value = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -141,22 +170,5 @@ public sealed class MySqlDialect : IJoinTypeDialect
         }
 
         return SqlLiteral.Quote(value);
-    }
-
-    /// <summary>
-    /// Rejects TEXT and BLOB keys that would require unsupported index prefixes.
-    /// </summary>
-    internal static void ValidateTable(CreateTableQueryState table)
-    {
-        foreach (var column in table.Columns)
-        {
-            if ((column.Type == ColumnType.Binary || column is { Type: ColumnType.Text, Length: null })
-                && (table.PrimaryKey.Contains(column.Name)
-                    || table.UniqueConstraints.Any(columns => columns.Contains(column.Name))
-                    || table.ForeignKeys.Any(key => key.Columns.Contains(column.Name))))
-            {
-                throw new NotSupportedException("MySQL keys on TEXT or BLOB require an index prefix, which this builder does not support.");
-            }
-        }
     }
 }

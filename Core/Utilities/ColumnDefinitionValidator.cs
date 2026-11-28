@@ -1,15 +1,19 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Utilities;
+
 using System.Globalization;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Models;
 
-namespace SqlQueryBuilderAot.Utilities;
-
+/// <summary>Gets or sets the ColumnDefinitionValidator value.</summary>
 internal static class ColumnDefinitionValidator
 {
     /// <summary>
     /// Validates a column name and its type options.
     /// </summary>
+    /// <param name="column">The column value.</param>
     internal static void Validate(ColumnDefinition column)
     {
         Guard.NotNullOrWhiteSpace(column.Name);
@@ -19,6 +23,10 @@ internal static class ColumnDefinitionValidator
     /// <summary>
     /// Validates portable column type, length, precision, and scale options.
     /// </summary>
+    /// <param name="type">The type value.</param>
+    /// <param name="length">The length value.</param>
+    /// <param name="precision">The precision value.</param>
+    /// <param name="scale">The scale value.</param>
     internal static void ValidateType(ColumnType type, int? length, int? precision, int? scale)
     {
         if (!Enum.IsDefined(typeof(ColumnType), type))
@@ -42,6 +50,8 @@ internal static class ColumnDefinitionValidator
     /// <summary>
     /// Validates a column default against its type and nullability.
     /// </summary>
+    /// <param name="column">The column value.</param>
+    /// <param name="primaryKey">The primary key value.</param>
     internal static void ValidateDefault(ColumnDefinition column, bool primaryKey)
     {
         var value = column.DefaultValue;
@@ -74,7 +84,7 @@ internal static class ColumnDefinitionValidator
             ColumnType.Timestamp => value is DateTime,
             ColumnType.TimestampWithTimeZone => value is DateTimeOffset,
             ColumnType.Interval => value is TimeSpan,
-            _ => false
+            _ => false,
         };
         if (!valid)
         {
@@ -85,6 +95,10 @@ internal static class ColumnDefinitionValidator
     /// <summary>
     /// Checks whether an integral value fits within the specified bounds.
     /// </summary>
+    /// <param name="value">The value value.</param>
+    /// <param name="min">The min value.</param>
+    /// <param name="max">The max value.</param>
+    /// <returns>The operation result.</returns>
     private static bool InRange(object value, decimal min, decimal max)
     {
         var number = Convert.ToDecimal(value, CultureInfo.InvariantCulture);

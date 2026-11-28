@@ -1,0 +1,21 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
+using System.ComponentModel.DataAnnotations.Schema;
+using Microsoft.Data.Sqlite;
+using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+
+/// <summary>Gets or sets the PlainRow value.</summary>
+public sealed class PlainRow
+{
+    /// <summary>Gets or sets the Id value.</summary>
+    public int Id { get; set; }
+
+    /// <summary>Gets or sets the Name value.</summary>
+    public string? Name { get; set; }
+}

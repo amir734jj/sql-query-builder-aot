@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Utilities;
+
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Builders;
 using SqlQueryBuilderAot.Compatibility;
@@ -6,13 +10,16 @@ using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
 
-namespace SqlQueryBuilderAot.Utilities;
-
+/// <summary>Gets or sets the ExistsPredicateFactory value.</summary>
 internal static class ExistsPredicateFactory
 {
     /// <summary>
     /// Builds an EXISTS predicate from a configured subquery.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="configure">The configure value.</param>
+    /// <param name="negated">The negated value.</param>
+    /// <param name="context">The context value.</param>
     internal static WhereExistsPredicate Create(Action<ISelectQueryBuilder> configure, bool negated, QueryBuilderContext context)
     {
         Guard.NotNull(configure);
@@ -24,11 +31,22 @@ internal static class ExistsPredicateFactory
     /// <summary>
     /// Builds an EXISTS predicate from a configured subquery.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="configure">The configure value.</param>
+    /// <param name="on">The on value.</param>
+    /// <param name="getAlias">The get alias value.</param>
+    /// <param name="negated">The negated value.</param>
+    /// <param name="context">The context value.</param>
+    /// <typeparam name="TOuter">The touter type.</typeparam>
+    /// <typeparam name="TInner">The tinner type.</typeparam>
     internal static WhereExistsPredicate Create<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TOuter,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<TOuter, TInner, bool>>? on,
-        Func<Type, string> getAlias, bool negated, QueryBuilderContext context)
+            Action<ISelectQueryBuilder<TInner>> configure,
+            Expression<Func<TOuter, TInner, bool>>? on,
+            Func<Type, string> getAlias,
+            bool negated,
+            QueryBuilderContext context)
     {
         Guard.NotNull(configure);
         var outerAlias = getAlias(typeof(TOuter));
@@ -47,6 +65,10 @@ internal static class ExistsPredicateFactory
     /// <summary>
     /// Validates and creates a comparison between two columns.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="left">The left value.</param>
+    /// <param name="operator">The operator value.</param>
+    /// <param name="right">The right value.</param>
     internal static WhereColumnsPredicate Compare(
         ColumnReference left, WhereOperator @operator, ColumnReference right)
     {
@@ -70,7 +92,7 @@ internal static class ExistsPredicateFactory
             WhereOperator.GreaterThanOrEqual => ">=",
             WhereOperator.LessThan => "<",
             WhereOperator.LessThanOrEqual => "<=",
-            _ => throw new ArgumentOutOfRangeException(nameof(@operator), @operator, "Column comparisons require a comparison operator.")
+            _ => throw new ArgumentOutOfRangeException(nameof(@operator), @operator, "Column comparisons require a comparison operator."),
         };
         return new WhereColumnsPredicate(left, keyword, right);
     }

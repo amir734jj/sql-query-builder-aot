@@ -1,3 +1,5 @@
+// This file is part of SqlQueryBuilderAot.
+
 namespace SqlQueryBuilderAot.Interfaces;
 
 /// <summary>
@@ -9,6 +11,7 @@ public interface IQueryParameter
     /// Gets the parameter name, including its SQL marker, for example <c>@p0</c>.
     /// </summary>
     string Name { get; }
+
     /// <summary>
     /// Gets the value to pass to the database provider.
     /// </summary>

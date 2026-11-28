@@ -1,14 +1,26 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Models;
+
 using System.Collections;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Models;
-
+/// <summary>Gets or sets the WhereCondition value.</summary>
+/// <param name="Expression">The expression value.</param>
+/// <param name="Operator">The operator value.</param>
+/// <param name="Keyword">The keyword value.</param>
+/// <param name="Values">The values value.</param>
 internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Operator, string Keyword, object[] Values) : WherePredicate
 {
     /// <summary>
     /// Validates a comparison and creates its SQL condition and values.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="column">The column value.</param>
+    /// <param name="operator">The operator value.</param>
+    /// <param name="value">The value value.</param>
+    /// <param name="upperBound">The upper bound value.</param>
     internal static WhereCondition Create(ColumnReference column, WhereOperator @operator, object? value, object? upperBound)
     {
         return Create(new SqlExpression(column), @operator, value, upperBound);
@@ -17,12 +29,18 @@ internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Op
     /// <summary>
     /// Validates a comparison and creates its SQL condition and values.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="operator">The operator value.</param>
+    /// <param name="value">The value value.</param>
+    /// <param name="upperBound">The upper bound value.</param>
     internal static WhereCondition Create(SqlExpression expression, WhereOperator @operator, object? value, object? upperBound)
     {
         if (expression.Column is not null)
         {
             Guard.NotNullOrWhiteSpace(expression.Column.Name);
         }
+
         var keyword = @operator switch
         {
             WhereOperator.Equal => value is null ? "IS NULL" : "=",
@@ -36,7 +54,7 @@ internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Op
             WhereOperator.Between => "BETWEEN",
             WhereOperator.IsNull => "IS NULL",
             WhereOperator.IsNotNull => "IS NOT NULL",
-            _ => throw new ArgumentOutOfRangeException(nameof(@operator), @operator, "Unknown WHERE operator.")
+            _ => throw new ArgumentOutOfRangeException(nameof(@operator), @operator, "Unknown WHERE operator."),
         };
         if (@operator != WhereOperator.Between && upperBound is not null)
         {

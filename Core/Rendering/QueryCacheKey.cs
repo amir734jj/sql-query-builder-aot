@@ -1,0 +1,334 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Rendering;
+
+using System.Globalization;
+using System.Text;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
+
+/// <summary>Builds a collision-free query shape and collects values in rendering order.</summary>
+internal sealed class QueryCacheKey
+{
+    private readonly StringBuilder key = new();
+
+    /// <summary>Initializes a new instance of the <see cref="QueryCacheKey"/> class.</summary>
+    /// <param name="dialect">The built-in dialect identifier.</param>
+    /// <param name="kind">The statement kind.</param>
+    internal QueryCacheKey(string dialect, string kind)
+    {
+        this.Add("sql-query-builder-v1");
+        this.Add(dialect);
+        this.Add(kind);
+    }
+
+    /// <summary>Gets the serialized query shape.</summary>
+    internal string Key => this.key.ToString();
+
+    /// <summary>Gets the current parameter values in SQL order.</summary>
+    internal List<object?> Values { get; } = [];
+
+    /// <summary>Appends a SELECT shape and its parameter values.</summary>
+    /// <param name="query">The query snapshot.</param>
+    internal void Select(QueryState query)
+    {
+        this.Add(query.Table);
+        this.Add(query.Alias);
+        this.Add(query.Qualify);
+        this.Add(query.Distinct);
+        this.Add(query.Columns.Length);
+        foreach (var column in query.Columns)
+        {
+            this.Expression(column);
+        }
+
+        this.Add(query.Source is not null);
+        if (query.Source is not null)
+        {
+            this.Select(query.Source);
+        }
+
+        this.Add(query.Joins.Length);
+        foreach (var join in query.Joins)
+        {
+            this.Add(join.Keyword);
+            this.Add(join.Table);
+            this.Add(join.Alias);
+            this.Column(join.Left);
+            this.Column(join.Right);
+            this.Add(join.Source is not null);
+            if (join.Source is not null)
+            {
+                this.Select(join.Source);
+            }
+        }
+
+        this.Terms(query.Conditions);
+        this.Add(query.GroupBy.Length);
+        foreach (var column in query.GroupBy)
+        {
+            this.Column(column);
+        }
+
+        this.Terms(query.Having);
+        this.Add(query.OrderBy.Length);
+        foreach (var (column, direction) in query.OrderBy)
+        {
+            this.Column(column);
+            this.Add(direction);
+        }
+    }
+
+    /// <summary>Appends an INSERT shape and its parameter values.</summary>
+    /// <param name="table">The target table.</param>
+    /// <param name="columns">The target columns.</param>
+    /// <param name="rows">The parameter rows.</param>
+    /// <param name="returning">The returning columns.</param>
+    internal void Insert(string table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning)
+    {
+        this.Add(table);
+        this.Strings(columns);
+        this.Add(rows.Count);
+        foreach (var row in rows)
+        {
+            this.Add(row.Length);
+            this.Values.AddRange(row);
+        }
+
+        this.Strings(returning);
+    }
+
+    /// <summary>Appends an UPDATE shape and its parameter values.</summary>
+    /// <param name="table">The target table.</param>
+    /// <param name="assignments">The column assignments.</param>
+    /// <param name="conditions">The filter conditions.</param>
+    internal void Update(string table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions)
+    {
+        this.Add(table);
+        this.Add(assignments.Count);
+        foreach (var (column, value) in assignments)
+        {
+            this.Add(column);
+            this.Values.Add(value);
+        }
+
+        this.Terms(conditions);
+    }
+
+    /// <summary>Appends a DELETE shape and its parameter values.</summary>
+    /// <param name="table">The target table.</param>
+    /// <param name="conditions">The filter conditions.</param>
+    internal void Delete(string table, WhereTerm[] conditions)
+    {
+        this.Add(table);
+        this.Terms(conditions);
+    }
+
+    /// <summary>Appends a CREATE TABLE shape, including literal defaults.</summary>
+    /// <param name="table">The validated table definition.</param>
+    /// <param name="dialect">The dialect used to format defaults.</param>
+    internal void CreateTable(CreateTableQueryState table, ISqlDialect dialect)
+    {
+        this.Add(table.Table);
+        this.Add(table.IfNotExists);
+        this.Add(table.Columns.Count);
+        foreach (var column in table.Columns)
+        {
+            // Preserve dialect validation order before formatting a column's default.
+            dialect.GetColumnType(column.Type, column.Length, column.Precision, column.Scale);
+            this.Add(column.Name);
+            this.Add((int)column.Type);
+            this.Add(column.Nullable);
+            this.Add(column.Length);
+            this.Add(column.Precision);
+            this.Add(column.Scale);
+            this.Add(column.HasDefault);
+            if (column.HasDefault)
+            {
+                this.Add(dialect.FormatLiteral(column.DefaultValue));
+            }
+        }
+
+        this.Strings(table.PrimaryKey);
+        this.Add(table.GeneratedKey);
+        this.Add(table.UniqueConstraints.Count);
+        foreach (var columns in table.UniqueConstraints)
+        {
+            this.Strings(columns);
+        }
+
+        this.Add(table.ForeignKeys.Count);
+        foreach (var foreignKey in table.ForeignKeys)
+        {
+            this.Strings(foreignKey.Columns);
+            this.Add(foreignKey.Table);
+            this.Strings(foreignKey.ReferencedColumns);
+        }
+    }
+
+    private void Expression(SqlExpression expression)
+    {
+        this.Add(expression.Alias);
+        if (expression.Subquery is not null)
+        {
+            this.Add("subquery");
+            this.Select(expression.Subquery);
+        }
+        else if (expression.Arithmetic is not null)
+        {
+            this.Add("arithmetic");
+            this.Arithmetic(expression.Arithmetic);
+        }
+        else
+        {
+            this.Add("column");
+            this.BasicExpression(expression);
+        }
+    }
+
+    private void BasicExpression(SqlExpression expression)
+    {
+        this.Column(expression.Column);
+        this.Add(expression.Aggregate is null ? null : ((int)expression.Aggregate.Value).ToString(CultureInfo.InvariantCulture));
+    }
+
+    private void Arithmetic(ArithmeticExpression expression)
+    {
+        switch (expression)
+        {
+            case ArithmeticColumn column:
+                this.Add("column");
+                this.Column(column.Column);
+                break;
+            case ArithmeticValue value:
+                this.Add("value");
+                this.Values.Add(value.Value);
+                break;
+            case ArithmeticBinary binary:
+                this.Add("binary");
+                this.Add(binary.Operator);
+                this.Arithmetic(binary.Left);
+                this.Arithmetic(binary.Right);
+                break;
+            case ArithmeticUnary unary:
+                this.Add("unary");
+                this.Add(unary.Operator);
+                this.Arithmetic(unary.Operand);
+                break;
+            case ArithmeticCast cast:
+                this.Add("cast");
+                this.Add((int)cast.Type);
+                this.Arithmetic(cast.Operand);
+                break;
+            case ArithmeticFunction function:
+                this.Add("function");
+                this.Add(function.Name);
+                this.Arithmetic(function.Operand);
+                break;
+            case ArithmeticCoalesce coalesce:
+                this.Add("coalesce");
+                this.Arithmetic(coalesce.Left);
+                this.Arithmetic(coalesce.Right);
+                break;
+            case ArithmeticConditional conditional:
+                this.Add("conditional");
+                this.Arithmetic(conditional.Test);
+                this.Arithmetic(conditional.IfTrue);
+                this.Arithmetic(conditional.IfFalse);
+                break;
+            default:
+                throw new InvalidOperationException("Unknown arithmetic expression.");
+        }
+    }
+
+    private void Terms(WhereTerm[] terms)
+    {
+        this.Add(terms.Length);
+        foreach (var term in terms)
+        {
+            this.Add(term.IsOr);
+            switch (term.Predicate)
+            {
+                case WherePredicateGroup group:
+                    this.Add("group");
+                    this.Terms(group.Terms);
+                    break;
+                case WhereExistsPredicate exists:
+                    this.Add("exists");
+                    this.Add(exists.Negated);
+                    this.Select(exists.Query);
+                    break;
+                case WhereColumnsPredicate columns:
+                    this.Add("columns");
+                    this.Column(columns.Left);
+                    this.Add(columns.Keyword);
+                    this.Column(columns.Right);
+                    break;
+                case WhereSubqueryPredicate subquery:
+                    this.Add("subquery");
+                    this.Column(subquery.Column);
+                    this.Add(subquery.Keyword);
+                    this.Select(subquery.Query);
+                    break;
+                case WhereCondition condition:
+                    this.Add("condition");
+                    this.BasicExpression(condition.Expression);
+                    this.Add((int)condition.Operator);
+                    this.Add(condition.Keyword);
+                    this.Add(condition.Values.Length);
+                    this.Values.AddRange(condition.Values);
+                    break;
+                default:
+                    throw new InvalidOperationException("Unknown WHERE predicate.");
+            }
+        }
+    }
+
+    private void Column(ColumnReference? column)
+    {
+        this.Add(column is not null);
+        if (column is not null)
+        {
+            this.Add(column.Name);
+            this.Add(column.Alias);
+        }
+    }
+
+    private void Strings(IReadOnlyList<string> strings)
+    {
+        this.Add(strings.Count);
+        foreach (var value in strings)
+        {
+            this.Add(value);
+        }
+    }
+
+    private void Add(bool value) => this.key.Append(value ? "1:1" : "1:0");
+
+    private void Add(int value) => this.Add(value.ToString(CultureInfo.InvariantCulture));
+
+    private void Add(int? value)
+    {
+        if (value.HasValue)
+        {
+            this.Add(value.Value);
+        }
+        else
+        {
+            this.Add((string?)null);
+        }
+    }
+
+    private void Add(string? value)
+    {
+        if (value is null)
+        {
+            this.key.Append("-1:");
+        }
+        else
+        {
+            this.key.Append(value.Length).Append(':').Append(value);
+        }
+    }
+}

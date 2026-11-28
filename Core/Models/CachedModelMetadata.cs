@@ -1,23 +1,33 @@
-using System.Collections.Concurrent;
+// This file is part of SqlQueryBuilderAot.
 
 namespace SqlQueryBuilderAot.Models;
 
-internal sealed record ModelColumnMetadata(string Name, bool NotMapped);
+using System.Collections.Concurrent;
 
+/// <summary>Gets or sets the CachedModelMetadata value.</summary>
+/// <param name="tableFactory">The factory used to read the table name.</param>
+/// <param name="columnFactory">The factory used to read mapped column metadata.</param>
 internal sealed class CachedModelMetadata(Func<string> tableFactory, Func<string, ModelColumnMetadata> columnFactory)
 {
-    private readonly Lazy<string> _tableName = new(tableFactory);
-    private readonly ConcurrentDictionary<string, Lazy<ModelColumnMetadata>> _columns = new(StringComparer.Ordinal);
+    private readonly Lazy<string> tableName = new(tableFactory);
 
-    internal string TableName => _tableName.Value;
+    private readonly ConcurrentDictionary<string, Lazy<ModelColumnMetadata>> columns = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the TableName value.</summary>
+    internal string TableName => this.tableName.Value;
 
     /// <summary>
     /// Returns the mapped column name for a model property.
     /// </summary>
+    /// <param name="propertyName">The property name value.</param>
+    /// <returns>The operation result.</returns>
     internal string GetColumnName(string propertyName)
     {
-        var column = _columns.GetOrAdd(propertyName, static (name, factory) =>
-            new Lazy<ModelColumnMetadata>(() => factory(name)), columnFactory).Value;
+        var column = this.columns.GetOrAdd(
+            propertyName,
+            static (name, factory) =>
+                new Lazy<ModelColumnMetadata>(() => factory(name)),
+            columnFactory).Value;
         if (column.NotMapped)
         {
             throw new ArgumentException("The selected property is marked NotMapped.", "property");

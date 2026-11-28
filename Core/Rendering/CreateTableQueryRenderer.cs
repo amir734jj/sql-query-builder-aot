@@ -1,17 +1,23 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Rendering;
+
 using System.Text;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
 
-namespace SqlQueryBuilderAot.Rendering;
-
+/// <summary>Gets or sets the CreateTableQueryRenderer value.</summary>
 internal static class CreateTableQueryRenderer
 {
     /// <summary>
     /// Renders a CREATE TABLE statement using the selected dialect.
     /// </summary>
-    internal static IBuiltQuery Build(CreateTableQueryState table, ISqlDialect dialect)
+    /// <returns>The operation result.</returns>
+    /// <param name="table">The table value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    internal static BuiltQuery Build(CreateTableQueryState table, ISqlDialect dialect)
     {
         if (dialect is MySqlDialect)
         {

@@ -1,15 +1,24 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
 using System.Globalization;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 
-namespace Core.Tests;
-
+/// <summary>
+/// Tests rendered query previews and parameters.
+/// </summary>
 public sealed class BuiltQueryTests
 {
-    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), new InMemoryQueryCache());
+    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), new LruQueryCache());
 
+    /// <summary>
+    /// Checks that preview substitution preserves identifiers and query parameters.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task PreviewSubstitutesOnlyRealPlaceholdersWithoutChangingTheQuery()
     {
@@ -30,6 +39,10 @@ public sealed class BuiltQueryTests
         await Assert.That(query.ToString()).IsEqualTo(preview);
     }
 
+    /// <summary>
+    /// Checks that common values are formatted independently of the current culture.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task PreviewFormatsCommonValuesIndependentlyOfCurrentCulture()
     {
@@ -65,6 +78,10 @@ public sealed class BuiltQueryTests
             "SELECT \"Id\" FROM \"Values\" WHERE \"Decimal\" = 12.5 AND \"Double\" = 0.125 AND \"Float\" = 0.5 AND \"Boolean\" = 1 AND \"Character\" = '''' AND \"Enum\" = 1 AND \"Guid\" = '01234567-89ab-cdef-0123-456789abcdef' AND \"DateTime\" = '2026-01-02T03:04:05.0000000Z' AND \"Offset\" = '2026-01-02T03:04:05.0000000-05:00' AND \"Date\" = '2026-01-02' AND \"Time\" = '03:04:05.0000000' AND \"Span\" = '01:02:03' AND \"Binary\" = X'00FF' AND \"DbNull\" = NULL");
     }
 
+    /// <summary>
+    /// Checks invariant formatting and rejection of non-finite half-precision values.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task HalfPreviewsStayInvariantAndRejectNonFiniteValues()
     {
@@ -92,6 +109,10 @@ public sealed class BuiltQueryTests
         }
     }
 
+    /// <summary>
+    /// Checks that unrecognized formattable values are rejected as SQL literals.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task UnknownFormattableValuesAreNotTreatedAsPlatformScalars()
     {
@@ -102,6 +123,10 @@ public sealed class BuiltQueryTests
             .Default("Day", value)).Throws<ArgumentException>();
     }
 
+    /// <summary>
+    /// Checks that previews include nested subquery and HAVING values.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task PreviewIncludesNestedExistsAndHavingValues()
     {
@@ -118,6 +143,10 @@ public sealed class BuiltQueryTests
             "SELECT COUNT(*) FROM \"Users\" WHERE \"Id\" IN (@p0, @p1) AND EXISTS (SELECT 1 FROM \"Departments\" WHERE \"label\" = @p2) HAVING COUNT(*) > @p3");
     }
 
+    /// <summary>
+    /// Checks previews with no parameters and unsupported parameter values.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task PreviewPreservesQueriesWithoutParametersAndRejectsUnsupportedValues()
     {
@@ -130,8 +159,13 @@ public sealed class BuiltQueryTests
             .Where("Id", WhereOperator.Equal, double.NaN).Build().ToString()).Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the UnsupportedFormattable value.</summary>
     private sealed class UnsupportedFormattable : IFormattable
     {
+        /// <summary>Gets or sets the ToString value.</summary>
+        /// <param name="format">The format value.</param>
+        /// <param name="formatProvider">The format provider value.</param>
+        /// <returns>The operation result.</returns>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
             throw new InvalidOperationException("Unsupported formatters must not be invoked.");

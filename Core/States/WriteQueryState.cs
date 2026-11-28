@@ -1,38 +1,54 @@
-using System.Linq.Expressions;
-using SqlQueryBuilderAot.Builders;
-using SqlQueryBuilderAot.Compatibility;
-using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Models;
-using SqlQueryBuilderAot.Utilities;
+// This file is part of SqlQueryBuilderAot.
 
 namespace SqlQueryBuilderAot.States;
 
+using SqlQueryBuilderAot.Builders;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Utilities;
+
+/// <summary>
+/// Stores the table and filter state shared by write queries.
+/// </summary>
 internal sealed class WriteQueryState
 {
-    internal QueryBuilderContext Context { get; }
-    private string? _table;
-    private bool _allowAllRows;
+    private string? table;
+
+    private bool allowAllRows;
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="WriteQueryState"/> class.
     /// Initializes write state and its condition group.
     /// </summary>
+    /// <param name="context">The shared dialect and metadata cache.</param>
     internal WriteQueryState(QueryBuilderContext context)
     {
-        Context = context;
-        Conditions = new WhereGroup(context);
+        this.Context = context;
+        this.Conditions = new WhereGroup(context);
     }
 
+    /// <summary>
+    /// Gets the shared query context.
+    /// </summary>
+    internal QueryBuilderContext Context { get; }
+
+    /// <summary>
+    /// Gets the write-filter conditions.
+    /// </summary>
     internal WhereGroup Conditions { get; }
-    internal bool HasFilterOrAllRows => Conditions.Terms.Count > 0 || _allowAllRows;
+
+    /// <summary>
+    /// Gets a value indicating whether a filter or explicit all-rows permission is present.
+    /// </summary>
+    internal bool HasFilterOrAllRows => this.Conditions.Terms.Count > 0 || this.allowAllRows;
 
     /// <summary>
     /// Sets the target table for the write.
     /// </summary>
+    /// <param name="table">The target table name.</param>
     internal void SetTable(string table)
     {
         Guard.NotNullOrWhiteSpace(table);
-        _table = table;
+        this.table = table;
     }
 
     /// <summary>
@@ -40,24 +56,26 @@ internal sealed class WriteQueryState
     /// </summary>
     internal void AllowAllRows()
     {
-        _allowAllRows = true;
+        this.allowAllRows = true;
     }
 
     /// <summary>
     /// Returns the target table or throws if none was specified.
     /// </summary>
+    /// <returns>The target table name.</returns>
     internal string RequireTable()
     {
-        return _table ?? throw new InvalidOperationException("A table must be specified.");
+        return this.table ?? throw new InvalidOperationException("A table must be specified.");
     }
 
     /// <summary>
     /// Requires a target table and either a filter or explicit all-rows permission.
     /// </summary>
+    /// <returns>The validated target table name.</returns>
     internal string ValidateFilteredWrite()
     {
-        var table = RequireTable();
-        if (Conditions.Terms.Count == 0 && !_allowAllRows)
+        var table = this.RequireTable();
+        if (this.Conditions.Terms.Count == 0 && !this.allowAllRows)
         {
             throw new InvalidOperationException("UPDATE and DELETE require a WHERE filter. Call AllowAllRows() to explicitly modify all rows.");
         }
@@ -68,58 +86,13 @@ internal sealed class WriteQueryState
     /// <summary>
     /// Configures and adds a write-filter group.
     /// </summary>
+    /// <param name="configure">Configures the nested conditions.</param>
+    /// <param name="isOr">Whether to combine the group using OR instead of AND.</param>
     internal void AddGroup(Action<IWhereGroup> configure, bool isOr)
     {
         Guard.NotNull(configure);
-        var group = new WhereGroup(Context);
+        var group = new WhereGroup(this.Context);
         configure(group);
-        Conditions.AddGroup(group, isOr);
-    }
-}
-
-internal sealed class TypedWriteQueryState<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
-{
-    /// <summary>
-    /// Initializes write state for the mapped model&apos;s table.
-    /// </summary>
-    internal TypedWriteQueryState(QueryBuilderContext context)
-    {
-        State = new WriteQueryState(context);
-        State.SetTable(ModelMetadata<T>.GetTableName(context.Cache));
-    }
-
-    internal WriteQueryState State { get; }
-
-    /// <summary>
-    /// Adds a condition on a mapped target property.
-    /// </summary>
-    internal void Where<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value, object? upperBound, bool isOr)
-    {
-        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, State.Context.Cache), State.RequireTable());
-        State.Conditions.AddCondition(column, @operator, value, upperBound, isOr);
-    }
-
-    /// <summary>
-    /// Configures and adds a typed write-filter group.
-    /// </summary>
-    internal void AddGroup(Action<IWhereGroup<T>> configure, bool isOr)
-    {
-        Guard.NotNull(configure);
-        var group = new WhereGroup<T>(State.Context, GetAlias);
-        configure(group);
-        State.Conditions.AddGroup(group.Conditions, isOr);
-    }
-
-    /// <summary>
-    /// Returns the target table name for a supported write-filter model.
-    /// </summary>
-    private string GetAlias(Type model)
-    {
-        return model == typeof(T)
-            ? State.RequireTable()
-            : throw new InvalidOperationException(
-                "Write filters can only reference the target model directly; use EXISTS for other models.");
+        this.Conditions.AddGroup(group, isOr);
     }
 }

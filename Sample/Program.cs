@@ -1,3 +1,5 @@
+// This file is part of SqlQueryBuilderAot.
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Sample;
@@ -7,7 +9,7 @@ using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-var cache = new InMemoryQueryCache();
+var cache = new LruQueryCache();
 var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
 await using var connection = new SqliteConnection($"Data Source={Guid.NewGuid()}.db");
 await connection.OpenAsync();
@@ -64,7 +66,7 @@ var update = queries.CreateUpdate<User>()
     .Where(user => user.Id, WhereOperator.Equal, grace.Id)
     .Build();
 Console.WriteLine($"Updated rows: {await ExecuteAsync(update)}");
-    
+
 // SELECT with grouped filters, IN, ordering, and a parameterized query.
 var filtered = queries.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
@@ -109,7 +111,8 @@ await ShowRowsAsync("Users and badges", joined);
 var withBadge = queries.CreateSelect<User>()
     .Select([user => user.Name])
     .Where(user => user.Id, WhereOperator.In, sampleIds)
-    .WhereExists<Badge>(badge => badge.Where(item => item.Label, WhereOperator.Equal, "Pioneer"),
+    .WhereExists<Badge>(
+        badge => badge.Where(item => item.Label, WhereOperator.Equal, "Pioneer"),
         (user, badge) => user.Id == badge.UserId)
     .Build();
 await ShowRowsAsync("Users with a pioneer badge", withBadge);
@@ -125,14 +128,20 @@ var subqueries = queries.CreateSelect<User>()
     .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.In, sampleIds))
     .Select([user => user.Name])
-    .SelectSubquery<Badge>(sub => sub.Select(AggregateFunction.Count), "BadgeCount",
+    .SelectSubquery<Badge>(
+        sub => sub.Select(AggregateFunction.Count),
+        "BadgeCount",
         (user, badge) => user.Id == badge.UserId)
-    .JoinSubquery<Badge, Badge>(JoinType.Left,
+    .JoinSubquery<Badge, Badge>(
+        JoinType.Left,
         sub => sub.Select(badge => badge.UserId, badge => badge.Label),
         (user, badge) => user.Id == badge.UserId)
-    .WhereInSubquery<Badge>(user => user.Id,
+    .WhereInSubquery<Badge>(
+        user => user.Id,
         sub => sub.Select([badge => badge.UserId]).Where(badge => badge.Label, WhereOperator.Equal, "Pioneer"))
-    .WhereSubquery<User>(user => user.Id, WhereOperator.LessThanOrEqual,
+    .WhereSubquery<User>(
+        user => user.Id,
+        WhereOperator.LessThanOrEqual,
         sub => sub.Select(AggregateFunction.Max, user => user.Id))
     .Build();
 await ShowRowsAsync("Subqueries", subqueries);
@@ -179,7 +188,7 @@ return;
 async Task<int> ExecuteAsync(IBuiltQuery query)
 {
     Console.WriteLine(query.ToString());
-    
+
     return await connection.ExecuteAsync(query.Sql, Parameters(query));
 }
 

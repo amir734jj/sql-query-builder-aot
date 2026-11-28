@@ -1,0 +1,105 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Builders;
+
+using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
+
+/// <summary>Gets or sets the TypedUpdateQueryBuilder value.</summary>
+/// <typeparam name="T">The t type.</typeparam>
+internal sealed class TypedUpdateQueryBuilder<
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> :
+    IUpdateQueryBuilder<T>, IUpdateAssignmentsQueryBuilder<T>, IUpdateReadyQueryBuilder<T>
+{
+    private readonly TypedWriteQueryState<T> state;
+
+    private readonly StringUpdateQueryBuilder builder;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TypedUpdateQueryBuilder{T}"/> class.
+    /// Initializes an UPDATE builder for the mapped model.
+    /// </summary>
+    /// <param name="context">The context value.</param>
+    internal TypedUpdateQueryBuilder(QueryBuilderContext context)
+    {
+        this.state = new TypedWriteQueryState<T>(context);
+        this.builder = new StringUpdateQueryBuilder(this.state.State);
+    }
+
+    /// <inheritdoc />
+    public IUpdateAssignmentsQueryBuilder<T> Set<TValue>(Expression<Func<T, TValue>> property, TValue value)
+    {
+        this.builder.Set(ModelMetadata<T>.GetColumnName(property, this.state.State.Context.Cache), value);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> Where<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null)
+    {
+        return this.AndWhere(property, @operator, value, upperBound);
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> AndWhere<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null)
+    {
+        this.state.Where(property, @operator, value, upperBound, false);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> OrWhere<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null)
+    {
+        this.state.Where(property, @operator, value, upperBound, true);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> Where(Action<IWhereGroup<T>> configure)
+    {
+        return this.AndWhere(configure);
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure)
+    {
+        this.state.AddGroup(configure, false);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure)
+    {
+        this.state.AddGroup(configure, true);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> AllowAllRows()
+    {
+        this.state.State.AllowAllRows();
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IBuiltQuery Build()
+    {
+        return this.builder.Build();
+    }
+}

@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Builders;
+
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
@@ -6,8 +10,7 @@ using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Builders;
-
+/// <content>Provides EXISTS operations for a type-mapped SQL SELECT builder.</content>
 internal sealed partial class TypedSelectQueryBuilder<T>
 {
     /// <inheritdoc />
@@ -15,7 +18,7 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
     {
-        return AddExists(configure, on, false, false);
+        return this.AddExists(configure, on, false, false);
     }
 
     /// <inheritdoc />
@@ -23,7 +26,7 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
     {
-        return AddExists(configure, on, false, true);
+        return this.AddExists(configure, on, false, true);
     }
 
     /// <inheritdoc />
@@ -31,7 +34,7 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
     {
-        return AddExists(configure, on, true, false);
+        return this.AddExists(configure, on, true, false);
     }
 
     /// <inheritdoc />
@@ -39,41 +42,51 @@ internal sealed partial class TypedSelectQueryBuilder<T>
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null)
     {
-        return AddExists(configure, on, true, true);
-    }
-
-    /// <summary>
-    /// Adds a typed EXISTS or NOT EXISTS predicate to the query.
-    /// </summary>
-    private ISelectQueryBuilder<T> AddExists<
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on, bool negated, bool isOr)
-    {
-        _builder.AddPredicate(ExistsPredicateFactory.Create(configure, on, GetAlias, negated, _context), isOr);
-        return this;
+        return this.AddExists(configure, on, true, true);
     }
 
     /// <summary>
     /// Adds a correlation between the outer and inner queries.
     /// </summary>
+    /// <param name="left">The left value.</param>
+    /// <param name="right">The right value.</param>
     internal void AddCorrelation(ColumnReference left, ColumnReference right)
     {
-        _builder.SetCorrelation(ExistsPredicateFactory.Compare(left, WhereOperator.Equal, right));
+        this.builder.SetCorrelation(ExistsPredicateFactory.Compare(left, WhereOperator.Equal, right));
     }
 
     /// <summary>
     /// Creates a validated snapshot for an EXISTS subquery.
     /// </summary>
+    /// <returns>The operation result.</returns>
     internal QueryState Snapshot()
     {
-        return _builder.Snapshot(forExists: true, resolveProjectionAlias: GetAlias);
+        return this.builder.Snapshot(forExists: true, resolveProjectionAlias: this.GetAlias);
     }
 
     /// <summary>
     /// Creates a validated snapshot for a subquery with an explicit selection.
     /// </summary>
+    /// <returns>The operation result.</returns>
     internal QueryState SnapshotQuery()
     {
-        return _builder.Snapshot(resolveProjectionAlias: GetAlias);
+        return this.builder.Snapshot(resolveProjectionAlias: this.GetAlias);
+    }
+
+    /// <summary>
+    /// Adds a typed EXISTS or NOT EXISTS predicate to the query.
+    /// </summary>
+    /// <param name="configure">The configure value.</param>
+    /// <param name="on">The on value.</param>
+    /// <param name="negated">The negated value.</param>
+    /// <param name="isOr">The is or value.</param>
+    /// <typeparam name="TInner">The tinner type.</typeparam>
+    /// <returns>The operation result.</returns>
+    private ISelectQueryBuilder<T> AddExists<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on, bool negated, bool isOr)
+    {
+        this.builder.AddPredicate(ExistsPredicateFactory.Create(configure, on, this.GetAlias, negated, this.context), isOr);
+        return this;
     }
 }

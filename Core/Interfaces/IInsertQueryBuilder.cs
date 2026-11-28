@@ -1,17 +1,21 @@
-using System.Linq.Expressions;
-using SqlQueryBuilderAot.Compatibility;
+// This file is part of SqlQueryBuilderAot.
 
 namespace SqlQueryBuilderAot.Interfaces;
+
+using System.Linq.Expressions;
+using SqlQueryBuilderAot.Compatibility;
 
 /// <summary>
 /// Starts an INSERT statement by selecting its table.
 /// </summary>
-/// <example><c>INSERT INTO "Users" ("Name") VALUES (@p0)</c></example>
+/// <example><c>INSERT INTO "Users" ("Name") VALUES (@p0)</c>.</example>
 public interface IInsertQueryBuilder
 {
     /// <summary>
     /// Specifies the destination table.
     /// </summary>
+    /// <param name="table">The destination table.</param>
+    /// <returns>A builder for choosing insert values.</returns>
     IInsertTargetQueryBuilder Into(string table);
 }
 
@@ -23,10 +27,16 @@ public interface IInsertTargetQueryBuilder
     /// <summary>
     /// Adds a column and parameterized value for a single row.
     /// </summary>
+    /// <param name="column">The column to insert.</param>
+    /// <param name="value">The value to insert.</param>
+    /// <returns>A builder for the single-row insert.</returns>
     ISingleRowInsertQueryBuilder Value(string column, object? value);
+
     /// <summary>
     /// Adds columns for rows subsequently supplied with <c>Values</c>.
     /// </summary>
+    /// <param name="columns">The columns whose values will be supplied.</param>
+    /// <returns>A builder for adding columns and rows.</returns>
     IInsertColumnsQueryBuilder Columns(params string[] columns);
 }
 
@@ -38,14 +48,22 @@ public interface ISingleRowInsertQueryBuilder
     /// <summary>
     /// Adds another column and parameterized value to the row.
     /// </summary>
+    /// <param name="column">The column to insert.</param>
+    /// <param name="value">The value to insert.</param>
+    /// <returns>The single-row insert builder.</returns>
     ISingleRowInsertQueryBuilder Value(string column, object? value);
+
     /// <summary>
     /// Adds returned columns, for example <c>RETURNING "Id"</c>, when supported by the dialect.
     /// </summary>
+    /// <param name="columns">The columns to return.</param>
+    /// <returns>A builder for an insert that returns columns.</returns>
     IInsertReturningQueryBuilder Returning(params string[] columns);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }
 
@@ -57,10 +75,15 @@ public interface IInsertColumnsQueryBuilder
     /// <summary>
     /// Adds columns to the INSERT column list.
     /// </summary>
+    /// <param name="columns">The columns to insert.</param>
+    /// <returns>The column-list insert builder.</returns>
     IInsertColumnsQueryBuilder Columns(params string[] columns);
+
     /// <summary>
     /// Adds a row of values in column order, for example <c>VALUES (@p0, @p1)</c>.
     /// </summary>
+    /// <param name="values">The row values in selected column order.</param>
+    /// <returns>A builder for the multi-row insert.</returns>
     IMultiRowInsertQueryBuilder Values(params object?[] values);
 }
 
@@ -72,14 +95,21 @@ public interface IMultiRowInsertQueryBuilder
     /// <summary>
     /// Adds another row in column order, for example <c>VALUES (@p0), (@p1)</c>.
     /// </summary>
+    /// <param name="values">The row values in selected column order.</param>
+    /// <returns>The multi-row insert builder.</returns>
     IMultiRowInsertQueryBuilder Values(params object?[] values);
+
     /// <summary>
     /// Adds returned columns, for example <c>RETURNING "Id"</c>, when supported by the dialect.
     /// </summary>
+    /// <param name="columns">The columns to return.</param>
+    /// <returns>A builder for an insert that returns columns.</returns>
     IInsertReturningQueryBuilder Returning(params string[] columns);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }
 
@@ -91,98 +121,139 @@ public interface IInsertReturningQueryBuilder
     /// <summary>
     /// Adds columns to the RETURNING list.
     /// </summary>
+    /// <param name="columns">The columns to return.</param>
+    /// <returns>The insert returning builder.</returns>
     IInsertReturningQueryBuilder Returning(params string[] columns);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }
 
 /// <summary>
 /// Starts an INSERT for the table mapped to <typeparamref name="T"/>.
 /// </summary>
-/// <example><c>INSERT INTO "Users" ("Name") VALUES (@p0)</c></example>
+/// <example><c>INSERT INTO "Users" ("Name") VALUES (@p0)</c>.</example>
+/// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface IInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Adds a property and parameterized value for a single row.
     /// </summary>
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">Selects the property to insert.</param>
+    /// <param name="value">The value to insert.</param>
+    /// <returns>A builder for the single-row insert.</returns>
     ISingleRowInsertQueryBuilder<T> Value<TValue>(Expression<Func<T, TValue>> property, TValue value);
+
     /// <summary>
     /// Adds properties whose values will be read from rows supplied with <c>Values</c>.
     /// </summary>
+    /// <param name="properties">The properties whose values will be inserted.</param>
+    /// <returns>A builder for adding properties and rows.</returns>
     IInsertColumnsQueryBuilder<T> Columns(params Expression<Func<T, object?>>[] properties);
 }
 
 /// <summary>
 /// Builds a single-row INSERT from typed property-value pairs.
 /// </summary>
+/// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface ISingleRowInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Adds another property and parameterized value to the row.
     /// </summary>
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">Selects the property to insert.</param>
+    /// <param name="value">The value to insert.</param>
+    /// <returns>The single-row insert builder.</returns>
     ISingleRowInsertQueryBuilder<T> Value<TValue>(Expression<Func<T, TValue>> property, TValue value);
+
     /// <summary>
     /// Adds returned properties, for example <c>RETURNING "Id"</c>, when supported by the dialect.
     /// </summary>
+    /// <param name="properties">The properties whose columns will be returned.</param>
+    /// <returns>A builder for an insert that returns columns.</returns>
     IInsertReturningQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }
 
 /// <summary>
 /// Collects typed properties before adding rows to an INSERT.
 /// </summary>
+/// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface IInsertColumnsQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Adds properties to the INSERT column list.
     /// </summary>
+    /// <param name="properties">The properties whose values will be inserted.</param>
+    /// <returns>The column-list insert builder.</returns>
     IInsertColumnsQueryBuilder<T> Columns(params Expression<Func<T, object?>>[] properties);
+
     /// <summary>
     /// Adds rows using the selected property values, for example <c>VALUES (@p0), (@p1)</c>.
     /// </summary>
+    /// <param name="rows">The model instances whose selected values will be inserted.</param>
+    /// <returns>A builder for the multi-row insert.</returns>
     IMultiRowInsertQueryBuilder<T> Values(IEnumerable<T> rows);
 }
 
 /// <summary>
 /// Builds a typed INSERT with one or more value rows.
 /// </summary>
+/// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface IMultiRowInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Adds more rows using the selected property values.
     /// </summary>
+    /// <param name="rows">The model instances whose selected values will be inserted.</param>
+    /// <returns>The multi-row insert builder.</returns>
     IMultiRowInsertQueryBuilder<T> Values(IEnumerable<T> rows);
+
     /// <summary>
     /// Adds returned properties, for example <c>RETURNING "Id"</c>, when supported by the dialect.
     /// </summary>
+    /// <param name="properties">The properties whose columns will be returned.</param>
+    /// <returns>A builder for an insert that returns columns.</returns>
     IInsertReturningQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }
 
 /// <summary>
 /// Completes a typed INSERT that returns properties.
 /// </summary>
+/// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface IInsertReturningQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Adds properties to the RETURNING list.
     /// </summary>
+    /// <param name="properties">The properties whose columns will be returned.</param>
+    /// <returns>The insert returning builder.</returns>
     IInsertReturningQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }

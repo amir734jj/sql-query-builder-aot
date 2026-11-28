@@ -1,15 +1,20 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Dialects;
+
 using System.Globalization;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Dialects;
-
+/// <summary>Gets or sets the SqliteDialect value.</summary>
 public sealed class SqliteDialect : IInsertReturningDialect
 {
+    /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "PRIMARY KEY AUTOINCREMENT";
 
+    /// <summary>Gets a value indicating whether gets or sets the AutoIncrementIncludesPrimaryKey value.</summary>
     public bool AutoIncrementIncludesPrimaryKey => true;
 
     /// <inheritdoc />
@@ -37,7 +42,7 @@ public sealed class SqliteDialect : IInsertReturningDialect
             ColumnType.Binary => "BLOB",
             ColumnType.Text or ColumnType.Guid or ColumnType.Date or ColumnType.Time
                 or ColumnType.Timestamp or ColumnType.TimestampWithTimeZone or ColumnType.Interval => "TEXT",
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown column type.")
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown column type."),
         };
         return SqlTypeName.WithPrecision(keyword, precision, scale);
     }

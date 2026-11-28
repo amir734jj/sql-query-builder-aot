@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Builders;
+
 using System.Linq.Expressions;
 using System.Reflection;
 using SqlQueryBuilderAot.Enums;
@@ -7,25 +11,34 @@ using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Builders;
-
+/// <summary>Gets or sets the ProjectedSelectQueryBuilder value.</summary>
+/// <typeparam name="T">The t type.</typeparam>
 internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuilder<T>
 {
-    private readonly QueryState _source;
-    private readonly ISqlDialect _dialect;
-    private readonly HashSet<string> _aliases;
-    private readonly List<SqlExpression> _columns = [];
-    private readonly List<WhereTerm> _conditions = [];
-    private readonly List<(ColumnReference Column, string Direction)> _orderBy = [];
+    private readonly QueryState source;
+
+    private readonly QueryBuilderContext context;
+
+    private readonly HashSet<string> aliases;
+
+    private readonly List<SqlExpression> columns = [];
+
+    private readonly List<WhereTerm> conditions = [];
+
+    private readonly List<(ColumnReference Column, string Direction)> orderBy = [];
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="ProjectedSelectQueryBuilder{T}"/> class.
     /// Initializes an outer SELECT over the supplied typed projection.
     /// </summary>
-    internal ProjectedSelectQueryBuilder(QueryState source, string[] aliases, ISqlDialect dialect)
+    /// <param name="source">The source value.</param>
+    /// <param name="aliases">The aliases value.</param>
+    /// <param name="context">The context value.</param>
+    internal ProjectedSelectQueryBuilder(QueryState source, string[] aliases, QueryBuilderContext context)
     {
-        _source = source;
-        _dialect = dialect;
-        _aliases = new HashSet<string>(aliases, StringComparer.Ordinal);
+        this.source = source;
+        this.context = context;
+        this.aliases = new HashSet<string>(aliases, StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -37,65 +50,99 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
             throw new ArgumentException("At least one projected property is required.", nameof(properties));
         }
 
-        var columns = properties.Select(GetColumn).Select(column => new SqlExpression(column)).ToArray();
-        _columns.AddRange(columns);
+        var columns = properties.Select(this.GetColumn).Select(column => new SqlExpression(column)).ToArray();
+        this.columns.AddRange(columns);
         return this;
     }
 
     /// <inheritdoc />
-    public IProjectedSelectQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        AddCondition(property, @operator, value, upperBound, false);
+    public IProjectedSelectQueryBuilder<T> Where<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null) =>
+        this.AddCondition(property, @operator, value, upperBound, false);
 
     /// <inheritdoc />
-    public IProjectedSelectQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        AddCondition(property, @operator, value, upperBound, false);
+    public IProjectedSelectQueryBuilder<T> AndWhere<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null) =>
+        this.AddCondition(property, @operator, value, upperBound, false);
 
     /// <inheritdoc />
-    public IProjectedSelectQueryBuilder<T> OrWhere<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null) =>
-        AddCondition(property, @operator, value, upperBound, true);
-
-    /// <summary>
-    /// Adds a condition on a projected property to the outer query.
-    /// </summary>
-    private IProjectedSelectQueryBuilder<T> AddCondition<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value, object? upperBound, bool isOr)
-    {
-        _conditions.Add(new WhereTerm(isOr, WhereCondition.Create(GetColumn(property), @operator, value, upperBound)));
-        return this;
-    }
+    public IProjectedSelectQueryBuilder<T> OrWhere<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null) =>
+        this.AddCondition(property, @operator, value, upperBound, true);
 
     /// <inheritdoc />
-    public IProjectedSelectQueryBuilder<T> OrderBy<TValue>(Expression<Func<T, TValue>> property,
+    public IProjectedSelectQueryBuilder<T> OrderBy<TValue>(
+        Expression<Func<T, TValue>> property,
         SortDirection direction = SortDirection.Ascending)
     {
-        var column = GetColumn(property);
+        var column = this.GetColumn(property);
         var keyword = direction switch
         {
             SortDirection.Ascending => "ASC",
             SortDirection.Descending => "DESC",
-            _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Unknown sort direction.")
+            _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Unknown sort direction."),
         };
-        _orderBy.Add((column, keyword));
+        this.orderBy.Add((column, keyword));
         return this;
     }
 
     /// <inheritdoc />
     public IBuiltQuery Build()
     {
-        var columns = _columns.Count == 0
-            ? _source.Columns.Select(expression => new SqlExpression(new ColumnReference(expression.Alias!))).ToArray()
-            : _columns.ToArray();
-        var query = new QueryState("", "projection", true, false, columns, [], _conditions.ToArray(), [], [],
-            _orderBy.ToArray(), _source);
-        return QueryRenderer.Build(query, _dialect);
+        var columns = this.columns.Count == 0
+            ? this.source.Columns.Select(expression => new SqlExpression(new ColumnReference(expression.Alias!))).ToArray()
+            : this.columns.ToArray();
+        var query = new QueryState(
+            string.Empty,
+            "projection",
+            true,
+            false,
+            columns,
+            [],
+            this.conditions.ToArray(),
+            [],
+            [],
+            this.orderBy.ToArray(),
+            this.source);
+        return this.context.BuildSelect(query);
+    }
+
+    /// <summary>
+    /// Adds a condition on a projected property to the outer query.
+    /// </summary>
+    /// <param name="property">The property value.</param>
+    /// <param name="operator">The operator value.</param>
+    /// <param name="value">The value value.</param>
+    /// <param name="upperBound">The upper bound value.</param>
+    /// <param name="isOr">The is or value.</param>
+    /// <typeparam name="TValue">The tvalue type.</typeparam>
+    /// <returns>The operation result.</returns>
+    private IProjectedSelectQueryBuilder<T> AddCondition<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value,
+        object? upperBound,
+        bool isOr)
+    {
+        this.conditions.Add(new WhereTerm(isOr, WhereCondition.Create(this.GetColumn(property), @operator, value, upperBound)));
+        return this;
     }
 
     /// <summary>
     /// Resolves and validates a property present in the projection.
     /// </summary>
+    /// <param name="property">The property value.</param>
+    /// <typeparam name="TValue">The tvalue type.</typeparam>
+    /// <returns>The operation result.</returns>
     private ColumnReference GetColumn<TValue>(Expression<Func<T, TValue>> property)
     {
         Guard.NotNull(property);
@@ -107,7 +154,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
         }
 
         if (body is not MemberExpression { Member: PropertyInfo member } selected
-            || selected.Expression != property.Parameters[0] || !_aliases.Contains(member.Name))
+            || selected.Expression != property.Parameters[0] || !this.aliases.Contains(member.Name))
         {
             throw new ArgumentException("Select a property present in the projection.", nameof(property));
         }

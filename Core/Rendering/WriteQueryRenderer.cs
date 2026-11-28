@@ -1,18 +1,31 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Rendering;
+
 using System.Text;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Rendering;
-
+/// <summary>Gets or sets the WriteQueryRenderer value.</summary>
 internal static class WriteQueryRenderer
 {
     /// <summary>
     /// Renders an INSERT statement, its parameters, and any supported RETURNING clause.
     /// </summary>
-    internal static IBuiltQuery Insert(string table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows,
-        IReadOnlyList<string> returning, ISqlDialect dialect)
+    /// <returns>The operation result.</returns>
+    /// <param name="table">The table value.</param>
+    /// <param name="columns">The columns value.</param>
+    /// <param name="rows">The rows value.</param>
+    /// <param name="returning">The returning value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    internal static BuiltQuery Insert(
+        string table,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<object?[]> rows,
+        IReadOnlyList<string> returning,
+        ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
         var sql = new StringBuilder("INSERT INTO ").Append(dialect.QuoteIdentifier(table))
@@ -55,8 +68,16 @@ internal static class WriteQueryRenderer
     /// <summary>
     /// Renders an UPDATE statement and its parameters.
     /// </summary>
-    internal static IBuiltQuery Update(string table, IReadOnlyList<(string Column, object? Value)> assignments,
-        WhereTerm[] conditions, ISqlDialect dialect)
+    /// <returns>The operation result.</returns>
+    /// <param name="table">The table value.</param>
+    /// <param name="assignments">The assignments value.</param>
+    /// <param name="conditions">The conditions value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    internal static BuiltQuery Update(
+        string table,
+        IReadOnlyList<(string Column, object? Value)> assignments,
+        WhereTerm[] conditions,
+        ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
         var sql = new StringBuilder("UPDATE ").Append(dialect.QuoteIdentifier(table)).Append(" SET ");
@@ -78,7 +99,11 @@ internal static class WriteQueryRenderer
     /// <summary>
     /// Renders a DELETE statement and its parameters.
     /// </summary>
-    internal static IBuiltQuery Delete(string table, WhereTerm[] conditions, ISqlDialect dialect)
+    /// <returns>The operation result.</returns>
+    /// <param name="table">The table value.</param>
+    /// <param name="conditions">The conditions value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    internal static BuiltQuery Delete(string table, WhereTerm[] conditions, ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
         return Finish(new StringBuilder("DELETE FROM ").Append(dialect.QuoteIdentifier(table)), [], table, conditions, dialect);
@@ -87,8 +112,18 @@ internal static class WriteQueryRenderer
     /// <summary>
     /// Appends write filters and returns the rendered statement and parameters.
     /// </summary>
-    private static IBuiltQuery Finish(StringBuilder sql, List<QueryParameter> parameters, string table,
-        WhereTerm[] conditions, ISqlDialect dialect)
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
+    /// <param name="table">The table value.</param>
+    /// <param name="conditions">The conditions value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    /// <returns>The operation result.</returns>
+    private static BuiltQuery Finish(
+        StringBuilder sql,
+        List<QueryParameter> parameters,
+        string table,
+        WhereTerm[] conditions,
+        ISqlDialect dialect)
     {
         var context = new QueryState(table, table, false, false, [], [], conditions, [], [], []);
         QueryRenderer.AppendClause(sql, parameters, context, " WHERE ", conditions, dialect);

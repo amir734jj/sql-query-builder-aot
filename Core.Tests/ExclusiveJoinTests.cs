@@ -1,10 +1,18 @@
-using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Enums;
+// This file is part of SqlQueryBuilderAot.
 
 namespace Core.Tests;
 
+using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Enums;
+
 public sealed partial class SelectQueryBuilderTests
 {
+    /// <summary>Gets or sets the ExclusiveJoinsReturnOnlyUnmatchedRowsIncludingNullKeys value.</summary>
+    /// <param name="joinType">The join type value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="exclusion">The exclusion value.</param>
+    /// <param name="expectedRows">The expected rows value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(JoinType.Left, "LEFT", "\"t1\".\"department_key\" IS NULL", "2:null,3:null")]
     [Arguments(JoinType.Right, "RIGHT", "\"t0\".\"department_id\" IS NULL", "null:NullDepartment,null:Sales")]
@@ -14,7 +22,9 @@ public sealed partial class SelectQueryBuilderTests
     {
         var query = Queries.CreateSelect<NullableUserRow>()
             .Select([user => user.Id])
-            .Join<DepartmentRow>(joinType, (user, department) => department.Id == user.DepartmentId,
+            .Join<DepartmentRow>(
+                joinType,
+                (user, department) => department.Id == user.DepartmentId,
                 JoinInclusivity.Exclusive)
             .Select<DepartmentRow>(department => department.Name)
             .Build();
@@ -36,6 +46,9 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows.Order(StringComparer.Ordinal))).IsEqualTo(expectedRows);
     }
 
+    /// <summary>Gets or sets the UserOrFiltersCannotBypassExclusiveJoinChecks value.</summary>
+    /// <param name="filterBeforeJoin">The filter before join value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -47,7 +60,9 @@ public sealed partial class SelectQueryBuilderTests
             builder.Where(user => user.Id, WhereOperator.Equal, 1);
         }
 
-        builder.Join<DepartmentRow>(JoinType.Full, (user, department) => user.DepartmentId == department.Id,
+        builder.Join<DepartmentRow>(
+            JoinType.Full,
+            (user, department) => user.DepartmentId == department.Id,
             inclusivity: JoinInclusivity.Exclusive);
         if (!filterBeforeJoin)
         {
@@ -70,13 +85,19 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the ChainedExclusiveJoinsComposeWithAnd value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ChainedExclusiveJoinsComposeWithAnd()
     {
         var query = Queries.CreateSelect<UserRow>().Select([user => user.Id])
-            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id,
+            .Join<DepartmentRow>(
+                JoinType.Left,
+                (user, department) => user.DepartmentId == department.Id,
                 JoinInclusivity.Exclusive)
-            .Join<DepartmentRow, CompanyRow>(JoinType.Left, (department, company) => department.CompanyId == company.Id,
+            .Join<DepartmentRow, CompanyRow>(
+                JoinType.Left,
+                (department, company) => department.CompanyId == company.Id,
                 JoinInclusivity.Exclusive)
             .Build();
         await Assert.That(query.Sql).IsEqualTo(
@@ -92,13 +113,18 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the ExclusiveJoinsInExistsKeepCorrelationAndScopedAliases value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ExclusiveJoinsInExistsKeepCorrelationAndScopedAliases()
     {
         var query = Queries.CreateSelect<UserRow>().Select([user => user.Id])
-            .WhereExists<DepartmentRow>(subquery => subquery
-                .Join<CompanyRow>(JoinType.Left, (department, company) => department.CompanyId == company.Id,
-                    JoinInclusivity.Exclusive),
+            .WhereExists<DepartmentRow>(
+                subquery => subquery
+                    .Join<CompanyRow>(
+                        JoinType.Left,
+                        (department, company) => department.CompanyId == company.Id,
+                        JoinInclusivity.Exclusive),
                 (user, department) => user.DepartmentId == department.Id)
             .Build();
         await Assert.That(query.Sql).IsEqualTo(
@@ -114,22 +140,30 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the InvalidInclusivityDoesNotMutateJoinState value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidInclusivityDoesNotMutateJoinState()
     {
         var builder = Queries.CreateSelect<UserRow>().Select([user => user.Id]);
-        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Inner,
-            (user, department) => user.DepartmentId == department.Id, JoinInclusivity.Exclusive)).Throws<ArgumentException>();
+        await Assert.That(() => builder.Join<DepartmentRow>(
+            JoinType.Inner,
+            (user, department) => user.DepartmentId == department.Id,
+            JoinInclusivity.Exclusive)).Throws<ArgumentException>();
         await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Cross, inclusivity: JoinInclusivity.Exclusive))
             .Throws<ArgumentException>();
-        await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Left,
-            (user, department) => user.DepartmentId == department.Id, (JoinInclusivity)999)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => builder.Join<DepartmentRow>(
+            JoinType.Left,
+            (user, department) => user.DepartmentId == department.Id,
+            (JoinInclusivity)999)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => builder.Join<DepartmentRow>(JoinType.Left, inclusivity: JoinInclusivity.Exclusive))
             .Throws<ArgumentNullException>();
         await Assert.That(() => Queries.CreateSelect<UserRow>().Select([user => user.Id])
             .Select<DepartmentRow>(department => department.Name).Build()).Throws<InvalidOperationException>();
-        var query = builder.Join<DepartmentRow>(JoinType.Left,
-            (user, department) => user.DepartmentId == department.Id, JoinInclusivity.Inclusive).Build();
+        var query = builder.Join<DepartmentRow>(
+            JoinType.Left,
+            (user, department) => user.DepartmentId == department.Id,
+            JoinInclusivity.Inclusive).Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\"");
     }

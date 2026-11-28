@@ -1,162 +1,269 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Interfaces;
+
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 
-namespace SqlQueryBuilderAot.Interfaces;
-
 /// <summary>
 /// Builds a SELECT statement using table and column names.
 /// </summary>
-/// <example><c>SELECT "Name" FROM "Users" WHERE "Id" = @p0</c></example>
+/// <example><c>SELECT "Name" FROM "Users" WHERE "Id" = @p0</c>.</example>
 public interface ISelectQueryBuilder
 {
     /// <summary>
     /// Adds columns to the SELECT list.
     /// </summary>
+    /// <param name="columns">The names of the columns to select or group by.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Select(params string[] columns);
 
     /// <summary>
     /// Selects a column from a specific source alias, for example <c>SELECT "d"."Name"</c>.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="sourceAlias">The alias of the source containing the column.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder SelectColumn(string column, string sourceAlias);
 
     /// <summary>
     /// Sets the source table and optional alias, for example <c>FROM "Users" AS "u"</c>.
     /// </summary>
+    /// <param name="table">The name of the source table.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder From(string table, string? alias = null);
 
     /// <summary>
     /// Uses a SELECT as the source table, for example <c>FROM (SELECT "Id" FROM "Users") AS "u"</c>.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder FromSubquery(Action<ISelectQueryBuilder> configure, string alias);
 
     /// <summary>
     /// Adds a scalar subquery to the SELECT list, for example <c>(SELECT COUNT(*) FROM "Users") AS "Total"</c>.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder SelectSubquery(Action<ISelectQueryBuilder> configure, string alias);
 
     /// <summary>
     /// Compares a column with a scalar subquery, for example <c>"Id" = (SELECT MAX("Id") FROM "Users")</c>.
     /// Set <paramref name="or"/> to combine using OR.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="or">Whether to combine this condition with the preceding conditions using OR.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder WhereSubquery(string column, WhereOperator @operator, Action<ISelectQueryBuilder> configure, bool or = false);
 
     /// <summary>
     /// Tests membership, for example <c>"Id" IN (SELECT "Id" FROM "Users")</c>;
     /// <paramref name="negated"/> selects NOT IN and <paramref name="or"/> combines using OR.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="negated">Whether to use NOT IN instead of IN.</param>
+    /// <param name="or">Whether to combine this condition with the preceding conditions using OR.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder WhereInSubquery(string column, Action<ISelectQueryBuilder> configure, bool negated = false, bool or = false);
 
     /// <summary>
     /// Joins a derived table using an equality between an outer and a derived column,
     /// for example <c>JOIN (SELECT "Id" FROM "Users") AS "u" ON "t"."Id" = "u"."Id"</c>.
     /// </summary>
-    ISelectQueryBuilder JoinSubquery(JoinType joinType, Action<ISelectQueryBuilder> configure, string alias,
-        string? leftColumn = null, string? rightColumn = null, string? leftAlias = null);
+    /// <param name="joinType">The type of join to apply.</param>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <param name="leftColumn">The name of the column on the left side of the comparison.</param>
+    /// <param name="rightColumn">The name of the column on the right side of the comparison.</param>
+    /// <param name="leftAlias">The alias qualifying the left column, if any.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder JoinSubquery(
+        JoinType joinType,
+        Action<ISelectQueryBuilder> configure,
+        string alias,
+        string? leftColumn = null,
+        string? rightColumn = null,
+        string? leftAlias = null);
 
     /// <summary>
     /// Selects distinct result rows, using <c>SELECT DISTINCT</c>.
     /// </summary>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Distinct();
 
     /// <summary>
     /// Adds grouping columns, for example <c>GROUP BY "Name"</c>.
     /// </summary>
+    /// <param name="columns">The names of the columns to select or group by.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder GroupBy(params string[] columns);
 
     /// <summary>
     /// Adds an aggregate to the SELECT list, for example <c>COUNT(*) AS "Total"</c>.
     /// </summary>
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Select(AggregateFunction function, string? column = null, string? alias = null);
 
     /// <summary>
     /// Adds an aggregate filter, for example <c>HAVING COUNT(*) &gt; @p0</c>.
     /// </summary>
-    ISelectQueryBuilder Having(AggregateFunction function, WhereOperator @operator, object? value,
-        string? column = null, object? upperBound = null);
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder Having(
+        AggregateFunction function,
+        WhereOperator @operator,
+        object? value,
+        string? column = null,
+        object? upperBound = null);
 
     /// <summary>
     /// Adds a filter on a grouped column to HAVING.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Having(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
     /// Adds a comparison between two columns using AND, optionally qualifying each with an alias.
     /// </summary>
-    ISelectQueryBuilder WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
-        string? leftAlias = null, string? rightAlias = null);
+    /// <param name="leftColumn">The name of the column on the left side of the comparison.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="rightColumn">The name of the column on the right side of the comparison.</param>
+    /// <param name="leftAlias">The alias qualifying the left column, if any.</param>
+    /// <param name="rightAlias">The alias qualifying the right column, if any.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder WhereColumns(
+        string leftColumn,
+        WhereOperator @operator,
+        string rightColumn,
+        string? leftAlias = null,
+        string? rightAlias = null);
 
     /// <summary>
     /// Adds an EXISTS subquery condition using AND.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder WhereExists(Action<ISelectQueryBuilder> configure);
 
     /// <summary>
     /// Adds an EXISTS subquery condition using OR.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder OrWhereExists(Action<ISelectQueryBuilder> configure);
 
     /// <summary>
     /// Adds a NOT EXISTS subquery condition using AND.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder WhereNotExists(Action<ISelectQueryBuilder> configure);
 
     /// <summary>
     /// Adds a NOT EXISTS subquery condition using OR.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder OrWhereNotExists(Action<ISelectQueryBuilder> configure);
 
     /// <summary>
     /// Adds an ordering, for example <c>ORDER BY "Name" ASC</c>.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder OrderBy(string column, SortDirection direction = SortDirection.Ascending);
 
     /// <summary>
     /// Adds a parameterized column condition using AND, for example <c>WHERE "Id" = @p0</c>.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
     /// Adds a parameterized column condition using AND.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
     /// Adds a parameterized column condition using OR.
     /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Where(Action<IWhereGroup> configure);
 
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder AndWhere(Action<IWhereGroup> configure);
 
     /// <summary>
     /// Adds a parenthesized condition group using OR.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The rendered SQL and its parameters.</returns>
     ISelectQueryBuilder OrWhere(Action<IWhereGroup> configure);
 
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered SQL and its parameters.</returns>
     IBuiltQuery Build();
 }
 
 /// <summary>
 /// Builds a SELECT statement using properties mapped from <typeparamref name="T"/> and joined types.
 /// </summary>
-/// <example><c>SELECT "Name" FROM "Users" WHERE "Id" = @p0</c></example>
+/// <example><c>SELECT "Name" FROM "Users" WHERE "Id" = @p0</c>.</example>
+/// <typeparam name="T">The root model type.</typeparam>
 public interface ISelectQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Uses a SELECT as the source table. Its output column names must match the outer model's mapped columns.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> FromSubquery<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure);
@@ -164,6 +271,11 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds an aliased single-column scalar subquery to the SELECT list; <paramref name="on"/> optionally correlates it.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> SelectSubquery<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, string alias, Expression<Func<T, TInner, bool>>? on = null);
@@ -172,42 +284,77 @@ public interface ISelectQueryBuilder<
     /// Compares a root property with a single-column scalar subquery. The optional <paramref name="on"/> correlates it;
     /// <paramref name="or"/> combines using OR.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <param name="or">Whether to combine this condition with the preceding conditions using OR.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> WhereSubquery<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Expression<Func<T, object?>> property, WhereOperator @operator, Action<ISelectQueryBuilder<TInner>> configure,
-        Expression<Func<T, TInner, bool>>? on = null, bool or = false);
+            Expression<Func<T, object?>> property,
+            WhereOperator @operator,
+            Action<ISelectQueryBuilder<TInner>> configure,
+            Expression<Func<T, TInner, bool>>? on = null,
+            bool or = false);
 
     /// <summary>
     /// Tests a root property's membership in a single-column subquery; <paramref name="negated"/> selects NOT IN,
     /// <paramref name="on"/> optionally correlates it, and <paramref name="or"/> combines using OR.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <param name="negated">Whether to use NOT IN instead of IN.</param>
+    /// <param name="or">Whether to combine this condition with the preceding conditions using OR.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> WhereInSubquery<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
-        Expression<Func<T, object?>> property, Action<ISelectQueryBuilder<TInner>> configure,
-        Expression<Func<T, TInner, bool>>? on = null, bool negated = false, bool or = false);
+            Expression<Func<T, object?>> property,
+            Action<ISelectQueryBuilder<TInner>> configure,
+            Expression<Func<T, TInner, bool>>? on = null,
+            bool negated = false,
+            bool or = false);
 
     /// <summary>
     /// Joins a derived table whose output columns match the mapped columns of <typeparamref name="TJoined"/>.
     /// </summary>
+    /// <param name="joinType">The type of join to apply.</param>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <param name="inclusivity">Whether the join includes matching rows or only unmatched rows.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <typeparam name="TJoined">The joined model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> JoinSubquery<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
-        JoinType joinType, Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TJoined, bool>>? on = null,
-        JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
+            JoinType joinType,
+            Action<ISelectQueryBuilder<TInner>> configure,
+            Expression<Func<T, TJoined, bool>>? on = null,
+            JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
 
     /// <summary>
     /// Selects distinct result rows, using <c>SELECT DISTINCT</c>.
     /// </summary>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Distinct();
 
     /// <summary>
     /// Adds grouping properties, for example <c>GROUP BY "Name"</c>.
     /// </summary>
+    /// <param name="properties">Expressions selecting the mapped properties to use.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> GroupBy(params Expression<Func<T, object?>>[] properties);
 
     /// <summary>
     /// Adds grouping properties from a mapped source or joined type.
     /// </summary>
+    /// <param name="properties">Expressions selecting the mapped properties to use.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> GroupBy<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
         params Expression<Func<TSource, object?>>[] properties);
@@ -215,12 +362,25 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds an aggregate on a property, for example <c>SUM("Id") AS "Total"</c>.
     /// </summary>
-    ISelectQueryBuilder<T> Select<TValue>(AggregateFunction function,
-        Expression<Func<T, TValue>> property, string? alias = null);
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Select<TValue>(
+        AggregateFunction function,
+        Expression<Func<T, TValue>> property,
+        string? alias = null);
 
     /// <summary>
     /// Adds an aggregate on a property of a mapped source or joined type.
     /// </summary>
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         AggregateFunction function, Expression<Func<TSource, TValue>> property, string? alias = null);
@@ -228,6 +388,9 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a columnless aggregate, for example <c>COUNT(*) AS "Total"</c>.
     /// </summary>
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select(AggregateFunction function, string? alias = null);
 
     /// <summary>
@@ -235,6 +398,10 @@ public interface ISelectQueryBuilder<
     /// Supported conditional, coalescing, modulo, negation, cast, and absolute-value forms are restricted
     /// to translations that preserve C# behavior for valid mapped values.
     /// </summary>
+    /// <param name="expression">The expression to translate into SQL.</param>
+    /// <param name="alias">The SQL alias for the source or selected expression.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select<TValue>(Expression<Func<T, TValue>> expression, string alias);
 
     /// <summary>
@@ -249,6 +416,9 @@ public interface ISelectQueryBuilder<
     /// // SELECT "projection"."Taha" FROM (SELECT "Name" AS "Taha" FROM "Users") AS "projection"
     /// </code>
     /// </example>
+    /// <param name="projection">An expression defining the projected result.</param>
+    /// <typeparam name="TResult">The projected result type.</typeparam>
+    /// <returns>A builder for the projected query.</returns>
     IProjectedSelectQueryBuilder<TResult> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
         Expression<Func<T, TResult>> projection);
@@ -256,40 +426,92 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds an aggregate filter on a property, for example <c>HAVING SUM("Id") &gt; @p0</c>.
     /// </summary>
-    ISelectQueryBuilder<T> Having<TValue>(AggregateFunction function, Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value, object? upperBound = null);
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Having<TValue>(
+        AggregateFunction function,
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value,
+        object? upperBound = null);
 
     /// <summary>
     /// Adds an aggregate filter on a property of a mapped source or joined type.
     /// </summary>
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Having<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
-        AggregateFunction function, Expression<Func<TSource, TValue>> property,
-        WhereOperator @operator, object? value, object? upperBound = null);
+            AggregateFunction function,
+            Expression<Func<TSource, TValue>> property,
+            WhereOperator @operator,
+            object? value,
+            object? upperBound = null);
 
     /// <summary>
     /// Adds a columnless aggregate filter, for example <c>HAVING COUNT(*) &gt; @p0</c>.
     /// </summary>
-    ISelectQueryBuilder<T> Having(AggregateFunction function, WhereOperator @operator, object? value,
+    /// <param name="function">The SQL aggregate function.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Having(
+        AggregateFunction function,
+        WhereOperator @operator,
+        object? value,
         object? upperBound = null);
 
     /// <summary>
     /// Adds a HAVING condition on a grouped property.
     /// </summary>
-    ISelectQueryBuilder<T> Having<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null);
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Having<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null);
 
     /// <summary>
     /// Adds a HAVING condition on a grouped property of a mapped source or joined type.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Having<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
-        Expression<Func<TSource, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null);
+            Expression<Func<TSource, TValue>> property,
+            WhereOperator @operator,
+            object? value = null,
+            object? upperBound = null);
 
     /// <summary>
     /// Adds an EXISTS subquery using AND; <paramref name="on"/> optionally correlates it to the outer row.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> WhereExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null);
@@ -297,6 +519,10 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds an EXISTS subquery using OR; <paramref name="on"/> optionally correlates it to the outer row.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhereExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null);
@@ -304,6 +530,10 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a NOT EXISTS subquery using AND; <paramref name="on"/> optionally correlates it to the outer row.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> WhereNotExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null);
@@ -311,6 +541,10 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a NOT EXISTS subquery using OR; <paramref name="on"/> optionally correlates it to the outer row.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <typeparam name="TInner">The inner query model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhereNotExists<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TInner, bool>>? on = null);
@@ -318,11 +552,16 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds mapped properties to the SELECT list.
     /// </summary>
+    /// <param name="properties">Expressions selecting the mapped properties to use.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties);
 
     /// <summary>
     /// Adds properties of a mapped source or joined type to the SELECT list.
     /// </summary>
+    /// <param name="properties">Expressions selecting the mapped properties to use.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
         params Expression<Func<TSource, object?>>[] properties);
@@ -330,12 +569,21 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a property ordering, for example <c>ORDER BY "Name" ASC</c>.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderBy<TValue>(
         Expression<Func<T, TValue>> property, SortDirection direction = SortDirection.Ascending);
 
     /// <summary>
     /// Adds an ordering on a property of a mapped source or joined type.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderBy<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property, SortDirection direction = SortDirection.Ascending);
@@ -343,12 +591,25 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a parameterized property condition using AND, for example <c>WHERE "Id" = @p0</c>.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Where<TValue>(
         Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
     /// Adds a parameterized condition on a property of a mapped source or joined type using AND.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Where<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
@@ -356,12 +617,25 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a parameterized property condition using AND.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> AndWhere<TValue>(
         Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
     /// Adds a parameterized condition on a property of a mapped source or joined type using AND.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> AndWhere<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
@@ -369,12 +643,25 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a parameterized property condition using OR.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhere<TValue>(
         Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
     /// Adds a parameterized condition on a property of a mapped source or joined type using OR.
     /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare against.</param>
+    /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhere<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
@@ -382,37 +669,57 @@ public interface ISelectQueryBuilder<
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Where(Action<IWhereGroup<T>> configure);
 
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure);
 
     /// <summary>
     /// Adds a parenthesized condition group using OR.
     /// </summary>
+    /// <param name="configure">The callback that configures the nested query or condition group.</param>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure);
 
     /// <summary>
     /// Adds a join from the root type, for example <c>LEFT JOIN "Badges" AS "t1" ON ...</c>.
     /// </summary>
+    /// <param name="joinType">The type of join to apply.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <param name="inclusivity">Whether the join includes matching rows or only unmatched rows.</param>
+    /// <typeparam name="TJoined">The joined model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
-        JoinType joinType, Expression<Func<T, TJoined, bool>>? on = null,
-        JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
+            JoinType joinType,
+            Expression<Func<T, TJoined, bool>>? on = null,
+            JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
 
     /// <summary>
     /// Adds a join from a mapped source or previously joined type.
     /// </summary>
+    /// <param name="joinType">The type of join to apply.</param>
+    /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
+    /// <param name="inclusivity">Whether the join includes matching rows or only unmatched rows.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TJoined">The joined model type.</typeparam>
+    /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
-        JoinType joinType, Expression<Func<TSource, TJoined, bool>>? on = null,
-        JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
+            JoinType joinType,
+            Expression<Func<TSource, TJoined, bool>>? on = null,
+            JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
 
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered SQL and its parameters.</returns>
     IBuiltQuery Build();
 }

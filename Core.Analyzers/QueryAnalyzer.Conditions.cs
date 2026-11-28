@@ -1,11 +1,17 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Analyzers;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace Core.Analyzers;
-
+/// <summary>Gets or sets the QueryAnalyzer value.</summary>
 public sealed partial class QueryAnalyzer
 {
+    /// <summary>Gets or sets the AnalyzeCondition value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="invocation">The invocation value.</param>
     private static void AnalyzeCondition(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
         var opArg = Argument(invocation, "operator");
@@ -70,6 +76,9 @@ public sealed partial class QueryAnalyzer
         }
     }
 
+    /// <summary>Gets or sets the IsInvalidInValue value.</summary>
+    /// <param name="value">The value value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsInvalidInValue(IOperation value)
     {
         value = Unwrap(value);

@@ -1,19 +1,29 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Utilities;
+
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 
-namespace SqlQueryBuilderAot.Utilities;
-
+/// <summary>Gets or sets the ModelCorrelation value.</summary>
 internal static class ModelCorrelation
 {
     /// <summary>
     /// Parses an equality between two model properties into qualified column references.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="on">The on value.</param>
+    /// <param name="leftAlias">The left alias value.</param>
+    /// <param name="rightAlias">The right alias value.</param>
+    /// <param name="cache">The cache value.</param>
+    /// <typeparam name="TLeft">The tleft type.</typeparam>
+    /// <typeparam name="TRight">The tright type.</typeparam>
     internal static (ColumnReference Left, ColumnReference Right) Parse<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TLeft,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TRight>(
-        Expression<Func<TLeft, TRight, bool>> on, string leftAlias, string rightAlias, IQueryCache cache)
+        Expression<Func<TLeft, TRight, bool>> on, string leftAlias, string rightAlias, IMetadataCache cache)
     {
         Guard.NotNull(on);
         if (on.Body is not BinaryExpression { NodeType: ExpressionType.Equal } equality

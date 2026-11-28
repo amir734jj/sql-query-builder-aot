@@ -1,0 +1,105 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Builders;
+
+using System.Linq.Expressions;
+using System.Reflection;
+using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.States;
+using SqlQueryBuilderAot.Utilities;
+
+/// <summary>Gets or sets the TypedInsertQueryBuilder value.</summary>
+/// <typeparam name="T">The t type.</typeparam>
+internal sealed class TypedInsertQueryBuilder<
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> :
+    IInsertQueryBuilder<T>, ISingleRowInsertQueryBuilder<T>, IInsertColumnsQueryBuilder<T>,
+    IMultiRowInsertQueryBuilder<T>, IInsertReturningQueryBuilder<T>
+{
+    private readonly QueryBuilderContext context;
+
+    private readonly StringInsertQueryBuilder builder;
+
+    private readonly List<PropertyInfo> properties = [];
+
+    private bool hasRows;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TypedInsertQueryBuilder{T}"/> class.
+    /// Initializes an INSERT builder for the mapped model.
+    /// </summary>
+    /// <param name="context">The context value.</param>
+    internal TypedInsertQueryBuilder(QueryBuilderContext context)
+    {
+        this.context = context;
+        this.builder = new StringInsertQueryBuilder(context);
+        this.builder.Into(ModelMetadata<T>.GetTableName(context.Cache));
+    }
+
+    /// <inheritdoc />
+    public IInsertColumnsQueryBuilder<T> Columns(params Expression<Func<T, object?>>[] properties)
+    {
+        Guard.NotNull(properties);
+        if (this.hasRows)
+        {
+            throw new InvalidOperationException("Insert columns cannot be changed after adding rows.");
+        }
+
+        var columns = properties.Select(property => ModelMetadata<T>.GetColumnName(property, this.context.Cache)).ToArray();
+        var selectedProperties = properties.Select(ModelMetadata<T>.GetProperty).ToArray();
+        this.builder.Columns(columns);
+        this.properties.AddRange(selectedProperties);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISingleRowInsertQueryBuilder<T> Value<TValue>(Expression<Func<T, TValue>> property, TValue value)
+    {
+        this.builder.Value(ModelMetadata<T>.GetColumnName(property, this.context.Cache), value);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IMultiRowInsertQueryBuilder<T> Values(IEnumerable<T> rows)
+    {
+        Guard.NotNull(rows);
+        if (this.properties.Count == 0)
+        {
+            throw new InvalidOperationException("Insert columns must be specified before adding rows.");
+        }
+
+        var values = rows.Select(row =>
+        {
+            Guard.NotNull(row);
+            return this.properties.Select(property => property.GetValue(row)).ToArray();
+        }).ToArray();
+        if (values.Length == 0)
+        {
+            throw new ArgumentException("At least one insert row is required.", nameof(rows));
+        }
+
+        foreach (var row in values)
+        {
+            this.builder.Values(row);
+        }
+
+        this.hasRows = true;
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IInsertReturningQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties)
+    {
+        Guard.NotNull(properties);
+        var columns = properties.Select(property => ModelMetadata<T>.GetColumnName(property, this.context.Cache)).ToArray();
+        this.builder.Returning(columns);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IBuiltQuery Build()
+    {
+        return this.builder.Build();
+    }
+}

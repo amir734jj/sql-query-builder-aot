@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -7,14 +11,15 @@ using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-namespace Core.Tests;
-
+/// <summary>Gets or sets the QueryFactoryTests value.</summary>
 public sealed class QueryFactoryTests
 {
+    /// <summary>Gets or sets the MetadataCacheRejectsNullFactoriesAndIncompatibleKeyTypes value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
-    public async Task InMemoryCacheRejectsNullFactoriesAndIncompatibleKeyTypes()
+    public async Task MetadataCacheRejectsNullFactoriesAndIncompatibleKeyTypes()
     {
-        var cache = new InMemoryQueryCache();
+        var cache = new InMemoryMetadataCache();
         await Assert.That(() => cache.GetOrAdd<object>("null", () => null!)).Throws<InvalidOperationException>();
         await Assert.That(() => cache.GetOrAdd<object>("null", () => new object())).Throws<InvalidOperationException>();
         var cached = cache.GetOrAdd("key", () => "first");
@@ -22,13 +27,19 @@ public sealed class QueryFactoryTests
         await Assert.That(() => cache.GetOrAdd("key", () => new System.Text.StringBuilder())).Throws<InvalidOperationException>();
     }
 
+    /// <summary>Gets or sets the NoCacheInvokesFactoryOnEveryCallAndWorksWithQueries value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NoCacheInvokesFactoryOnEveryCallAndWorksWithQueries()
     {
         var cache = new NoCacheQueryCache();
         var calls = 0;
-        var first = cache.GetOrAdd("key", () => new object());
-        var second = cache.GetOrAdd("key", () => { calls++; return new object(); });
+        var first = cache.GetOrAdd("key", () => new string(['v']));
+        var second = cache.GetOrAdd("key", () =>
+        {
+            calls++;
+            return new string(['v']);
+        });
         await Assert.That(ReferenceEquals(first, second)).IsFalse();
         await Assert.That(calls).IsEqualTo(1);
 
@@ -38,23 +49,238 @@ public sealed class QueryFactoryTests
         await Assert.That(factory.CreateSelect<CachedRow>().Select([row => row.Name]).Build().Sql).IsEqualTo(sql);
     }
 
+    /// <summary>Gets or sets the NoCacheRejectsInvalidInputsAndPropagatesFactoryErrors value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NoCacheRejectsInvalidInputsAndPropagatesFactoryErrors()
     {
         var cache = new NoCacheQueryCache();
-        await Assert.That(() => cache.GetOrAdd<object>(null!, () => new object())).Throws<ArgumentNullException>();
-        await Assert.That(() => cache.GetOrAdd<object>("key", null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => cache.GetOrAdd<object>("key", () => null!)).Throws<InvalidOperationException>();
-        await Assert.That(() => cache.GetOrAdd<object>("key", () => throw new ArgumentException("Factory failed.")))
+        await Assert.That(() => cache.GetOrAdd(null!, () => "value")).Throws<ArgumentNullException>();
+        await Assert.That(() => cache.GetOrAdd("key", null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => cache.GetOrAdd("key", () => null!)).Throws<InvalidOperationException>();
+        await Assert.That(() => cache.GetOrAdd("key", () => throw new ArgumentException("Factory failed.")))
             .Throws<ArgumentException>().WithMessage("Factory failed.");
     }
 
+    /// <summary>Gets or sets the SqlCacheReusesStatementsWithoutCachingParameters value.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task SqlCacheReusesStatementsWithoutCachingParameters()
+    {
+        var cache = new RecordingQueryCache();
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var first = factory.CreateSelect<CachedRow>().Select([row => row.Name])
+            .Where(row => row.Name, WhereOperator.Equal, "first-secret").Build();
+        var second = factory.CreateSelect<CachedRow>().Select([row => row.Name])
+            .Where(row => row.Name, WhereOperator.Equal, "second-secret").Build();
+
+        await Assert.That(ReferenceEquals(first.Sql, second.Sql)).IsTrue();
+        await Assert.That(cache.Keys.Count).IsEqualTo(2);
+        await Assert.That(cache.FactoryValues.Count).IsEqualTo(1);
+        await Assert.That(cache.Keys[0]).IsEqualTo(cache.Keys[1]);
+        await Assert.That(cache.Keys[0] == first.Sql).IsFalse();
+        await Assert.That(cache.Keys[0].Contains("secret")).IsFalse();
+        await Assert.That(cache.FactoryValues[0]).IsEqualTo(first.Sql);
+        await Assert.That(first.Sql.Contains("secret")).IsFalse();
+        await Assert.That(first.Parameters[0].Value).IsEqualTo("first-secret");
+        await Assert.That(second.Parameters[0].Value).IsEqualTo("second-secret");
+        await Assert.That(second.ToString()!.Contains("'second-secret'")).IsTrue();
+    }
+
+    /// <summary>Gets or sets the AllQueryBuildersCacheRenderedSql value.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task AllQueryBuildersCacheRenderedSql()
+    {
+        var cache = new RecordingQueryCache();
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        IBuiltQuery[] queries =
+        [
+            factory.CreateSelect().Select("Name").From("Rows").Where("Name", WhereOperator.Equal, "select-secret").Build(),
+            factory.CreateSelect<CachedRow>().Select(row => new { row.Name }).Build(),
+            factory.CreateInsert().Into("Rows").Value("Name", "insert-secret").Build(),
+            factory.CreateUpdate().Table("Rows").Set("Name", "update-secret").Where("Id", WhereOperator.Equal, 1).Build(),
+            factory.CreateDelete().From("Rows").Where("Name", WhereOperator.Equal, "delete-secret").Build(),
+            factory.CreateTable().Table("Rows").Column("Name", ColumnType.Text).Default("Name", "literal-default").Build(),
+        ];
+
+        await Assert.That(cache.Keys.Count).IsEqualTo(queries.Length);
+        for (var index = 0; index < queries.Length; index++)
+        {
+            await Assert.That(cache.Keys[index] == queries[index].Sql).IsFalse();
+            await Assert.That(cache.FactoryValues[index]).IsEqualTo(queries[index].Sql);
+        }
+
+        await Assert.That(cache.Keys.Take(5).All(key => !key.Contains("-secret"))).IsTrue();
+        await Assert.That(cache.Keys[5].Contains("'literal-default'")).IsTrue();
+    }
+
+    /// <summary>Tests cache separation for shapes, dialects, and literal defaults.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task SqlCacheSeparatesDifferentShapesAndDialects()
+    {
+        var cache = new RecordingQueryCache();
+        var sqlite = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var mysql = new SelectQueryBuilder(new MySqlDialect(), cache);
+        var first = sqlite.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.In, new[] { 1, 2 }).Build();
+        var same = sqlite.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.In, new[] { 3, 4 }).Build();
+        var differentLength = sqlite.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.In, new[] { 1 }).Build();
+        var nullValue = sqlite.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.Equal, null).Build();
+        var otherDialect = mysql.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.In, new[] { 5, 6 }).Build();
+        var firstDefault = sqlite.CreateTable().Table("Rows").Column("Name", ColumnType.Text).Default("Name", "A").Build();
+        var secondDefault = sqlite.CreateTable().Table("Rows").Column("Name", ColumnType.Text).Default("Name", "B").Build();
+
+        await Assert.That(cache.FactoryValues.Count).IsEqualTo(6);
+        await Assert.That(cache.Keys[0]).IsEqualTo(cache.Keys[1]);
+        await Assert.That(first.Sql).IsEqualTo(same.Sql);
+        await Assert.That(same.Parameters[0].Value).IsEqualTo(3);
+        await Assert.That(same.Parameters[1].Value).IsEqualTo(4);
+        await Assert.That(differentLength.Sql == first.Sql).IsFalse();
+        await Assert.That(nullValue.Sql.Contains("IS NULL")).IsTrue();
+        await Assert.That(otherDialect.Sql.Contains("`Rows`")).IsTrue();
+        await Assert.That(firstDefault.Sql.Contains("'A'")).IsTrue();
+        await Assert.That(secondDefault.Sql.Contains("'B'")).IsTrue();
+    }
+
+    /// <summary>Tests cached parameter offsets for identifiers resembling placeholders.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task CachedSqlPreservesParameterOffsetsAndCurrentValues()
+    {
+        var cache = new RecordingQueryCache();
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var first = factory.CreateUpdate().Table("@p0").Set("@p1", "first")
+            .Where("@p0", WhereOperator.Between, "a", "b").Build();
+        var second = factory.CreateUpdate().Table("@p0").Set("@p1", "second")
+            .Where("@p0", WhereOperator.Between, "c", "d").Build();
+
+        await Assert.That(cache.FactoryValues.Count).IsEqualTo(1);
+        await Assert.That(first.ToString()).IsEqualTo("UPDATE \"@p0\" SET \"@p1\" = 'first' WHERE \"@p0\" BETWEEN 'a' AND 'b'");
+        await Assert.That(second.ToString()).IsEqualTo("UPDATE \"@p0\" SET \"@p1\" = 'second' WHERE \"@p0\" BETWEEN 'c' AND 'd'");
+    }
+
+    /// <summary>Tests that cached schema preparation preserves MySQL validation order.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task CachedSchemasPreserveDialectValidationOrder()
+    {
+        IQueryCache[] caches = [new LruQueryCache(), new NoCacheQueryCache()];
+        foreach (var cache in caches)
+        {
+            var factory = new SelectQueryBuilder(new MySqlDialect(), cache);
+            var unsupported = factory.CreateTable().Table("Rows")
+                .Column("Zone", ColumnType.TimestampWithTimeZone)
+                .Default("Zone", new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            await Assert.That(() => unsupported.Build()).Throws<NotSupportedException>()
+                .WithMessage("MySQL does not support column type TimestampWithTimeZone.");
+
+            var invalidKey = factory.CreateTable().Table("Rows")
+                .Column("Name", ColumnType.Text).PrimaryKey("Name")
+                .Column("Zone", ColumnType.TimestampWithTimeZone)
+                .Default("Zone", new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            await Assert.That(() => invalidKey.Build()).Throws<NotSupportedException>()
+                .WithMessage("MySQL keys on TEXT or BLOB require an index prefix, which this builder does not support.");
+        }
+    }
+
+    /// <summary>Tests parameter ordering through cached projections and nested queries.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task CachedProjectionBindsFreshParametersInRenderOrder()
+    {
+        var cache = new RecordingQueryCache();
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        IBuiltQuery Build(int source, int outer) => factory.CreateSelect<CachedRow>()
+            .Where(row => row.Id, WhereOperator.GreaterThan, source)
+            .Select(row => new { Offset = row.Id + 10 })
+            .Where(row => row.Offset, WhereOperator.GreaterThan, outer).Build();
+
+        var first = Build(1, 2);
+        var second = Build(3, 4);
+        await Assert.That(cache.FactoryValues.Count).IsEqualTo(1);
+        await Assert.That(second.Sql).IsEqualTo(first.Sql);
+        await Assert.That(second.Parameters.Count).IsEqualTo(3);
+        await Assert.That(second.Parameters[0].Value).IsEqualTo(10);
+        await Assert.That(second.Parameters[1].Value).IsEqualTo(3);
+        await Assert.That(second.Parameters[2].Value).IsEqualTo(4);
+        await Assert.That(second.ToString()!.Contains("> 3")).IsTrue();
+        await Assert.That(second.ToString()!.Contains("> 4")).IsTrue();
+    }
+
+    /// <summary>Compares cached nested queries with freshly rendered queries.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task CachedNestedQueriesMatchUncachedRendering()
+    {
+        var cache = new RecordingQueryCache();
+        var cached = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var uncached = new SelectQueryBuilder(new SqliteDialect(), new NoCacheQueryCache());
+        static IBuiltQuery Build(SelectQueryBuilder factory, string outer, string inner) =>
+            factory.CreateSelect().Select("Id").From("Users", "u")
+                .Where("Name", WhereOperator.Equal, outer)
+                .WhereExists(sub => sub.From("Departments", "d").Where("Name", WhereOperator.Equal, inner)).Build();
+
+        Build(cached, "first", "initial");
+        var actual = Build(cached, "second", "changed");
+        var expected = Build(uncached, "second", "changed");
+        await Assert.That(cache.FactoryValues.Count).IsEqualTo(1);
+        await Assert.That(actual.Sql).IsEqualTo(expected.Sql);
+        await Assert.That(actual.ToString()).IsEqualTo(expected.ToString());
+        await Assert.That(actual.Parameters[0].Value).IsEqualTo("second");
+        await Assert.That(actual.Parameters[1].Value).IsEqualTo("changed");
+    }
+
+    /// <summary>Tests concurrent cache hits with distinct parameter values.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task ConcurrentCacheHitsKeepParametersSeparate()
+    {
+        var cache = new ConcurrentRecordingQueryCache();
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var queries = await Task.WhenAll(Enumerable.Range(0, 64).Select(id => Task.Run(() =>
+            factory.CreateSelect().Select("Id").From("Rows").Where("Id", WhereOperator.Equal, id).Build())));
+
+        await Assert.That(cache.Initializations).IsEqualTo(1);
+        for (var index = 0; index < queries.Length; index++)
+        {
+            await Assert.That(queries[index].Parameters[0].Value).IsEqualTo(index);
+        }
+    }
+
+    /// <summary>Tests caches that return equal but different SQL string instances.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task CopyingCacheStillBindsCurrentParameters()
+    {
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new CopyingQueryCache());
+        var first = factory.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.Equal, 1).Build();
+        var second = factory.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.Equal, 2).Build();
+        await Assert.That(second.Sql).IsEqualTo(first.Sql);
+        await Assert.That(second.Parameters[0].Value).IsEqualTo(2);
+        await Assert.That(second.ToString()!.Contains("= 2")).IsTrue();
+    }
+
+    /// <summary>Tests that potentially mutable custom dialects bypass SQL caching.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task CustomDialectsBypassSqlCache()
+    {
+        var cache = new RecordingQueryCache();
+        var factory = new SelectQueryBuilder(new FailingLiteralDialect(), cache);
+        factory.CreateSelect().Select("Id").From("Rows").Build();
+        factory.CreateSelect().Select("Id").From("Rows").Build();
+        await Assert.That(cache.Keys.Count).IsEqualTo(0);
+    }
+
+    /// <summary>Gets or sets the SharedCacheKeepsModelsAndQueryValuesSeparate value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SharedCacheKeepsModelsAndQueryValuesSeparate()
     {
         var cache = new CountingCache();
-        var sqlite = new SelectQueryBuilder(new SqliteDialect(), cache);
-        var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), cache);
+        var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
+        var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache(), cache);
         var first = sqlite.CreateSelect<CachedRow>().Select([row => row.Name])
             .Where(row => row.Name, WhereOperator.Equal, "First").Build();
         var other = sqlite.CreateSelect<OtherRow>().Select([row => row.Name]).Build();
@@ -73,12 +299,33 @@ public sealed class QueryFactoryTests
             "SELECT \"display_name\" FROM \"cache_rows\" WHERE \"display_name\" = 'First'");
     }
 
+    /// <summary>Gets or sets the SharedCacheSeparatesModelsWithTheSameShortName value.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task SharedCacheSeparatesModelsWithTheSameShortName()
+    {
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+        var first = factory.CreateSelect<FirstModels.Row>().Select([row => row.Value]).Build().Sql;
+        var second = factory.CreateSelect<SecondModels.Row>().Select([row => row.Value]).Build().Sql;
+        var firstSchema = factory.CreateTable<FirstModels.Row>().Build().Sql;
+        var secondSchema = factory.CreateTable<SecondModels.Row>().Build().Sql;
+
+        await Assert.That(first).IsEqualTo("SELECT \"first_value\" FROM \"first_rows\"");
+        await Assert.That(second).IsEqualTo("SELECT \"second_value\" FROM \"second_rows\"");
+        await Assert.That(firstSchema.Contains("\"first_value\"")).IsTrue();
+        await Assert.That(secondSchema.Contains("\"second_value\"")).IsTrue();
+        await Assert.That(factory.CreateSelect<FirstModels.Row>().Select([row => row.Value]).Build().Sql).IsEqualTo(first);
+        await Assert.That(factory.CreateTable<SecondModels.Row>().Build().Sql).IsEqualTo(secondSchema);
+    }
+
+    /// <summary>Gets or sets the CachedSchemasStayIsolatedFromOverridesAndDialects value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CachedSchemasStayIsolatedFromOverridesAndDialects()
     {
         var cache = new CountingCache();
-        var sqlite = new SelectQueryBuilder(new SqliteDialect(), cache);
-        var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), cache);
+        var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
+        var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache(), cache);
         var original = sqlite.CreateTable<CachedRow>().Build();
         var initialized = cache.Initializations;
         var bytes = new byte[] { 3, 4 };
@@ -100,11 +347,13 @@ public sealed class QueryFactoryTests
         await Assert.That(sqlite.CreateTable<CachedRow>().Build().Sql).IsEqualTo(original.Sql);
     }
 
+    /// <summary>Gets or sets the ConcurrentQueriesInitializeModelMetadataOnce value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ConcurrentQueriesInitializeModelMetadataOnce()
     {
         var cache = new CountingCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
         var queries = await Task.WhenAll(Enumerable.Range(0, 64).Select(id => Task.Run(() =>
             factory.CreateSelect<CachedRow>().Select([row => row.Id])
                 .Where(row => row.Id, WhereOperator.Equal, id).Build())));
@@ -116,11 +365,13 @@ public sealed class QueryFactoryTests
         }
     }
 
+    /// <summary>Gets or sets the WarmMetadataStillRejectsInvalidSelectorsAndPreservesExceptionTypes value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task WarmMetadataStillRejectsInvalidSelectorsAndPreservesExceptionTypes()
     {
         var cache = new CountingCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
         factory.CreateSelect<CachedRow>().Select([row => row.Id]).Build();
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select(row => row.Id + 1)).Throws<ArgumentException>();
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select([row => row.Ignored])).Throws<ArgumentException>();
@@ -131,10 +382,12 @@ public sealed class QueryFactoryTests
         await Assert.That(() => factory.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the EveryBuilderPropagatesBuildFailures value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task EveryBuilderPropagatesBuildFailures()
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
         Func<IBuiltQuery>[] failures =
         [
             () => factory.CreateSelect().Build(),
@@ -146,7 +399,7 @@ public sealed class QueryFactoryTests
             () => ((IDeleteReadyQueryBuilder)factory.CreateDelete().From("Rows")).Build(),
             () => ((IDeleteReadyQueryBuilder<CachedRow>)factory.CreateDelete<CachedRow>()).Build(),
             () => ((ICreateTableReadyQueryBuilder)factory.CreateTable().Table("Rows")).Build(),
-            () => factory.CreateTable<CachedRow>().AutoIncrement(row => row.Name).Build()
+            () => factory.CreateTable<CachedRow>().AutoIncrement(row => row.Name).Build(),
         ];
         foreach (var build in failures)
         {
@@ -154,11 +407,13 @@ public sealed class QueryFactoryTests
         }
     }
 
+    /// <summary>Gets or sets the RendererExceptionsArePropagatedUnchanged value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task RendererExceptionsArePropagatedUnchanged()
     {
         var dialect = new FailingLiteralDialect();
-        var factory = new SelectQueryBuilder(dialect, new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
         var builder = factory.CreateTable().Table("Rows").Column("Name", ColumnType.Text)
             .Default("Name", "secret-default");
         NotSupportedException? caught = null;
@@ -174,79 +429,213 @@ public sealed class QueryFactoryTests
         await Assert.That(ReferenceEquals(caught, dialect.Failure)).IsTrue();
     }
 
-    private sealed class CountingCache : IQueryCache
+    /// <summary>Gets or sets the FirstModels value.</summary>
+    private static class FirstModels
     {
-        private readonly InMemoryQueryCache _inner = new();
-        private int _initializations;
-        internal int Initializations => Volatile.Read(ref _initializations);
-
-        public T GetOrAdd<T>(object key, Func<T> valueFactory) where T : class
+        /// <summary>Gets or sets the Row value.</summary>
+        [Table("first_rows")]
+        internal sealed class Row
         {
-            return _inner.GetOrAdd(key, () =>
+            /// <summary>Gets or sets the Value value.</summary>
+            [Column("first_value")]
+            public int Value { get; set; }
+        }
+    }
+
+    /// <summary>Gets or sets the SecondModels value.</summary>
+    private static class SecondModels
+    {
+        /// <summary>Gets or sets the Row value.</summary>
+        [Table("second_rows")]
+        internal sealed class Row
+        {
+            /// <summary>Gets or sets the Value value.</summary>
+            [Column("second_value")]
+            public int Value { get; set; }
+        }
+    }
+
+    /// <summary>Returns a copy of each cached SQL string.</summary>
+    private sealed class CopyingQueryCache : IQueryCache
+    {
+        private readonly LruQueryCache inner = new();
+
+        /// <inheritdoc />
+        public string GetOrAdd(string key, Func<string> valueFactory)
+        {
+            return new string(this.inner.GetOrAdd(key, valueFactory).ToCharArray());
+        }
+    }
+
+    /// <summary>Records query-cache lookups and factory results.</summary>
+    private sealed class RecordingQueryCache : IQueryCache
+    {
+        private readonly LruQueryCache inner = new();
+
+        /// <summary>Gets the Keys value.</summary>
+        internal List<string> Keys { get; } = [];
+
+        /// <summary>Gets the FactoryValues value.</summary>
+        internal List<string> FactoryValues { get; } = [];
+
+        /// <summary>Gets or sets the GetOrAdd value.</summary>
+        /// <param name="key">The key value.</param>
+        /// <param name="valueFactory">The value factory value.</param>
+        /// <returns>The operation result.</returns>
+        public string GetOrAdd(string key, Func<string> valueFactory)
+        {
+            this.Keys.Add(key);
+            return this.inner.GetOrAdd(key, () =>
             {
-                Interlocked.Increment(ref _initializations);
+                var value = valueFactory();
+                this.FactoryValues.Add(value);
+                return value;
+            });
+        }
+    }
+
+    /// <summary>Counts SQL initializations across concurrent lookups.</summary>
+    private sealed class ConcurrentRecordingQueryCache : IQueryCache
+    {
+        private readonly LruQueryCache inner = new();
+        private int initializations;
+
+        /// <summary>Gets the number of SQL initializations.</summary>
+        internal int Initializations => Volatile.Read(ref this.initializations);
+
+        /// <inheritdoc />
+        public string GetOrAdd(string key, Func<string> valueFactory)
+        {
+            return this.inner.GetOrAdd(key, () =>
+            {
+                Interlocked.Increment(ref this.initializations);
                 return valueFactory();
             });
         }
     }
 
-    private sealed class FailingLiteralDialect : ISqlDialect
+    /// <summary>Gets or sets the CountingCache value.</summary>
+    private sealed class CountingCache : IMetadataCache
     {
-        private readonly SqliteDialect _sqlite = new();
-        internal NotSupportedException Failure { get; } = new("secret-default");
-        public string QuoteIdentifier(string identifier)
+        private readonly InMemoryMetadataCache inner = new();
+
+        private int initializations;
+
+        /// <summary>Gets the Initializations value.</summary>
+        internal int Initializations => Volatile.Read(ref this.initializations);
+
+        /// <summary>Gets or sets the GetOrAdd value.</summary>
+        /// <param name="key">The key value.</param>
+        /// <param name="valueFactory">The value factory value.</param>
+        /// <typeparam name="T">The t type.</typeparam>
+        /// <returns>The operation result.</returns>
+        public T GetOrAdd<T>(string key, Func<T> valueFactory)
+            where T : class
         {
-            return _sqlite.QuoteIdentifier(identifier);
+            return this.inner.GetOrAdd(key, () =>
+            {
+                Interlocked.Increment(ref this.initializations);
+                return valueFactory();
+            });
         }
-
-        public string GetParameterName(int index)
-        {
-            return _sqlite.GetParameterName(index);
-        }
-
-        public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
-        {
-            return _sqlite.GetColumnType(type, length, precision, scale);
-        }
-
-        public string FormatLiteral(object? value)
-        {
-            throw Failure;
-        }
-
-        public string AutoIncrementClause => _sqlite.AutoIncrementClause;
-
-        public bool AutoIncrementIncludesPrimaryKey => _sqlite.AutoIncrementIncludesPrimaryKey;
     }
 
+    /// <summary>Gets or sets the FailingLiteralDialect value.</summary>
+    private sealed class FailingLiteralDialect : ISqlDialect
+    {
+        private readonly SqliteDialect sqlite = new();
+
+        /// <summary>Gets the AutoIncrementClause value.</summary>
+        public string AutoIncrementClause => this.sqlite.AutoIncrementClause;
+
+        /// <summary>Gets a value indicating whether gets or sets the AutoIncrementIncludesPrimaryKey value.</summary>
+        public bool AutoIncrementIncludesPrimaryKey => this.sqlite.AutoIncrementIncludesPrimaryKey;
+
+        /// <summary>Gets the Failure value.</summary>
+        internal NotSupportedException Failure { get; } = new("secret-default");
+
+        /// <summary>Gets or sets the QuoteIdentifier value.</summary>
+        /// <param name="identifier">The identifier value.</param>
+        /// <returns>The operation result.</returns>
+        public string QuoteIdentifier(string identifier)
+        {
+            return this.sqlite.QuoteIdentifier(identifier);
+        }
+
+        /// <summary>Gets or sets the GetParameterName value.</summary>
+        /// <param name="index">The index value.</param>
+        /// <returns>The operation result.</returns>
+        public string GetParameterName(int index)
+        {
+            return this.sqlite.GetParameterName(index);
+        }
+
+        /// <summary>Gets or sets the GetColumnType value.</summary>
+        /// <param name="type">The type value.</param>
+        /// <param name="length">The length value.</param>
+        /// <param name="precision">The precision value.</param>
+        /// <param name="scale">The scale value.</param>
+        /// <returns>The operation result.</returns>
+        public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
+        {
+            return this.sqlite.GetColumnType(type, length, precision, scale);
+        }
+
+        /// <summary>Gets or sets the FormatLiteral value.</summary>
+        /// <param name="value">The value value.</param>
+        /// <returns>The operation result.</returns>
+        public string FormatLiteral(object? value)
+        {
+            throw this.Failure;
+        }
+    }
+
+    /// <summary>Gets or sets the CachedRow value.</summary>
     [Table("cache_rows")]
     private sealed class CachedRow
     {
-        [Key, Column("row_id")]
+        /// <summary>Gets or sets the Id value.</summary>
+        [Key]
+        [Column("row_id")]
         public int Id { get; set; }
-        [Required, StringLength(100), Column("display_name"), DefaultValue("Original")]
-        public string Name { get; set; } = "";
+
+        /// <summary>Gets or sets the Name value.</summary>
+        [Required]
+        [StringLength(100)]
+        [Column("display_name")]
+        [DefaultValue("Original")]
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets the Data value.</summary>
         [DefaultValue(new byte[] { 1, 2 })]
         public byte[]? Data { get; set; }
+
+        /// <summary>Gets or sets the Ignored value.</summary>
         [NotMapped]
         public object? Ignored { get; set; }
     }
 
+    /// <summary>Gets or sets the OtherRow value.</summary>
     [Table("other_rows")]
     private sealed class OtherRow
     {
+        /// <summary>Gets or sets the Name value.</summary>
         [Column("other_name")]
-        public string Name { get; set; } = "";
+        public string Name { get; set; } = string.Empty;
     }
 
+    /// <summary>Gets or sets the SchemaRow value.</summary>
     [Table("Rows", Schema = "unsupported")]
     private sealed class SchemaRow
     {
+        /// <summary>Gets or sets the Id value.</summary>
         public int Id { get; set; }
     }
 
+    /// <summary>Gets or sets the UnsupportedRow value.</summary>
     private sealed class UnsupportedRow
     {
+        /// <summary>Gets or sets the Value value.</summary>
         public object? Value { get; set; }
     }
 }

@@ -1,12 +1,15 @@
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Utilities;
+// This file is part of SqlQueryBuilderAot.
 
 namespace SqlQueryBuilderAot.Caching;
 
+using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Utilities;
+
+/// <summary>Calls the factory on every request without storing query SQL.</summary>
 public sealed class NoCacheQueryCache : IQueryCache
 {
     /// <inheritdoc />
-    public T GetOrAdd<T>(object key, Func<T> valueFactory) where T : class
+    public string GetOrAdd(string key, Func<string> valueFactory)
     {
         Guard.NotNull(key);
         Guard.NotNull(valueFactory);

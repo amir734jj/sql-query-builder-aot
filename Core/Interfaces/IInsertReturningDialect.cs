@@ -1,3 +1,5 @@
+// This file is part of SqlQueryBuilderAot.
+
 namespace SqlQueryBuilderAot.Interfaces;
 
 /// <summary>

@@ -1,18 +1,22 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Interfaces;
+
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 
-namespace SqlQueryBuilderAot.Interfaces;
-
 /// <summary>
 /// Starts a DELETE statement by selecting its table.
 /// </summary>
-/// <example><c>DELETE FROM "Users" WHERE "Id" = @p0</c></example>
+/// <example><c>DELETE FROM "Users" WHERE "Id" = @p0</c>.</example>
 public interface IDeleteQueryBuilder
 {
     /// <summary>
     /// Specifies the table to delete rows from.
     /// </summary>
+    /// <param name="table">The table from which rows will be deleted.</param>
+    /// <returns>A builder for specifying the rows to delete.</returns>
     IDeleteFilterQueryBuilder From(string table);
 }
 
@@ -24,30 +28,58 @@ public interface IDeleteFilterQueryBuilder
     /// <summary>
     /// Adds a condition using AND, for example <c>WHERE "Id" = @p0</c>.
     /// </summary>
+    /// <param name="column">The column to compare.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The comparison value, or lower bound for BETWEEN.</param>
+    /// <param name="upperBound">The upper bound for BETWEEN, when required.</param>
+    /// <returns>A builder with the added condition.</returns>
     IDeleteReadyQueryBuilder Where(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
+
     /// <summary>
     /// Adds a condition using AND.
     /// </summary>
+    /// <param name="column">The column to compare.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The comparison value, or lower bound for BETWEEN.</param>
+    /// <param name="upperBound">The upper bound for BETWEEN, when required.</param>
+    /// <returns>A builder with the added condition.</returns>
     IDeleteReadyQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
+
     /// <summary>
     /// Adds a condition using OR.
     /// </summary>
+    /// <param name="column">The column to compare.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The comparison value, or lower bound for BETWEEN.</param>
+    /// <param name="upperBound">The upper bound for BETWEEN, when required.</param>
+    /// <returns>A builder with the added condition.</returns>
     IDeleteReadyQueryBuilder OrWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
+
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">Configures the grouped conditions.</param>
+    /// <returns>A builder with the added condition group.</returns>
     IDeleteReadyQueryBuilder Where(Action<IWhereGroup> configure);
+
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">Configures the grouped conditions.</param>
+    /// <returns>A builder with the added condition group.</returns>
     IDeleteReadyQueryBuilder AndWhere(Action<IWhereGroup> configure);
+
     /// <summary>
     /// Adds a parenthesized condition group using OR.
     /// </summary>
+    /// <param name="configure">Configures the grouped conditions.</param>
+    /// <returns>A builder with the added condition group.</returns>
     IDeleteReadyQueryBuilder OrWhere(Action<IWhereGroup> configure);
+
     /// <summary>
     /// Explicitly permits a DELETE without a WHERE clause.
     /// </summary>
+    /// <returns>A builder that permits deleting all rows.</returns>
     IDeleteReadyQueryBuilder AllowAllRows();
 }
 
@@ -59,13 +91,15 @@ public interface IDeleteReadyQueryBuilder : IDeleteFilterQueryBuilder
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }
 
 /// <summary>
 /// Starts a DELETE for the table mapped to <typeparamref name="T"/>.
 /// </summary>
-/// <example><c>DELETE FROM "Users" WHERE "Id" = @p0</c></example>
+/// <example><c>DELETE FROM "Users" WHERE "Id" = @p0</c>.</example>
+/// <typeparam name="T">The model mapped to the table.</typeparam>
 public interface IDeleteQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDeleteFilterQueryBuilder<T>
 {
@@ -74,50 +108,93 @@ public interface IDeleteQueryBuilder<
 /// <summary>
 /// Specifies which rows a typed DELETE may affect.
 /// </summary>
+/// <typeparam name="T">The model mapped to the table.</typeparam>
 public interface IDeleteFilterQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Adds a property condition using AND, for example <c>WHERE "Id" = @p0</c>.
     /// </summary>
-    IDeleteReadyQueryBuilder<T> Where<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null);
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">Selects the property to compare.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The comparison value, or lower bound for BETWEEN.</param>
+    /// <param name="upperBound">The upper bound for BETWEEN, when required.</param>
+    /// <returns>A builder with the added condition.</returns>
+    IDeleteReadyQueryBuilder<T> Where<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null);
+
     /// <summary>
     /// Adds a property condition using AND.
     /// </summary>
-    IDeleteReadyQueryBuilder<T> AndWhere<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null);
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">Selects the property to compare.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The comparison value, or lower bound for BETWEEN.</param>
+    /// <param name="upperBound">The upper bound for BETWEEN, when required.</param>
+    /// <returns>A builder with the added condition.</returns>
+    IDeleteReadyQueryBuilder<T> AndWhere<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null);
+
     /// <summary>
     /// Adds a property condition using OR.
     /// </summary>
-    IDeleteReadyQueryBuilder<T> OrWhere<TValue>(Expression<Func<T, TValue>> property,
-        WhereOperator @operator, object? value = null, object? upperBound = null);
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">Selects the property to compare.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The comparison value, or lower bound for BETWEEN.</param>
+    /// <param name="upperBound">The upper bound for BETWEEN, when required.</param>
+    /// <returns>A builder with the added condition.</returns>
+    IDeleteReadyQueryBuilder<T> OrWhere<TValue>(
+        Expression<Func<T, TValue>> property,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null);
+
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">Configures the grouped conditions.</param>
+    /// <returns>A builder with the added condition group.</returns>
     IDeleteReadyQueryBuilder<T> Where(Action<IWhereGroup<T>> configure);
+
     /// <summary>
     /// Adds a parenthesized condition group using AND.
     /// </summary>
+    /// <param name="configure">Configures the grouped conditions.</param>
+    /// <returns>A builder with the added condition group.</returns>
     IDeleteReadyQueryBuilder<T> AndWhere(Action<IWhereGroup<T>> configure);
+
     /// <summary>
     /// Adds a parenthesized condition group using OR.
     /// </summary>
+    /// <param name="configure">Configures the grouped conditions.</param>
+    /// <returns>A builder with the added condition group.</returns>
     IDeleteReadyQueryBuilder<T> OrWhere(Action<IWhereGroup<T>> configure);
+
     /// <summary>
     /// Explicitly permits a DELETE without a WHERE clause.
     /// </summary>
+    /// <returns>A builder that permits deleting all rows.</returns>
     IDeleteReadyQueryBuilder<T> AllowAllRows();
 }
 
 /// <summary>
 /// Builds a typed DELETE after a filter or explicit all-rows permission.
 /// </summary>
+/// <typeparam name="T">The model mapped to the table.</typeparam>
 public interface IDeleteReadyQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDeleteFilterQueryBuilder<T>
 {
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
+    /// <returns>The rendered query and its parameters.</returns>
     IBuiltQuery Build();
 }

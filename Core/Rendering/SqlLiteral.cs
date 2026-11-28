@@ -1,14 +1,19 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Rendering;
+
 using System.Globalization;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Rendering;
-
+/// <summary>Gets or sets the SqlLiteral value.</summary>
 internal static class SqlLiteral
 {
     /// <summary>
     /// Quotes and escapes a SQL string literal.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="value">The value value.</param>
     internal static string Quote(string value)
     {
         return $"'{value.Replace("'", "''")}'";
@@ -17,6 +22,8 @@ internal static class SqlLiteral
     /// <summary>
     /// Formats a supported scalar value as a SQL literal.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="value">The value value.</param>
     internal static string Format(object? value)
     {
         return value switch
@@ -43,13 +50,15 @@ internal static class SqlLiteral
                     or decimal =>
                 number.ToString(null, CultureInfo.InvariantCulture),
             _ => throw new NotSupportedException(
-                $"Values of type '{value.GetType().Name}' are not supported as SQL defaults.")
+                $"Values of type '{value.GetType().Name}' are not supported as SQL defaults."),
         };
     }
 
     /// <summary>
     /// Formats a text value as a SQL literal, rejecting unsupported characters.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="value">The value value.</param>
     internal static string QuoteText(string value)
     {
         if (value.Contains('\0'))

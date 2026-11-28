@@ -1,16 +1,22 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Rendering;
+
 using System.Globalization;
 using System.Text;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Rendering;
-
+/// <summary>Gets or sets the SqlDebugView value.</summary>
 internal static class SqlDebugView
 {
     /// <summary>
     /// Replaces parameter placeholders with diagnostic values at their recorded offsets.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
     internal static string Format(string sql, IReadOnlyList<QueryParameter> parameters)
     {
         if (parameters.Count == 0)
@@ -33,6 +39,8 @@ internal static class SqlDebugView
     /// <summary>
     /// Formats a parameter value for a diagnostic SQL preview.
     /// </summary>
+    /// <param name="value">The value value.</param>
+    /// <returns>The operation result.</returns>
     private static string FormatValue(object value)
     {
         return value switch
@@ -59,13 +67,15 @@ internal static class SqlDebugView
                     or decimal =>
                 number.ToString(null, CultureInfo.InvariantCulture),
             _ => throw new NotSupportedException(
-                $"Values of type {value.GetType().Name} are not supported in SQL debug previews.")
+                $"Values of type {value.GetType().Name} are not supported in SQL debug previews."),
         };
     }
 
     /// <summary>
     /// Quotes a string for a diagnostic SQL preview.
     /// </summary>
+    /// <param name="value">The value value.</param>
+    /// <returns>The operation result.</returns>
     private static string Quote(string value)
     {
         return SqlLiteral.Quote(value);

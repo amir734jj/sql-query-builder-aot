@@ -1,13 +1,20 @@
-using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Models;
+// This file is part of SqlQueryBuilderAot.
 
 namespace SqlQueryBuilderAot.Utilities;
 
+using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Models;
+
+/// <summary>Gets or sets the AggregateExpression value.</summary>
 internal static class AggregateExpression
 {
     /// <summary>
     /// Creates a validated aggregate expression with an optional alias.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="function">The function value.</param>
+    /// <param name="column">The column value.</param>
+    /// <param name="alias">The alias value.</param>
     internal static SqlExpression Create(AggregateFunction function, ColumnReference? column, string? alias = null)
     {
         _ = Keyword(function);
@@ -32,6 +39,8 @@ internal static class AggregateExpression
     /// <summary>
     /// Returns the SQL keyword for an aggregate function.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="function">The function value.</param>
     internal static string Keyword(AggregateFunction function)
     {
         return function switch
@@ -41,7 +50,7 @@ internal static class AggregateExpression
             AggregateFunction.Average => "AVG",
             AggregateFunction.Min => "MIN",
             AggregateFunction.Max => "MAX",
-            _ => throw new ArgumentOutOfRangeException(nameof(function), function, "Unknown aggregate function.")
+            _ => throw new ArgumentOutOfRangeException(nameof(function), function, "Unknown aggregate function."),
         };
     }
 }

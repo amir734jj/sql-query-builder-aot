@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Utilities;
+
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -8,17 +12,22 @@ using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 
-namespace SqlQueryBuilderAot.Utilities;
-
+/// <summary>Gets or sets the ModelSchema value.</summary>
+/// <typeparam name="T">The t type.</typeparam>
 internal static class ModelSchema<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    // Distinct runtime types can share an assembly-qualified name across load contexts.
+    private static readonly string CacheKey = "SqlQueryBuilderAot.ModelSchema:" + Guid.NewGuid().ToString("N");
+
     /// <summary>
     /// Applies the cached or inferred model schema to a CREATE TABLE builder.
     /// </summary>
-    internal static void Configure(StringCreateTableQueryBuilder builder, IQueryCache cache)
+    /// <param name="builder">The builder value.</param>
+    /// <param name="cache">The cache value.</param>
+    internal static void Configure(StringCreateTableQueryBuilder builder, IMetadataCache cache)
     {
-        var schema = cache.GetOrAdd(typeof(ModelSchema<T>), () => Infer(cache));
+        var schema = cache.GetOrAdd(CacheKey, () => Infer(cache));
         builder.Table(schema.Table);
         foreach (var column in schema.Columns)
         {
@@ -43,7 +52,9 @@ internal static class ModelSchema<
     /// <summary>
     /// Infers columns, defaults, and keys from model properties and attributes.
     /// </summary>
-    private static InferredTableSchema Infer(IQueryCache cache)
+    /// <param name="cache">The cache value.</param>
+    /// <returns>The operation result.</returns>
+    private static InferredTableSchema Infer(IMetadataCache cache)
     {
         var table = ModelMetadata<T>.GetTableName(cache);
         var columns = new List<ColumnDefinition>();
@@ -76,8 +87,13 @@ internal static class ModelSchema<
             }
 
             var columnType = InferType(type);
-            var column = new ColumnDefinition(name, columnType, nullable, length,
-                type == typeof(ulong) ? 20 : null, type == typeof(ulong) ? 0 : null);
+            var column = new ColumnDefinition(
+                name,
+                columnType,
+                nullable,
+                length,
+                type == typeof(ulong) ? 20 : null,
+                type == typeof(ulong) ? 0 : null);
             ColumnDefinitionValidator.Validate(column);
             if (primaryKey)
             {
@@ -104,7 +120,7 @@ internal static class ModelSchema<
                 column = column with
                 {
                     HasDefault = true,
-                    DefaultValue = defaultValue.Value is byte[] bytes ? bytes.ToArray() : defaultValue.Value
+                    DefaultValue = defaultValue.Value is byte[] bytes ? bytes.ToArray() : defaultValue.Value,
                 };
             }
 
@@ -117,6 +133,8 @@ internal static class ModelSchema<
     /// <summary>
     /// Maps a supported scalar model type to a portable column type.
     /// </summary>
+    /// <param name="type">The type value.</param>
+    /// <returns>The operation result.</returns>
     private static ColumnType InferType(Type type)
     {
         if (type.IsEnum)

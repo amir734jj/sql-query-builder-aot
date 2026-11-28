@@ -1,18 +1,27 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Utilities;
+
 using System.Linq.Expressions;
 using System.Reflection;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 
-namespace SqlQueryBuilderAot.Utilities;
-
+/// <summary>Gets or sets the ProjectionParser value.</summary>
+/// <typeparam name="T">The t type.</typeparam>
 internal static class ProjectionParser<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
     /// Converts an object projection into aliased SQL expressions.
     /// </summary>
-    internal static SqlExpression[] Parse<TResult>(Expression<Func<T, TResult>> projection, IQueryCache cache, ISqlDialect dialect)
+    /// <returns>The operation result.</returns>
+    /// <param name="projection">The projection value.</param>
+    /// <param name="cache">The cache value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    /// <typeparam name="TResult">The tresult type.</typeparam>
+    internal static SqlExpression[] Parse<TResult>(Expression<Func<T, TResult>> projection, IMetadataCache cache, ISqlDialect dialect)
     {
         IEnumerable<(MemberInfo Member, Expression Value)> bindings = projection.Body switch
         {
@@ -22,7 +31,7 @@ internal static class ProjectionParser<
                 init.Bindings.Select(binding => binding is MemberAssignment assignment
                     ? (assignment.Member, assignment.Expression)
                     : throw new ArgumentException("Only property assignments are supported in projections.")),
-            _ => throw new ArgumentException("Use an anonymous object or object initializer for a typed projection.", nameof(projection))
+            _ => throw new ArgumentException("Use an anonymous object or object initializer for a typed projection.", nameof(projection)),
         };
         var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<SqlExpression>();
@@ -35,12 +44,14 @@ internal static class ProjectionParser<
             }
 
             var directProperty = value is MemberExpression
-                || value is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
+                || (value is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
                     && (conversion.Type == typeof(object)
-                        || Nullable.GetUnderlyingType(conversion.Type) == conversion.Operand.Type);
+                        || Nullable.GetUnderlyingType(conversion.Type) == conversion.Operand.Type));
             if (!directProperty)
             {
-                result.Add(new SqlExpression(null, Alias: member.Name,
+                result.Add(new SqlExpression(
+                    null,
+                    Alias: member.Name,
                     Arithmetic: ArithmeticProjection<T>.Parse(value, projection.Parameters[0], cache, dialect)));
             }
             else

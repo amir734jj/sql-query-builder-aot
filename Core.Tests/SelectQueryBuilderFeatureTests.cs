@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
@@ -6,10 +10,13 @@ using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-namespace Core.Tests;
-
 public sealed partial class SelectQueryBuilderTests
 {
+    /// <summary>Gets or sets the CorrelatedColumnComparisonsSupportAllOperators value.</summary>
+    /// <param name="op">The op value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expected">The expected value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(WhereOperator.Equal, "=", "1")]
     [Arguments(WhereOperator.NotEqual, "<>", "1,2")]
@@ -29,10 +36,16 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, query);
         await using var reader = await command.ExecuteReaderAsync();
         var ids = new List<int>();
-        while (reader.Read()) ids.Add(reader.GetInt32(0));
+        while (reader.Read())
+        {
+            ids.Add(reader.GetInt32(0));
+        }
+
         await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
     }
 
+    /// <summary>Gets or sets the GroupedExistsAlternativesPreserveOrSemantics value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task GroupedExistsAlternativesPreserveOrSemantics()
     {
@@ -54,11 +67,17 @@ public sealed partial class SelectQueryBuilderTests
             SetQuery(command, query);
             await using var reader = await command.ExecuteReaderAsync();
             var ids = new List<int>();
-            while (reader.Read()) ids.Add(reader.GetInt32(0));
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt32(0));
+            }
+
             await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
         }
     }
 
+    /// <summary>Gets or sets the JoinedFiltersSupportNestedGroupsAndMappedSources value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task JoinedFiltersSupportNestedGroupsAndMappedSources()
     {
@@ -76,6 +95,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(1);
     }
 
+    /// <summary>Gets or sets the NameBasedExistsAlternativesWorkInsideAndOutsideGroups value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NameBasedExistsAlternativesWorkInsideAndOutsideGroups()
     {
@@ -93,10 +114,16 @@ public sealed partial class SelectQueryBuilderTests
         SetQuery(command, query);
         await using var reader = await command.ExecuteReaderAsync();
         var ids = new List<int>();
-        while (reader.Read()) ids.Add(reader.GetInt32(0));
+        while (reader.Read())
+        {
+            ids.Add(reader.GetInt32(0));
+        }
+
         await Assert.That(string.Join(",", ids)).IsEqualTo("1,2");
     }
 
+    /// <summary>Gets or sets the GroupedQueriesRejectInvalidHavingAndExistsShapes value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task GroupedQueriesRejectInvalidHavingAndExistsShapes()
     {
@@ -109,6 +136,11 @@ public sealed partial class SelectQueryBuilderTests
             .OrderBy(user => user.Name).Build()).Throws<InvalidOperationException>();
     }
 
+    /// <summary>Gets or sets the ScalarSubqueryComparisonOperatorsExecute value.</summary>
+    /// <param name="op">The op value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expected">The expected value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(WhereOperator.Equal, "=", "2")]
     [Arguments(WhereOperator.NotEqual, "<>", "1")]
@@ -132,33 +164,50 @@ public sealed partial class SelectQueryBuilderTests
             SetQuery(command, query);
             await using var reader = await command.ExecuteReaderAsync();
             var ids = new List<int>();
-            while (reader.Read()) ids.Add(reader.GetInt32(0));
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt32(0));
+            }
+
             await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
         }
     }
 
+    /// <summary>Gets or sets the SubqueryPredicatesComposeWithOrAndGroups value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SubqueryPredicatesComposeWithOrAndGroups()
     {
         var typed = Queries.CreateSelect<UserRow>().Select([user => user.Id])
             .Where(user => user.Name, WhereOperator.Equal, "Grace")
-            .WhereSubquery<DepartmentRow>(user => user.DepartmentId, WhereOperator.Equal,
+            .WhereSubquery<DepartmentRow>(
+                user => user.DepartmentId,
+                WhereOperator.Equal,
                 sub => sub.Select([department => department.Id]).Where(department => department.Name, WhereOperator.Equal, "Engineering"),
-                (user, department) => user.DepartmentId == department.Id, or: true)
+                (user, department) => user.DepartmentId == department.Id,
+                or: true)
             .OrderBy(user => user.Id).Build();
         var named = Queries.CreateSelect().Select("Id").From("Users")
             .Where("Name", WhereOperator.Equal, "Grace")
-            .WhereInSubquery("department_id", sub => sub.Select("department_key").From("Departments")
-                .Where("label", WhereOperator.Equal, "Engineering"), or: true)
+            .WhereInSubquery(
+                "department_id",
+                sub => sub.Select("department_key").From("Departments")
+                    .Where("label", WhereOperator.Equal, "Engineering"),
+                or: true)
             .OrderBy("Id").Build();
         var grouped = Queries.CreateSelect().Select("Id").From("Users")
             .Where(group => group.Where("Name", WhereOperator.Equal, "Grace")
-                .WhereInSubquery("department_id", sub => sub.Select("department_key").From("Departments")
-                    .Where("label", WhereOperator.Equal, "Engineering"), or: true))
+                .WhereInSubquery(
+                    "department_id",
+                    sub => sub.Select("department_key").From("Departments")
+                        .Where("label", WhereOperator.Equal, "Engineering"),
+                    or: true))
             .OrderBy("Id").Build();
         var notInGroup = Queries.CreateSelect<UserRow>().Select([user => user.Id])
-            .Where(group => group.WhereInSubquery<UserRow>(user => user.Id,
-                sub => sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada"), negated: true))
+            .Where(group => group.WhereInSubquery<UserRow>(
+                user => user.Id,
+                sub => sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada"),
+                negated: true))
             .Build();
 
         await Assert.That(typed.Sql.Contains(" OR \"t0\".\"department_id\" = (SELECT")).IsTrue();
@@ -172,11 +221,17 @@ public sealed partial class SelectQueryBuilderTests
             SetQuery(command, query);
             await using var reader = await command.ExecuteReaderAsync();
             var ids = new List<int>();
-            while (reader.Read()) ids.Add(reader.GetInt32(0));
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt32(0));
+            }
+
             await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
         }
     }
 
+    /// <summary>Gets or sets the StringSubqueryJoinValidatesAliasesAndSupportsPreviousJoinSource value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task StringSubqueryJoinValidatesAliasesAndSupportsPreviousJoinSource()
     {
@@ -184,14 +239,28 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => builder.JoinSubquery(JoinType.Cross, sub => sub.Select("Id").From("Companies"), "c"))
             .Throws<InvalidOperationException>();
         builder.From("Users", "u")
-            .JoinSubquery(JoinType.Inner, sub => sub.Select("department_key", "CompanyId").From("Departments"), "d",
-                "department_id", "department_key");
+            .JoinSubquery(
+                JoinType.Inner,
+                sub => sub.Select("department_key", "CompanyId").From("Departments"),
+                "d",
+                "department_id",
+                "department_key");
         var snapshot = builder.Build().Sql;
-        await Assert.That(() => builder.JoinSubquery(JoinType.Inner, sub => sub.Select("Id").From("Companies"),
-            "c", "CompanyId", "Id", "missing")).Throws<ArgumentException>();
+        await Assert.That(() => builder.JoinSubquery(
+            JoinType.Inner,
+            sub => sub.Select("Id").From("Companies"),
+            "c",
+            "CompanyId",
+            "Id",
+            "missing")).Throws<ArgumentException>();
         await Assert.That(builder.Build().Sql).IsEqualTo(snapshot);
-        var query = builder.JoinSubquery(JoinType.Inner, sub => sub.Select("Id", "Name").From("Companies"), "c",
-            "CompanyId", "Id", "d").SelectColumn("Name", "c").Build();
+        var query = builder.JoinSubquery(
+            JoinType.Inner,
+            sub => sub.Select("Id", "Name").From("Companies"),
+            "c",
+            "CompanyId",
+            "Id",
+            "d").SelectColumn("Name", "c").Build();
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
@@ -202,6 +271,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the TypedSubqueriesComposeAndExecuteWithParametersInSqlOrder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task TypedSubqueriesComposeAndExecuteWithParametersInSqlOrder()
     {
@@ -210,15 +281,21 @@ public sealed partial class SelectQueryBuilderTests
                 .Where(user => user.Id, WhereOperator.GreaterThan, 0))
             .Select([user => user.Name])
             .Select<DepartmentRow>(department => department.Name)
-            .SelectSubquery<CompanyRow>(sub => sub.Select(AggregateFunction.Count)
-                .Where(company => company.Id, WhereOperator.Equal, 100), "CompanyCount")
-            .JoinSubquery<DepartmentRow, DepartmentRow>(JoinType.Inner,
+            .SelectSubquery<CompanyRow>(
+                sub => sub.Select(AggregateFunction.Count)
+                    .Where(company => company.Id, WhereOperator.Equal, 100),
+                "CompanyCount")
+            .JoinSubquery<DepartmentRow, DepartmentRow>(
+                JoinType.Inner,
                 sub => sub.Select(department => department.Id, department => department.Name)
                     .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
                 (user, department) => user.DepartmentId == department.Id)
-            .WhereInSubquery<UserRow>(user => user.Id,
+            .WhereInSubquery<UserRow>(
+                user => user.Id,
                 sub => sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada"))
-            .WhereSubquery<UserRow>(user => user.Id, WhereOperator.LessThan,
+            .WhereSubquery<UserRow>(
+                user => user.Id,
+                WhereOperator.LessThan,
                 sub => sub.Select(AggregateFunction.Count).Where(user => user.Id, WhereOperator.GreaterThan, 0))
             .Build();
 
@@ -240,17 +317,23 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the NestedCorrelatedScalarSubqueriesKeepAliasesAndParametersScoped value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NestedCorrelatedScalarSubqueriesKeepAliasesAndParametersScoped()
     {
         var query = Queries.CreateSelect<UserRow>().Select([user => user.Id])
-            .SelectSubquery<DepartmentRow>(departments => departments
-                .SelectSubquery<CompanyRow>(companies => companies
-                        .Select([company => company.Name])
-                        .Where(company => company.Name, WhereOperator.Equal, "Example"),
-                    "CompanyName", (department, company) => department.CompanyId == company.Id)
-                .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
-                "Company", (user, department) => user.DepartmentId == department.Id)
+            .SelectSubquery<DepartmentRow>(
+                departments => departments
+                    .SelectSubquery<CompanyRow>(
+                        companies => companies
+                                .Select([company => company.Name])
+                                .Where(company => company.Name, WhereOperator.Equal, "Example"),
+                        "CompanyName",
+                        (department, company) => department.CompanyId == company.Id)
+                    .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                "Company",
+                (user, department) => user.DepartmentId == department.Id)
             .Where(user => user.Id, WhereOperator.GreaterThan, 0)
             .OrderBy(user => user.Id).Build();
 
@@ -271,6 +354,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the TypedAndNameBasedSubqueriesCanBeNestedRepeatedly value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task TypedAndNameBasedSubqueriesCanBeNestedRepeatedly()
     {
@@ -320,18 +405,29 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the NameBasedSubqueriesSupportDerivedTablesAndNotIn value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NameBasedSubqueriesSupportDerivedTablesAndNotIn()
     {
         var query = Queries.CreateSelect()
             .Select("Name")
             .SelectColumn("label", "d")
-            .FromSubquery(sub => sub.Select("Id", "Name", "department_id").From("Users")
-                .Where("Id", WhereOperator.GreaterThan, 0), "u")
-            .JoinSubquery(JoinType.Inner, sub => sub.Select("department_key", "label").From("Departments"), "d",
-                "department_id", "department_key")
-            .WhereInSubquery("Id", sub => sub.Select("Id").From("Users")
-                .Where("Name", WhereOperator.Equal, "Grace"), negated: true)
+            .FromSubquery(
+                sub => sub.Select("Id", "Name", "department_id").From("Users")
+                    .Where("Id", WhereOperator.GreaterThan, 0),
+                "u")
+            .JoinSubquery(
+                JoinType.Inner,
+                sub => sub.Select("department_key", "label").From("Departments"),
+                "d",
+                "department_id",
+                "department_key")
+            .WhereInSubquery(
+                "Id",
+                sub => sub.Select("Id").From("Users")
+                    .Where("Name", WhereOperator.Equal, "Grace"),
+                negated: true)
             .Build();
 
         await Assert.That(query.Sql).IsEqualTo(
@@ -346,16 +442,23 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the NameBasedScalarSubqueriesAndGroupedConditionsExecute value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NameBasedScalarSubqueriesAndGroupedConditionsExecute()
     {
         var query = Queries.CreateSelect().Select("Id")
-            .SelectSubquery(sub => sub.Select(AggregateFunction.Count).From("Companies")
-                .Where("Id", WhereOperator.Equal, 100), "CompanyCount")
+            .SelectSubquery(
+                sub => sub.Select(AggregateFunction.Count).From("Companies")
+                    .Where("Id", WhereOperator.Equal, 100),
+                "CompanyCount")
             .From("Users")
             .Where(group => group.Where("Name", WhereOperator.Equal, "Grace")
-                .WhereSubquery("Id", WhereOperator.LessThan,
-                    sub => sub.Select(AggregateFunction.Count).From("Users"), or: true))
+                .WhereSubquery(
+                    "Id",
+                    WhereOperator.LessThan,
+                    sub => sub.Select(AggregateFunction.Count).From("Users"),
+                    or: true))
             .OrderBy("Id").Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"Id\", (SELECT COUNT(*) FROM \"Companies\" WHERE \"Id\" = @p0) AS \"CompanyCount\" FROM \"Users\" WHERE (\"Name\" = @p1 OR \"Id\" < (SELECT COUNT(*) FROM \"Users\")) ORDER BY \"Id\" ASC");
@@ -371,36 +474,47 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the SubqueriesValidateShapeAndDoNotMutateOnFailure value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SubqueriesValidateShapeAndDoNotMutateOnFailure()
     {
         var builder = Queries.CreateSelect<UserRow>().Select([user => user.Id]);
-        await Assert.That(() => builder.WhereInSubquery<UserRow>(user => user.Id,
+        await Assert.That(() => builder.WhereInSubquery<UserRow>(
+            user => user.Id,
             sub => sub.Select(user => user.Id, user => user.Name))).Throws<InvalidOperationException>();
-        await Assert.That(() => builder.WhereSubquery<UserRow>(user => user.Id, WhereOperator.In,
+        await Assert.That(() => builder.WhereSubquery<UserRow>(
+            user => user.Id,
+            WhereOperator.In,
             sub => sub.Select([user => user.Id]))).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => builder.SelectSubquery<UserRow>(sub => sub.Select(), "Bad"))
             .Throws<ArgumentException>();
         await Assert.That(() => builder.FromSubquery<UserRow>(sub => sub.Select(AggregateFunction.Count)))
             .Throws<InvalidOperationException>();
-        await Assert.That(() => builder.JoinSubquery<DepartmentRow, DepartmentRow>(JoinType.Left,
+        await Assert.That(() => builder.JoinSubquery<DepartmentRow, DepartmentRow>(
+            JoinType.Left,
             sub => sub.Select(department => department.Id, department => department.Id),
             (user, department) => user.DepartmentId == department.Id)).Throws<InvalidOperationException>();
         await Assert.That(builder.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
         var strings = Queries.CreateSelect().Select("Id").From("Users");
-        await Assert.That(() => strings.WhereSubquery("Id", WhereOperator.Between,
+        await Assert.That(() => strings.WhereSubquery(
+            "Id",
+            WhereOperator.Between,
             sub => sub.Select("Id").From("Users"))).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => strings.JoinSubquery(JoinType.Cross, sub => sub.Select("Id").From("Users"), "u", "Id"))
             .Throws<ArgumentException>();
         await Assert.That(strings.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
     }
 
+    /// <summary>Gets or sets the GroupedSubqueriesWorkInSelectAndWriteFilters value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task GroupedSubqueriesWorkInSelectAndWriteFilters()
     {
         var select = Queries.CreateSelect<UserRow>().Select([user => user.Id])
             .Where(group => group.Where(user => user.Name, WhereOperator.Equal, "Grace")
-                .WhereInSubquery<DepartmentRow>(user => user.DepartmentId,
+                .WhereInSubquery<DepartmentRow>(
+                    user => user.DepartmentId,
                     sub => sub.Select([department => department.Id])
                         .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
                     or: true))
@@ -420,21 +534,28 @@ public sealed partial class SelectQueryBuilderTests
         }
 
         var update = Queries.CreateUpdate<UserRow>().Set(user => user.Name, "Updated")
-            .Where(group => group.WhereSubquery<DepartmentRow>(user => user.DepartmentId, WhereOperator.Equal,
+            .Where(group => group.WhereSubquery<DepartmentRow>(
+                user => user.DepartmentId,
+                WhereOperator.Equal,
                 sub => sub.Select([department => department.Id]).Where(department => department.Name, WhereOperator.Equal, "Engineering")))
             .Build();
         SetQuery(command, update);
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
     }
 
+    /// <summary>Gets or sets the TypedScalarAndInSubqueriesCanCorrelateWithoutAliasCollisions value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task TypedScalarAndInSubqueriesCanCorrelateWithoutAliasCollisions()
     {
         var query = Queries.CreateSelect<UserRow>()
             .Select([user => user.Id])
-            .SelectSubquery<DepartmentRow>(sub => sub.Select([department => department.Name]), "Department",
+            .SelectSubquery<DepartmentRow>(
+                sub => sub.Select([department => department.Name]),
+                "Department",
                 (user, department) => user.DepartmentId == department.Id)
-            .WhereInSubquery<DepartmentRow>(user => user.DepartmentId,
+            .WhereInSubquery<DepartmentRow>(
+                user => user.DepartmentId,
                 sub => sub.Select([department => department.Id]).Where(department => department.Name, WhereOperator.Equal, "Engineering"),
                 (user, department) => user.DepartmentId == department.Id)
             .Build();
@@ -450,16 +571,22 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the MySqlSubqueriesRenderBackticksAndPreserveSnapshots value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MySqlSubqueriesRenderBackticksAndPreserveSnapshots()
     {
         var queries = new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache());
         ISelectQueryBuilder<UserRow>? inner = null;
         var outer = queries.CreateSelect<UserRow>().Select([user => user.Id])
-            .WhereInSubquery<UserRow>(user => user.Id, sub =>
-            {
-                inner = sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada");
-            }, negated: true, or: true);
+            .WhereInSubquery<UserRow>(
+                user => user.Id,
+                sub =>
+                {
+                    inner = sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada");
+                },
+                negated: true,
+                or: true);
         inner!.Where(user => user.Id, WhereOperator.Equal, 2);
         var query = outer.Build();
         await Assert.That(query.Sql).IsEqualTo(
@@ -468,6 +595,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada");
     }
 
+    /// <summary>Gets or sets the StringDerivedJoinRejectsAliasCollisionsAndSourceChanges value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task StringDerivedJoinRejectsAliasCollisionsAndSourceChanges()
     {
@@ -482,6 +611,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(builder.Build().Sql).IsEqualTo(expected);
     }
 
+    /// <summary>Gets or sets the AnonymousProjectionSupportsSelectingFilteringAndOrderingAliases value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task AnonymousProjectionSupportsSelectingFilteringAndOrderingAliases()
     {
@@ -502,6 +633,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(command.ExecuteScalar()).IsEqualTo("Grace");
     }
 
+    /// <summary>Gets or sets the SafeProjectionExpressionsExecuteWithCSharpResults value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SafeProjectionExpressionsExecuteWithCSharpResults()
     {
@@ -514,7 +647,7 @@ public sealed partial class SelectQueryBuilderTests
                 Widened = (long)row.Id,
                 Absolute = Math.Abs((long)row.Id),
                 Name = row.Name ?? "unknown",
-                Choice = row.Id > 0 ? row.Optional ?? 7 : 99
+                Choice = row.Id > 0 ? row.Optional ?? 7 : 99,
             }).OrderBy(row => row.Id).Build();
         await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value)))
             .IsEqualTo("3,unknown,0,7,99");
@@ -535,7 +668,7 @@ public sealed partial class SelectQueryBuilderTests
             new SafeProjectionRow { Id = int.MinValue },
             new SafeProjectionRow { Id = -1, Optional = 5, Name = "negative" },
             new SafeProjectionRow { Id = 1 },
-            new SafeProjectionRow { Id = 2, Optional = 8, Name = "positive" }
+            new SafeProjectionRow { Id = 2, Optional = 8, Name = "positive" },
         };
         foreach (var row in inputs)
         {
@@ -548,6 +681,7 @@ public sealed partial class SelectQueryBuilderTests
             await Assert.That(reader.GetString(5)).IsEqualTo(row.Name ?? "unknown");
             await Assert.That(reader.GetInt32(6)).IsEqualTo(row.Id > 0 ? row.Optional ?? 7 : 99);
         }
+
         await Assert.That(reader.Read()).IsFalse();
         await reader.DisposeAsync();
 
@@ -558,6 +692,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(int.MinValue % 3);
     }
 
+    /// <summary>Gets or sets the SafeProjectionBoundariesAndConditionalComparisonsMatchCSharp value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SafeProjectionBoundariesAndConditionalComparisonsMatchCSharp()
     {
@@ -575,7 +711,7 @@ public sealed partial class SelectQueryBuilderTests
                 Greater = row.Value > 0L ? 1 : 0,
                 GreaterOrEqual = row.Value >= 0L ? 1 : 0,
                 Less = row.Value < 0L ? 1 : 0,
-                LessOrEqual = row.Value <= 0L ? 1 : 0
+                LessOrEqual = row.Value <= 0L ? 1 : 0,
             }).Build();
         var inputs = new[] { long.MinValue, -1L, 0L, 1L, long.MaxValue };
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -610,9 +746,12 @@ public sealed partial class SelectQueryBuilderTests
             await Assert.That(reader.GetInt32(9)).IsEqualTo(input < 0L ? 1 : 0);
             await Assert.That(reader.GetInt32(10)).IsEqualTo(input <= 0L ? 1 : 0);
         }
+
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the SafeProjectionExpressionsRenderForSupportedDialectsAndRespectGrouping value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SafeProjectionExpressionsRenderForSupportedDialectsAndRespectGrouping()
     {
@@ -640,6 +779,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the UnsafeProjectionExpressionsAreRejectedWithoutMutatingTheBuilder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task UnsafeProjectionExpressionsAreRejectedWithoutMutatingTheBuilder()
     {
@@ -654,21 +795,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(source.Select([row => row.Id]).Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"ProjectionValues\"");
     }
 
-    [Table("ProjectionValues")]
-    private sealed class SafeProjectionRow
-    {
-        public int Id { get; set; }
-        public int? Optional { get; set; }
-        public string? Name { get; set; }
-    }
-
-    private sealed class BoundaryProjectionRow
-    {
-        public long Value { get; set; }
-        public short Small { get; set; }
-        public ushort Unsigned { get; set; }
-    }
-
+    /// <summary>Gets or sets the DtoProjectionValidatesAssignedMembersAndKeepsSourceSnapshot value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task DtoProjectionValidatesAssignedMembersAndKeepsSourceSnapshot()
     {
@@ -689,6 +817,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the InvalidTypedProjectionDoesNotMutateSource value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidTypedProjectionDoesNotMutateSource()
     {
@@ -699,10 +829,12 @@ public sealed partial class SelectQueryBuilderTests
             .IsEqualTo("SELECT \"Name\" FROM \"Users\" GROUP BY \"Name\"");
     }
 
+    /// <summary>Gets or sets the ProjectedQueriesWorkWithPostgresAndRejectUnsupportedMembers value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ProjectedQueriesWorkWithPostgresAndRejectUnsupportedMembers()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new InMemoryQueryCache());
+        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
         var projected = factory.CreateSelect<UserRow>()
             .Select(user => new { Name = user.Name, NextId = user.Id + 1 })
             .Where(item => item.Name, WhereOperator.Equal, null)
@@ -719,6 +851,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(projected.Build().Sql).IsEqualTo(query.Sql);
     }
 
+    /// <summary>Gets or sets the ProjectedConditionsCombineAndOrAndPreserveSnapshots value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ProjectedConditionsCombineAndOrAndPreserveSnapshots()
     {
@@ -745,6 +879,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(projected.Build().Sql.StartsWith("SELECT \"projection\".\"NextId\" FROM ")).IsTrue();
     }
 
+    /// <summary>Gets or sets the TypedProjectionRejectsDuplicateAliasesAndEarlierSelections value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task TypedProjectionRejectsDuplicateAliasesAndEarlierSelections()
     {
@@ -756,13 +892,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(selected.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
     }
 
-    private sealed class ProjectionRow
-    {
-        public string? Name { get; set; }
-        public int NextId { get; set; }
-        public int Unselected { get; set; }
-    }
-
+    /// <summary>Gets or sets the ArithmeticSelectionParametersAndGroupingAreValidated value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ArithmeticSelectionParametersAndGroupingAreValidated()
     {
@@ -787,14 +918,16 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => Queries.CreateSelect<UserRow>()
             .Select(user => user.Name!.Length + 1, alias: "Invalid")).Throws<ArgumentException>();
         await Assert.That(() => Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id + 1, alias: "")).Throws<ArgumentException>();
+            .Select(user => user.Id + 1, alias: string.Empty)).Throws<ArgumentException>();
     }
 
+    /// <summary>Gets or sets the ArithmeticSelectionExecutesAllSupportedOperatorsAndRejectsUnsupportedExpressions value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task ArithmeticSelectionExecutesAllSupportedOperatorsAndRejectsUnsupportedExpressions()
     {
         var query = Queries.CreateSelect<UserRow>()
-            .Select(user => (user.Id - 1) / 2 + user.Id * 3, alias: "Value")
+            .Select(user => ((user.Id - 1) / 2) + (user.Id * 3), alias: "Value")
             .Where(user => user.Id, WhereOperator.Equal, 2).Build();
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
@@ -810,6 +943,8 @@ public sealed partial class SelectQueryBuilderTests
             .Select(user => user.Name + "x", alias: "Value")).Throws<ArgumentException>();
     }
 
+    /// <summary>Gets or sets the JoinedProjectionsResolveAliasesInJoinOrder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task JoinedProjectionsResolveAliasesInJoinOrder()
     {
@@ -837,6 +972,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the DistinctAppliesToTheEntireProjection value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task DistinctAppliesToTheEntireProjection()
     {
@@ -870,6 +1007,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the GroupedAggregatesAndHavingExecuteInClauseOrder value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task GroupedAggregatesAndHavingExecuteInClauseOrder()
     {
@@ -920,6 +1059,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the GroupByCallsAppendKeysAndSupportJoinedModels value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task GroupByCallsAppendKeysAndSupportJoinedModels()
     {
@@ -950,6 +1091,8 @@ public sealed partial class SelectQueryBuilderTests
             .IsEqualTo("Engineering:null:1:10,Engineering:Ada:1:10,Engineering:Linus:1:10,Engineering:Other:1:10");
     }
 
+    /// <summary>Gets or sets the GlobalAggregateHavingCanFilterTheSingleAggregateRow value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task GlobalAggregateHavingCanFilterTheSingleAggregateRow()
     {
@@ -970,6 +1113,11 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(filtered.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the AggregateHavingSupportsEveryFunction value.</summary>
+    /// <param name="function">The function value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expected">The expected value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(AggregateFunction.Count, "COUNT", 4)]
     [Arguments(AggregateFunction.Sum, "SUM", 14)]
@@ -1001,6 +1149,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the HavingSupportsCountStarCountColumnAndGroupedColumn value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task HavingSupportsCountStarCountColumnAndGroupedColumn()
     {
@@ -1029,6 +1179,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the GroupedHavingSupportsJoinedPropertiesAndRejectsUngroupedColumns value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task GroupedHavingSupportsJoinedPropertiesAndRejectsUngroupedColumns()
     {
@@ -1060,6 +1212,11 @@ public sealed partial class SelectQueryBuilderTests
             .Having((AggregateFunction)999, WhereOperator.Equal, 0)).Throws<ArgumentOutOfRangeException>();
     }
 
+    /// <summary>Gets or sets the CorrelatedExistsKeepsCorrelationOutsideOrConditions value.</summary>
+    /// <param name="negated">The negated value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="expectedRows">The expected rows value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false, "EXISTS", "1")]
     [Arguments(true, "NOT EXISTS", "2")]
@@ -1098,6 +1255,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", ids)).IsEqualTo(expectedRows);
     }
 
+    /// <summary>Gets or sets the CorrelatedExistsSupportsReversedNullableKeys value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CorrelatedExistsSupportsReversedNullableKeys()
     {
@@ -1115,6 +1274,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the NestedExistsUsesIndependentScopesAndSnapshots value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NestedExistsUsesIndependentScopesAndSnapshots()
     {
@@ -1122,14 +1283,18 @@ public sealed partial class SelectQueryBuilderTests
         var builder = Queries.CreateSelect<UserRow>().Select([user => user.Id])
             .Where(user => user.Id, WhereOperator.GreaterThan, 0)
             .Where(group => group
-                .WhereExists<DepartmentRow>(subquery =>
-                {
-                    captured = subquery;
-                    subquery.Where(department => department.Name, WhereOperator.Equal, "Engineering")
-                        .WhereExists<CompanyRow>(company => company.Where(row => row.Name, WhereOperator.Equal, "Example"),
-                            (department, company) => department.CompanyId == company.Id);
-                }, (user, department) => user.DepartmentId == department.Id)
-                .OrWhereExists<UserRow>(subquery => subquery.Where(user => user.Id, WhereOperator.Equal, 2),
+                .WhereExists<DepartmentRow>(
+                    subquery =>
+                    {
+                        captured = subquery;
+                        subquery.Where(department => department.Name, WhereOperator.Equal, "Engineering")
+                            .WhereExists<CompanyRow>(
+                                company => company.Where(row => row.Name, WhereOperator.Equal, "Example"),
+                                (department, company) => department.CompanyId == company.Id);
+                    },
+                    (user, department) => user.DepartmentId == department.Id)
+                .OrWhereExists<UserRow>(
+                    subquery => subquery.Where(user => user.Id, WhereOperator.Equal, 2),
                     (outer, inner) => outer.Id == inner.Id))
             .Where(user => user.Name, WhereOperator.NotEqual, "Ada' OR 1=1 --")
             .OrderBy(user => user.Id);
@@ -1155,6 +1320,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", ids)).IsEqualTo("1,2");
     }
 
+    /// <summary>Gets or sets the StringExistsSupportsQuotedAliasesAndColumnCorrelation value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task StringExistsSupportsQuotedAliasesAndColumnCorrelation()
     {
@@ -1175,6 +1342,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the UncorrelatedExistsPreservesAggregateProjectionSemantics value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task UncorrelatedExistsPreservesAggregateProjectionSemantics()
     {
@@ -1199,6 +1368,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", ids)).IsEqualTo("1,2");
     }
 
+    /// <summary>Gets or sets the OrExistsAndGroupedNegationCombineCorrectly value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task OrExistsAndGroupedNegationCombineCorrectly()
     {
@@ -1230,17 +1401,19 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the InvalidNewClausesDoNotPartiallyMutateBuilders value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidNewClausesDoNotPartiallyMutateBuilders()
     {
         var builder = Queries.CreateSelect().From("Users").Select("Id");
         await Assert.That(() => builder.GroupBy()).Throws<ArgumentException>();
-        await Assert.That(() => builder.GroupBy("Id", "")).Throws<ArgumentException>();
+        await Assert.That(() => builder.GroupBy("Id", string.Empty)).Throws<ArgumentException>();
         await Assert.That(() => builder.Select(AggregateFunction.Sum)).Throws<ArgumentException>();
         await Assert.That(() => builder.Select((AggregateFunction)999, "Id")).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => builder.Select(AggregateFunction.Count, alias: " ")).Throws<ArgumentException>();
         await Assert.That(() => builder.Having(AggregateFunction.Count, WhereOperator.GreaterThan, null)).Throws<ArgumentNullException>();
-        await Assert.That(() => builder.From("Other", "")).Throws<ArgumentException>();
+        await Assert.That(() => builder.From("Other", string.Empty)).Throws<ArgumentException>();
         await Assert.That(() => builder.WhereColumns("Id", WhereOperator.In, "Id")).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => builder.WhereExists(subquery => { })).Throws<InvalidOperationException>();
         await Assert.That(() => builder.OrWhereNotExists(null!)).Throws<ArgumentNullException>();
@@ -1252,13 +1425,16 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => typed.Select(AggregateFunction.Count, alias: " ")).Throws<ArgumentException>();
         await Assert.That(() => typed.Select(AggregateFunction.Sum, user => user.Id + 1)).Throws<ArgumentException>();
         await Assert.That(() => typed.GroupBy(user => user.Id, user => user.Name.Length)).Throws<ArgumentException>();
-        await Assert.That(() => typed.WhereExists<DepartmentRow>(subquery => { },
+        await Assert.That(() => typed.WhereExists<DepartmentRow>(
+            subquery => { },
             (user, department) => user.DepartmentId > department.Id)).Throws<ArgumentException>();
-        await Assert.That(() => typed.WhereExists<DepartmentRow>(subquery =>
-        {
-            subquery.Where(department => department.Id, WhereOperator.Equal, 1);
-            throw new InvalidOperationException("Callback failed.");
-        }, (user, department) => user.DepartmentId == department.Id)).Throws<InvalidOperationException>();
+        await Assert.That(() => typed.WhereExists<DepartmentRow>(
+            subquery =>
+            {
+                subquery.Where(department => department.Id, WhereOperator.Equal, 1);
+                throw new InvalidOperationException("Callback failed.");
+            },
+            (user, department) => user.DepartmentId == department.Id)).Throws<InvalidOperationException>();
         await Assert.That(typed.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
         await Assert.That(() => Queries.CreateSelect<UserRow>().Select([user => user.Name])
             .GroupBy(user => user.DepartmentId).Build()).Throws<InvalidOperationException>();
@@ -1266,6 +1442,8 @@ public sealed partial class SelectQueryBuilderTests
             .Throws<InvalidOperationException>();
     }
 
+    /// <summary>Gets or sets the CreateAggregateDatabase value.</summary>
+    /// <returns>The operation result.</returns>
     private static SqliteConnection CreateAggregateDatabase()
     {
         var connection = CreateJoinDatabase();
@@ -1281,5 +1459,45 @@ public sealed partial class SelectQueryBuilderTests
             connection.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Gets or sets the SafeProjectionRow value.</summary>
+    [Table("ProjectionValues")]
+    private sealed class SafeProjectionRow
+    {
+        /// <summary>Gets or sets the Id value.</summary>
+        public int Id { get; set; }
+
+        /// <summary>Gets or sets the Optional value.</summary>
+        public int? Optional { get; set; }
+
+        /// <summary>Gets or sets the Name value.</summary>
+        public string? Name { get; set; }
+    }
+
+    /// <summary>Gets or sets the BoundaryProjectionRow value.</summary>
+    private sealed class BoundaryProjectionRow
+    {
+        /// <summary>Gets or sets the Value value.</summary>
+        public long Value { get; set; }
+
+        /// <summary>Gets or sets the Small value.</summary>
+        public short Small { get; set; }
+
+        /// <summary>Gets or sets the Unsigned value.</summary>
+        public ushort Unsigned { get; set; }
+    }
+
+    /// <summary>Gets or sets the ProjectionRow value.</summary>
+    private sealed class ProjectionRow
+    {
+        /// <summary>Gets or sets the Name value.</summary>
+        public string? Name { get; set; }
+
+        /// <summary>Gets or sets the NextId value.</summary>
+        public int NextId { get; set; }
+
+        /// <summary>Gets or sets the Unselected value.</summary>
+        public int Unselected { get; set; }
     }
 }

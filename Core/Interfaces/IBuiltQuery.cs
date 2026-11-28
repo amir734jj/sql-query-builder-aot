@@ -1,3 +1,5 @@
+// This file is part of SqlQueryBuilderAot.
+
 namespace SqlQueryBuilderAot.Interfaces;
 
 /// <summary>
@@ -9,6 +11,7 @@ public interface IBuiltQuery
     /// Gets the parameterized SQL, for example <c>SELECT "Id" FROM "Users" WHERE "Id" = @p0</c>.
     /// </summary>
     string Sql { get; }
+
     /// <summary>
     /// Gets the parameters referenced by <see cref="Sql"/>.
     /// </summary>

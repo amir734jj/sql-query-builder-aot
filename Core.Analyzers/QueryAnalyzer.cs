@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Analyzers;
+
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -5,19 +9,22 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace Core.Analyzers;
-
-/// <summary>
+/// <content>
 /// Reports query-builder inputs that can be proven invalid at compile time.
-/// </summary>
+/// </content>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
 {
     private static readonly DiagnosticDescriptor Unmapped = Rule("SQLAOT001", "Unmapped property", "Property '{0}' is marked NotMapped");
+
     private static readonly DiagnosticDescriptor Condition = Rule("SQLAOT002", "Invalid condition", "{0}");
+
     private static readonly DiagnosticDescriptor Projection = Rule("SQLAOT003", "Unsupported projection", "{0}");
+
     private static readonly DiagnosticDescriptor Subquery = Rule("SQLAOT004", "Invalid subquery projection", "Subquery must select exactly one column, but this selects {0}");
+
     private static readonly DiagnosticDescriptor Grouping = Rule("SQLAOT005", "Invalid grouped query", "Column '{0}' must appear in GROUP BY");
+
     private static readonly DiagnosticDescriptor Join = Rule("SQLAOT006", "Invalid join or correlation", "{0}");
 
     /// <inheritdoc />
@@ -32,9 +39,16 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
     }
 
+    /// <summary>Gets or sets the Rule value.</summary>
+    /// <param name="id">The id value.</param>
+    /// <param name="title">The title value.</param>
+    /// <param name="message">The message value.</param>
+    /// <returns>The operation result.</returns>
     private static DiagnosticDescriptor Rule(string id, string title, string message) =>
         new(id, title, message, "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
+    /// <summary>Gets or sets the AnalyzeInvocation value.</summary>
+    /// <param name="context">The context value.</param>
     private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {
         var syntax = (InvocationExpressionSyntax)context.Node;
@@ -49,19 +63,25 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         AnalyzeProjection(context, syntax, invocation.TargetMethod);
         AnalyzeSubquery(context, invocation);
         AnalyzeJoin(context, syntax, invocation);
-        if (invocation.TargetMethod.Name == "Build" && invocation.TargetMethod.ContainingType.Name != "IProjectedSelectQueryBuilder"
-            || invocation.TargetMethod.Name == "Select"
-                && invocation.TargetMethod.Parameters.Any(parameter => parameter.Name == "projection"))
+        if ((invocation.TargetMethod.Name == "Build" && invocation.TargetMethod.ContainingType.Name != "IProjectedSelectQueryBuilder")
+            || (invocation.TargetMethod.Name == "Select"
+                && invocation.TargetMethod.Parameters.Any(parameter => parameter.Name == "projection")))
         {
             AnalyzeGrouping(context, syntax);
         }
     }
 
+    /// <summary>Gets or sets the IsBuilderMethod value.</summary>
+    /// <param name="method">The method value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsBuilderMethod(IMethodSymbol method) =>
         method.ContainingType.TypeKind == TypeKind.Interface
         && method.ContainingAssembly.Name == "SqlQueryBuilderAot"
         && method.ContainingNamespace.ToDisplayString() == "SqlQueryBuilderAot.Interfaces";
 
+    /// <summary>Gets or sets the IsExpressionParameter value.</summary>
+    /// <param name="type">The type value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsExpressionParameter(ITypeSymbol type)
     {
         if (type is IArrayTypeSymbol array)
@@ -73,6 +93,10 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
                && named.ContainingNamespace.ToDisplayString() == "System.Linq.Expressions";
     }
 
+    /// <summary>Gets or sets the Lambdas value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="syntax">The syntax value.</param>
+    /// <returns>The operation result.</returns>
     private static IEnumerable<(LambdaExpressionSyntax Lambda, IParameterSymbol Parameter)> Lambdas(
         SyntaxNodeAnalysisContext context, InvocationExpressionSyntax syntax)
     {
@@ -91,6 +115,9 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    /// <summary>Gets or sets the DirectLambdas value.</summary>
+    /// <param name="expression">The expression value.</param>
+    /// <returns>The operation result.</returns>
     private static IEnumerable<LambdaExpressionSyntax> DirectLambdas(ExpressionSyntax expression)
     {
         if (expression is LambdaExpressionSyntax lambda)
@@ -119,9 +146,15 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         }
 
         foreach (var item in elements.OfType<LambdaExpressionSyntax>())
+        {
             yield return item;
+        }
     }
 
+    /// <summary>Gets or sets the AnalyzeMapping value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="syntax">The syntax value.</param>
+    /// <param name="method">The method value.</param>
     private static void AnalyzeMapping(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax syntax, IMethodSymbol method)
     {
         if (method.ContainingType.Name == "IProjectedSelectQueryBuilder")
@@ -143,21 +176,42 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    /// <summary>Gets or sets the Argument value.</summary>
+    /// <param name="invocation">The invocation value.</param>
+    /// <param name="name">The name value.</param>
+    /// <returns>The operation result.</returns>
     private static IArgumentOperation? Argument(IInvocationOperation invocation, string name) =>
         invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == name);
 
+    /// <summary>Gets or sets the LambdaSymbol value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="lambda">The lambda value.</param>
+    /// <returns>The operation result.</returns>
     private static IMethodSymbol? LambdaSymbol(SyntaxNodeAnalysisContext context, LambdaExpressionSyntax lambda) =>
         (context.SemanticModel.GetOperation(lambda, context.CancellationToken) as IAnonymousFunctionOperation)?.Symbol;
 
+    /// <summary>Gets or sets the Unwrap value.</summary>
+    /// <param name="value">The value value.</param>
+    /// <returns>The operation result.</returns>
     private static IOperation Unwrap(IOperation value)
     {
-        while (value is IConversionOperation { OperatorMethod: null } conversion) value = conversion.Operand;
+        while (value is IConversionOperation { OperatorMethod: null } conversion)
+        {
+            value = conversion.Operand;
+        }
+
         return value;
     }
 
+    /// <summary>Gets or sets the IsNull value.</summary>
+    /// <param name="argument">The argument value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsNull(IArgumentOperation? argument) =>
         argument is null || Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: null };
 
+    /// <summary>Gets or sets the ConstantInt value.</summary>
+    /// <param name="value">The value value.</param>
+    /// <returns>The operation result.</returns>
     private static int? ConstantInt(IOperation? value)
     {
         if (value?.ConstantValue is not { HasValue: true, Value: { } constant })
@@ -168,6 +222,11 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         return constant is int number ? number : null;
     }
 
+    /// <summary>Gets or sets the Report value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="rule">The rule value.</param>
+    /// <param name="location">The location value.</param>
+    /// <param name="message">The message value.</param>
     private static void Report(SyntaxNodeAnalysisContext context, DiagnosticDescriptor rule, Location location, string message) =>
         context.ReportDiagnostic(Diagnostic.Create(rule, location, message));
 }

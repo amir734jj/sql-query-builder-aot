@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Rendering;
+
 using System.Text;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
@@ -6,14 +10,16 @@ using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
-namespace SqlQueryBuilderAot.Rendering;
-
+/// <summary>Gets or sets the QueryRenderer value.</summary>
 internal static class QueryRenderer
 {
     /// <summary>
     /// Renders a SELECT statement and collects its parameters.
     /// </summary>
-    internal static IBuiltQuery Build(QueryState query, ISqlDialect dialect)
+    /// <returns>The operation result.</returns>
+    /// <param name="query">The query value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    internal static BuiltQuery Build(QueryState query, ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
         var sql = new StringBuilder();
@@ -23,8 +29,50 @@ internal static class QueryRenderer
     }
 
     /// <summary>
+    /// Appends a condition clause when it contains terms.
+    /// </summary>
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
+    /// <param name="query">The query value.</param>
+    /// <param name="keyword">The keyword value.</param>
+    /// <param name="terms">The terms value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    internal static void AppendClause(
+        StringBuilder sql,
+        List<QueryParameter> parameters,
+        QueryState query,
+        string keyword,
+        WhereTerm[] terms,
+        ISqlDialect dialect)
+    {
+        if (terms.Length > 0)
+        {
+            sql.Append(keyword);
+            AppendConditions(sql, parameters, query, terms, dialect);
+        }
+    }
+
+    /// <summary>
+    /// Appends a named parameter and records its value and SQL offset.
+    /// </summary>
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
+    /// <param name="value">The value value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    internal static void AppendParameter(StringBuilder sql, List<QueryParameter> parameters, object? value, ISqlDialect dialect)
+    {
+        var name = dialect.GetParameterName(parameters.Count);
+        parameters.Add(new QueryParameter(name, value ?? DBNull.Value, sql.Length));
+        sql.Append(name);
+    }
+
+    /// <summary>
     /// Appends a SELECT statement and its clauses, sharing parameters with nested queries.
     /// </summary>
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
+    /// <param name="query">The query value.</param>
+    /// <param name="dialect">The dialect value.</param>
     private static void AppendQuery(StringBuilder sql, List<QueryParameter> parameters, QueryState query, ISqlDialect dialect)
     {
         sql.Append(query.Distinct ? "SELECT DISTINCT " : "SELECT ");
@@ -75,6 +123,7 @@ internal static class QueryRenderer
         {
             sql.Append(dialect.QuoteIdentifier(query.Table));
         }
+
         if (query is { Qualify: true, Alias: not null })
         {
             sql.Append(" AS ").Append(dialect.QuoteIdentifier(query.Alias));
@@ -119,8 +168,17 @@ internal static class QueryRenderer
     /// <summary>
     /// Appends an arithmetic expression, parameterizing constant values.
     /// </summary>
-    private static void AppendArithmetic(StringBuilder sql, List<QueryParameter> parameters, QueryState query,
-        ArithmeticExpression expression, ISqlDialect dialect)
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
+    /// <param name="query">The query value.</param>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    private static void AppendArithmetic(
+        StringBuilder sql,
+        List<QueryParameter> parameters,
+        QueryState query,
+        ArithmeticExpression expression,
+        ISqlDialect dialect)
     {
         switch (expression)
         {
@@ -174,22 +232,13 @@ internal static class QueryRenderer
     }
 
     /// <summary>
-    /// Appends a condition clause when it contains terms.
-    /// </summary>
-    internal static void AppendClause(
-        StringBuilder sql, List<QueryParameter> parameters, QueryState query, string keyword, WhereTerm[] terms,
-        ISqlDialect dialect)
-    {
-        if (terms.Length > 0)
-        {
-            sql.Append(keyword);
-            AppendConditions(sql, parameters, query, terms, dialect);
-        }
-    }
-
-    /// <summary>
     /// Appends conditions, nested groups, and subqueries with their logical operators.
     /// </summary>
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
+    /// <param name="query">The query value.</param>
+    /// <param name="terms">The terms value.</param>
+    /// <param name="dialect">The dialect value.</param>
     private static void AppendConditions(
         StringBuilder sql, List<QueryParameter> parameters, QueryState query, WhereTerm[] terms, ISqlDialect dialect)
     {
@@ -234,6 +283,11 @@ internal static class QueryRenderer
     /// <summary>
     /// Appends a comparison and its parameterized values.
     /// </summary>
+    /// <param name="sql">The sql value.</param>
+    /// <param name="parameters">The parameters value.</param>
+    /// <param name="query">The query value.</param>
+    /// <param name="condition">The condition value.</param>
+    /// <param name="dialect">The dialect value.</param>
     private static void AppendCondition(
         StringBuilder sql, List<QueryParameter> parameters, QueryState query, WhereCondition condition, ISqlDialect dialect)
     {
@@ -263,6 +317,10 @@ internal static class QueryRenderer
     /// <summary>
     /// Formats a column or aggregate expression for SQL.
     /// </summary>
+    /// <param name="query">The query value.</param>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    /// <returns>The operation result.</returns>
     private static string FormatExpression(QueryState query, SqlExpression expression, ISqlDialect dialect)
     {
         var column = expression.Column is null ? "*" : FormatColumn(query, expression.Column, dialect);
@@ -272,6 +330,10 @@ internal static class QueryRenderer
     /// <summary>
     /// Quotes a column and qualifies it with an alias when required.
     /// </summary>
+    /// <param name="query">The query value.</param>
+    /// <param name="column">The column value.</param>
+    /// <param name="dialect">The dialect value.</param>
+    /// <returns>The operation result.</returns>
     private static string FormatColumn(QueryState query, ColumnReference column, ISqlDialect dialect)
     {
         var alias = column.Alias ?? (query.Qualify ? query.Alias : null);
@@ -279,15 +341,4 @@ internal static class QueryRenderer
             ? $"{dialect.QuoteIdentifier(alias)}.{dialect.QuoteIdentifier(column.Name)}"
             : dialect.QuoteIdentifier(column.Name);
     }
-
-    /// <summary>
-    /// Appends a named parameter and records its value and SQL offset.
-    /// </summary>
-    internal static void AppendParameter(StringBuilder sql, List<QueryParameter> parameters, object? value, ISqlDialect dialect)
-    {
-        var name = dialect.GetParameterName(parameters.Count);
-        parameters.Add(new QueryParameter(name, value ?? DBNull.Value, sql.Length));
-        sql.Append(name);
-    }
-
 }

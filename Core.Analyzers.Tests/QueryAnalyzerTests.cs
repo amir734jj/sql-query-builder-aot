@@ -1,13 +1,24 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Analyzers.Tests;
+
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using SqlQueryBuilderAot;
 
-namespace Core.Analyzers.Tests;
-
+/// <summary>
+/// Verifies query analyzer diagnostics and conservative behavior.
+/// </summary>
 public sealed class QueryAnalyzerTests
 {
+    /// <summary>
+    /// Checks that statically invalid queries produce the expected diagnostic.
+    /// </summary>
+    /// <param name="query">The query expression to analyze.</param>
+    /// <param name="expectedId">The expected diagnostic identifier.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     [Arguments("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Hidden])", "SQLAOT001")]
@@ -64,6 +75,11 @@ public sealed class QueryAnalyzerTests
         await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
     }
 
+    /// <summary>
+    /// Checks that supported query expressions do not produce diagnostics.
+    /// </summary>
+    /// <param name="query">The query expression to analyze.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new[] { 1, 2 })")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, 1, 2)")]
@@ -95,13 +111,19 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostics.Length).IsEqualTo(0);
     }
 
+    /// <summary>
+    /// Checks that unknown runtime values and unrelated methods are not diagnosed.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task DynamicValuesAndUnrelatedMethodsAreNotDiagnosed()
     {
-        var diagnostics = await Analyze("""
+        var diagnostics = await Analyze(
+            """
             q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, values);
             Other.Select(x => Math.Abs(x.Id))
-            """, "int[] values");
+            """,
+            "int[] values");
         await Assert.That(diagnostics.Length).IsEqualTo(0);
         diagnostics = await Analyze("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Like, pattern)", "IComparable pattern");
         await Assert.That(diagnostics.Length).IsEqualTo(0);
@@ -117,6 +139,10 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostics.Length).IsEqualTo(0);
     }
 
+    /// <summary>
+    /// Checks diagnostic locations and actionable messages.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task DiagnosticsIdentifyTheInvalidPropertyAndExplainTheFix()
     {
@@ -127,9 +153,13 @@ public sealed class QueryAnalyzerTests
         await Assert.That(absolute.GetMessage().Contains("consider widening the operand")).IsTrue();
     }
 
+    /// <summary>Gets or sets the Analyze value.</summary>
+    /// <param name="query">The query value.</param>
+    /// <param name="extraParameter">The extra parameter value.</param>
+    /// <returns>The operation result.</returns>
     private static async Task<ImmutableArray<Diagnostic>> Analyze(string query, string extraParameter = "")
     {
-        var extra = extraParameter.Length == 0 ? "" : ", " + extraParameter;
+        var extra = extraParameter.Length == 0 ? string.Empty : ", " + extraParameter;
         var source = $$"""
             using System;
             using System.ComponentModel.DataAnnotations.Schema;
@@ -164,7 +194,10 @@ public sealed class QueryAnalyzerTests
             .Append(typeof(SelectQueryBuilder).Assembly.Location)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("AnalyzerExample", [tree], references,
+        var compilation = CSharpCompilation.Create(
+            "AnalyzerExample",
+            [tree],
+            references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length != 0)

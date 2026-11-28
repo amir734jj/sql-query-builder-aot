@@ -1,12 +1,17 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-namespace Core.Tests;
-
 public sealed partial class SelectQueryBuilderTests
 {
+    /// <summary>Gets or sets the WritesCombineGroupedFiltersAndOrPredicates value.</summary>
+    /// <param name="typed">The typed value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -39,6 +44,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
     }
 
+    /// <summary>Gets or sets the RetainedInsertStagesRejectIncompatibleChanges value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task RetainedInsertStagesRejectIncompatibleChanges()
     {
@@ -53,6 +60,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(single.Build().Sql).IsEqualTo("INSERT INTO \"Users\" (\"Id\") VALUES (@p0)");
     }
 
+    /// <summary>Gets or sets the WriteStagesRequireTheNecessarySteps value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task WriteStagesRequireTheNecessarySteps()
     {
@@ -70,6 +79,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(typeof(ICreateTableColumnsQueryBuilder).GetMethod("Build")).IsNull();
     }
 
+    /// <summary>Gets or sets the RetainedInsertStagesCannotChangeEarlierClauses value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task RetainedInsertStagesCannotChangeEarlierClauses()
     {
@@ -87,6 +98,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(typedReturning.Build().Parameters.Count).IsEqualTo(1);
     }
 
+    /// <summary>Gets or sets the RetainedUpdateStageCannotAddAssignmentsAfterFilter value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task RetainedUpdateStageCannotAddAssignmentsAfterFilter()
     {
@@ -97,6 +110,8 @@ public sealed partial class SelectQueryBuilderTests
             .IsEqualTo("UPDATE \"Users\" SET \"Name\" = @p0 WHERE \"Id\" = @p1");
     }
 
+    /// <summary>Gets or sets the StringInsertStagesSupportSettingTableAndReturningRows value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task StringInsertStagesSupportSettingTableAndReturningRows()
     {
@@ -141,6 +156,9 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the InsertReturningReadsGeneratedIdsAndValues value.</summary>
+    /// <param name="typed">The typed value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -172,6 +190,8 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the MultiRowInsertReturningUsesMappedColumnsAndValidatesAtomically value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MultiRowInsertReturningUsesMappedColumnsAndValidatesAtomically()
     {
@@ -201,6 +221,9 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the InsertValuesPairColumnsWithValues value.</summary>
+    /// <param name="typed">The typed value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -224,6 +247,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(command.ExecuteScalar()).IsEqualTo("Ada' @p1");
     }
 
+    /// <summary>Gets or sets the InsertValueValidatesColumnsAndDoesNotMixInsertStyles value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InsertValueValidatesColumnsAndDoesNotMixInsertStyles()
     {
@@ -255,6 +280,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(strings.Build().Parameters.Count).IsEqualTo(1);
     }
 
+    /// <summary>Gets or sets the StringInsertRetainedRootRejectsMixedStylesWithoutLosingValues value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task StringInsertRetainedRootRejectsMixedStylesWithoutLosingValues()
     {
@@ -271,6 +298,9 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters[1].Value).IsEqualTo(1);
     }
 
+    /// <summary>Gets or sets the MultiRowInsertPreservesMappingsNullsAndInputSnapshots value.</summary>
+    /// <param name="typed">The typed value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -320,6 +350,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the InsertManyRejectsInvalidRowsWithoutAddingPartialResults value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InsertManyRejectsInvalidRowsWithoutAddingPartialResults()
     {
@@ -338,6 +370,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters[1].Value).IsEqualTo("Ada");
     }
 
+    /// <summary>Gets or sets the InsertManyPreservesExistingRowsWhenEnumerationFails value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InsertManyPreservesExistingRowsWhenEnumerationFails()
     {
@@ -363,6 +397,9 @@ public sealed partial class SelectQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the UpdateCombinesAssignmentsAndGroupedFilters value.</summary>
+    /// <param name="typed">The typed value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -398,6 +435,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", rows)).IsEqualTo("8:null,9:Other,70:Changed' @p0");
     }
 
+    /// <summary>Gets or sets the NullAssignmentsAreBoundAsDatabaseNull value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task NullAssignmentsAreBoundAsDatabaseNull()
     {
@@ -419,6 +458,9 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.GetString(0)).IsEqualTo("Grace");
     }
 
+    /// <summary>Gets or sets the DeleteUsesOrGroupsAndNullPredicates value.</summary>
+    /// <param name="typed">The typed value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -449,6 +491,9 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(string.Join(",", ids)).IsEqualTo("2,4");
     }
 
+    /// <summary>Gets or sets the WritesSupportCorrelatedExistsAndNotExists value.</summary>
+    /// <param name="typed">The typed value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -456,8 +501,9 @@ public sealed partial class SelectQueryBuilderTests
     {
         var update = typed
             ? Queries.CreateUpdate<UserRow>().Set(user => user.Name, "Matched")
-                .Where(group => group.WhereExists<DepartmentRow>(query =>
-                    query.Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                .Where(group => group.WhereExists<DepartmentRow>(
+                    query =>
+                        query.Where(department => department.Name, WhereOperator.Equal, "Engineering"),
                     (user, department) => user.DepartmentId == department.Id)).Build()
             : Queries.CreateUpdate().Table("Users").Set("Name", "Matched")
                 .Where(group => group.WhereExists(query => query.From("Departments", "d")
@@ -465,7 +511,8 @@ public sealed partial class SelectQueryBuilderTests
                     .Where("label", WhereOperator.Equal, "Engineering"))).Build();
         var delete = typed
             ? Queries.CreateDelete<UserRow>()
-                .Where(group => group.WhereNotExists<DepartmentRow>(query => { },
+                .Where(group => group.WhereNotExists<DepartmentRow>(
+                    query => { },
                     (user, department) => user.DepartmentId == department.Id)).Build()
             : Queries.CreateDelete().From("Users")
                 .Where(group => group.WhereNotExists(query => query.From("Departments", "d")
@@ -486,6 +533,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(reader.Read()).IsFalse();
     }
 
+    /// <summary>Gets or sets the UnfilteredWritesRequireExplicitOptInAndKeepExistingFilters value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task UnfilteredWritesRequireExplicitOptInAndKeepExistingFilters()
     {
@@ -507,6 +556,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
     }
 
+    /// <summary>Gets or sets the InvalidWriteInputsDoNotAddPartialColumnsAssignmentsOrFilters value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidWriteInputsDoNotAddPartialColumnsAssignmentsOrFilters()
     {
@@ -543,6 +594,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => ((IDeleteReadyQueryBuilder<MappedRow>)delete).Build()).Throws<InvalidOperationException>();
     }
 
+    /// <summary>Gets or sets the CreateMappedWriteDatabase value.</summary>
+    /// <returns>The operation result.</returns>
     private static SqliteConnection CreateMappedWriteDatabase()
     {
         var connection = CreateJoinDatabase();

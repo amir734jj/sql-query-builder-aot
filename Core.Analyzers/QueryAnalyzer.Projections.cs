@@ -1,12 +1,18 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Analyzers;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
-namespace Core.Analyzers;
-
 public sealed partial class QueryAnalyzer
 {
+    /// <summary>Gets or sets the AnalyzeProjection value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="syntax">The syntax value.</param>
+    /// <param name="method">The method value.</param>
     private static void AnalyzeProjection(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax syntax, IMethodSymbol method)
     {
         if (method.Name != "Select" || method.ContainingType.Name != "ISelectQueryBuilder")
@@ -47,6 +53,7 @@ public sealed partial class QueryAnalyzer
 
                     CheckExpression(context, item.Expression, input);
                 }
+
                 if (anonymous.Initializers.Count == 0)
                 {
                     Report(context, Projection, body.GetLocation(), "A projection must contain at least one property");
@@ -55,7 +62,9 @@ public sealed partial class QueryAnalyzer
             else if (body is ObjectCreationExpressionSyntax { Initializer: { } initializer })
             {
                 foreach (var assignment in initializer.Expressions.OfType<AssignmentExpressionSyntax>())
+                {
                     CheckExpression(context, assignment.Right, input);
+                }
             }
             else
             {
@@ -64,6 +73,10 @@ public sealed partial class QueryAnalyzer
         }
     }
 
+    /// <summary>Gets or sets the CheckExpression value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="input">The input value.</param>
     private static void CheckExpression(SyntaxNodeAnalysisContext context, ExpressionSyntax expression, IParameterSymbol input)
     {
         var error = ProjectionError(expression, input, context.SemanticModel, false, context.CancellationToken);
@@ -73,10 +86,25 @@ public sealed partial class QueryAnalyzer
         }
     }
 
-    private static string? ProjectionError(ExpressionSyntax expression, IParameterSymbol input, SemanticModel model,
-        bool safe, CancellationToken cancellationToken)
+    /// <summary>Gets or sets the ProjectionError value.</summary>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="input">The input value.</param>
+    /// <param name="model">The model value.</param>
+    /// <param name="safe">The safe value.</param>
+    /// <param name="cancellationToken">The cancellation token value.</param>
+    /// <returns>The operation result.</returns>
+    private static string? ProjectionError(
+        ExpressionSyntax expression,
+        IParameterSymbol input,
+        SemanticModel model,
+        bool safe,
+        CancellationToken cancellationToken)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
         var type = model.GetTypeInfo(expression, cancellationToken).Type;
         if (type is null || type.TypeKind == TypeKind.Error)
         {
@@ -92,8 +120,7 @@ public sealed partial class QueryAnalyzer
         {
             var property = model.GetSymbolInfo(member, cancellationToken).Symbol as IPropertySymbol;
             var owner = model.GetSymbolInfo(member.Expression, cancellationToken).Symbol;
-            return property is not null && SymbolEqualityComparer.Default.Equals(owner, input)
-                ? null : "Select a direct model property; nested or captured values are not supported";
+            return property is not null && SymbolEqualityComparer.Default.Equals(owner, input) ? null : "Select a direct model property; nested or captured values are not supported";
         }
 
         if (expression is BinaryExpressionSyntax binary)
@@ -130,8 +157,8 @@ public sealed partial class QueryAnalyzer
         {
             var sourceType = model.GetTypeInfo(cast.Expression, cancellationToken).Type;
             if (type.SpecialType == SpecialType.System_Object
-                || type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
-                    && SymbolEqualityComparer.Default.Equals(nullable.TypeArguments[0], sourceType))
+                || (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                    && SymbolEqualityComparer.Default.Equals(nullable.TypeArguments[0], sourceType)))
             {
                 if (cast.Expression is MemberAccessExpressionSyntax)
                 {
@@ -140,6 +167,7 @@ public sealed partial class QueryAnalyzer
 
                 return "This conversion requires a direct model property";
             }
+
             if (!IsWidening(cast, model, cancellationToken))
             {
                 return "This cast is not a supported widening integer conversion";
@@ -184,7 +212,8 @@ public sealed partial class QueryAnalyzer
                     or SyntaxKind.LessThanExpression or SyntaxKind.LessThanOrEqualExpression)
                 || !IsSimpleInteger(test.Left, input, model, cancellationToken)
                 || !IsSimpleInteger(test.Right, input, model, cancellationToken)
-                || !SymbolEqualityComparer.Default.Equals(model.GetTypeInfo(test.Left, cancellationToken).Type,
+                || !SymbolEqualityComparer.Default.Equals(
+                    model.GetTypeInfo(test.Left, cancellationToken).Type,
                     model.GetTypeInfo(test.Right, cancellationToken).Type))
             {
                 return "Conditional tests require a comparison of non-nullable int or long properties or literals";
@@ -197,9 +226,19 @@ public sealed partial class QueryAnalyzer
         return "This expression is not supported in a projection";
     }
 
+    /// <summary>Gets or sets the IsSimpleInteger value.</summary>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="input">The input value.</param>
+    /// <param name="model">The model value.</param>
+    /// <param name="token">The token value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsSimpleInteger(ExpressionSyntax expression, IParameterSymbol input, SemanticModel model, CancellationToken token)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
         if (!IsSignedInteger(model.GetTypeInfo(expression, token).Type))
         {
             return false;
@@ -215,16 +254,36 @@ public sealed partial class QueryAnalyzer
                && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(member.Expression, token).Symbol, input);
     }
 
+    /// <summary>Gets or sets the IsPositiveConstant value.</summary>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="model">The model value.</param>
+    /// <param name="token">The token value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsPositiveConstant(ExpressionSyntax expression, SemanticModel model, CancellationToken token)
     {
         var value = model.GetConstantValue(expression, token);
         return value.HasValue && (value.Value is int and > 0 || value.Value is long and > 0);
     }
 
-    private static bool SafeToNegate(ExpressionSyntax expression, ITypeSymbol? targetType, IParameterSymbol input,
-        SemanticModel model, CancellationToken token)
+    /// <summary>Gets or sets the SafeToNegate value.</summary>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="targetType">The target type value.</param>
+    /// <param name="input">The input value.</param>
+    /// <param name="model">The model value.</param>
+    /// <param name="token">The token value.</param>
+    /// <returns>The operation result.</returns>
+    private static bool SafeToNegate(
+        ExpressionSyntax expression,
+        ITypeSymbol? targetType,
+        IParameterSymbol input,
+        SemanticModel model,
+        CancellationToken token)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
         if (expression is CastExpressionSyntax cast && IsWidening(cast, model, token))
         {
             return true;
@@ -242,25 +301,40 @@ public sealed partial class QueryAnalyzer
         }
 
         var value = model.GetConstantValue(expression, token);
-        return value.HasValue && (value.Value is int i && i != int.MinValue || value.Value is long l && l != long.MinValue);
+        return value.HasValue && ((value.Value is int i && i != int.MinValue) || (value.Value is long l && l != long.MinValue));
     }
 
+    /// <summary>Gets or sets the IsWidening value.</summary>
+    /// <param name="cast">The cast value.</param>
+    /// <param name="model">The model value.</param>
+    /// <param name="token">The token value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsWidening(CastExpressionSyntax cast, SemanticModel model, CancellationToken token)
         => IsWideningTypes(model.GetTypeInfo(cast.Expression, token).Type, model.GetTypeInfo(cast, token).Type);
 
+    /// <summary>Gets or sets the IsWideningTypes value.</summary>
+    /// <param name="sourceType">The source type value.</param>
+    /// <param name="targetType">The target type value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsWideningTypes(ITypeSymbol? sourceType, ITypeSymbol? targetType)
     {
         var source = sourceType?.SpecialType;
         var target = targetType?.SpecialType;
-        return target == SpecialType.System_Int32 && source is SpecialType.System_Byte or SpecialType.System_SByte
-                or SpecialType.System_Int16 or SpecialType.System_UInt16
-            || target == SpecialType.System_Int64 && source is SpecialType.System_Byte or SpecialType.System_SByte
-                or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32;
+        return (target == SpecialType.System_Int32 && source is SpecialType.System_Byte or SpecialType.System_SByte
+                or SpecialType.System_Int16 or SpecialType.System_UInt16)
+            || (target == SpecialType.System_Int64 && source is SpecialType.System_Byte or SpecialType.System_SByte
+                or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32);
     }
 
+    /// <summary>Gets or sets the IsSignedInteger value.</summary>
+    /// <param name="type">The type value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsSignedInteger(ITypeSymbol? type) =>
         type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64;
 
+    /// <summary>Gets or sets the IsNumeric value.</summary>
+    /// <param name="type">The type value.</param>
+    /// <returns>The operation result.</returns>
     private static bool IsNumeric(ITypeSymbol type)
     {
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)

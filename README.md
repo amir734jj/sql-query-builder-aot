@@ -46,13 +46,14 @@ public class User
     public int? DepartmentId { get; set; }
 }
 
-var cache = new InMemoryQueryCache();
+var cache = new LruQueryCache();
 var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
 var query = queries.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
     .Where(user => user.Name, WhereOperator.Like, "Ada%")
     .OrderBy(user => user.Id)
     .Build();
+// SELECT "Id", "Name" FROM "Users" WHERE "Name" LIKE @p0 ORDER BY "Id" ASC
 ```
 
 `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. For execution, see the
@@ -73,6 +74,7 @@ An aliased numeric selection can use arithmetic:
 var nextIds = queries.CreateSelect<User>()
     .Select(user => user.Id + 1, alias: "NextId")
     .Build();
+// SELECT ("Id" + @p0) AS "NextId" FROM "Users"
 ```
 
 Existing arithmetic projections support numeric properties, literal constants,
@@ -94,6 +96,9 @@ var values = queries.CreateSelect<User>()
         Category = user.Id > 0 ? "positive" : "other"
     })
     .Build();
+// SELECT "Id" % @p0 AS "Remainder", -CAST("Id" AS INTEGER) AS "Negative",
+// CAST("Id" AS INTEGER) AS "Absolute", COALESCE("Name", @p1) AS "Label",
+// CASE WHEN "Id" > @p2 THEN @p3 ELSE @p4 END AS "Category" FROM "Users"
 ```
 
 Modulo requires an `int` or `long` property or literal and a positive literal
@@ -115,11 +120,16 @@ var projected = queries.CreateSelect<User>()
     .Where(x => x.NextId, WhereOperator.GreaterThan, 1)
     .Select(x => x.Taha)
     .Build();
+// SELECT "projection"."Taha" FROM
+// (SELECT "Name" AS "Taha", ("Id" + @p0) AS "NextId" FROM "Users") AS "projection"
+// WHERE "projection"."NextId" > @p1
 
 var dto = queries.CreateSelect<User>()
     .Select(user => new UserResult { Taha = user.Name, NextId = user.Id + 1 })
     .OrderBy(x => x.NextId)
     .Build();
+// SELECT "Name" AS "Taha", ("Id" + @p0) AS "NextId"
+// FROM "Users" ORDER BY "NextId" ASC
 ```
 
 `UserResult` needs public properties matching the initializer. The first typed
@@ -145,18 +155,57 @@ test the published application for each projection shape.
 Reuse `SelectQueryBuilder(dialect, cache)`, but create a separate
 mutable builder for each query. Use `new PostgreSqlDialect()` for PostgreSQL.
 
-[IQueryCache](Core/Interfaces/IQueryCache.cs) caches model mappings and inferred
-schemas, never query SQL or parameter values. [InMemoryQueryCache](Core/Caching/InMemoryQueryCache.cs)
-is thread-safe, shareable across dialects, and retains entries for its lifetime.
-Custom caches must be thread-safe and preserve each key's value type.
+[IQueryCache](Core/Interfaces/IQueryCache.cs) stores SQL strings keyed by query
+structure and dialect. For built-in dialects, cache hits reuse SQL without
+rendering it again; parameter values remain on each built query and are not
+cached. CREATE TABLE default literals are part of the cached statement and key.
+Custom dialects bypass SQL caching because their behavior may be mutable.
+Caches that return a different string instance for each hit may require
+rendering again to reconstruct parameter offsets.
+Cache-key generation also has a cost and can be slower than rendering simple
+queries; benchmark your workload or use `NoCacheQueryCache`.
+[LruQueryCache](Core/Caching/LruQueryCache.cs) and
+[FifoQueryCache](Core/Caching/FifoQueryCache.cs) are thread-safe and shareable
+across dialects. Both default to 10 entries and accept a positive `maxSize`
+constructor argument. When full, LRU evicts the least recently used entry;
+FIFO evicts the earliest inserted entry, regardless of access.
+`LruQueryCache` replaces `InMemoryQueryCache`. An evicted entry can be computed
+again, even while an earlier computation of that key is still running.
+`IQueryCache.GetOrAdd` uses ordinal, case-sensitive string keys and string values.
+
+Model mappings and inferred schemas use a separate
+[IMetadataCache](Core/Interfaces/IMetadataCache.cs). Each `SelectQueryBuilder`
+creates an unbounded [InMemoryMetadataCache](Core/Caching/InMemoryMetadataCache.cs)
+by default; pass one as the third constructor argument to share or customize it.
+Metadata caches must be thread-safe, compare keys ordinally, and preserve each
+cached key's value type. Builder-generated metadata keys are opaque and stable
+only within the current process.
+
+To implement a custom bounded eviction strategy, derive from
+[BoundedQueryCache](Core/Caching/BoundedQueryCache.cs) and override
+`SelectEvictionKey`. Optional access, insertion, and eviction hooks can maintain
+strategy-specific state. Strategy members run under the cache lock and must not
+reenter the cache, retain the key enumeration, or block on other cache users.
+For example, this strategy evicts the most recently used entry:
+
+```csharp
+public sealed class MostRecentlyUsedCache(int maxSize = 10) : BoundedQueryCache(maxSize)
+{
+    protected override bool UpdateOrderOnAccess => true;
+
+    protected override string SelectEvictionKey(IEnumerable<string> keys) => keys.Last();
+}
+```
 
 <details>
 <summary>Using NoCacheQueryCache</summary>
 
-Use `NoCacheQueryCache` to recompute metadata on every request without caching:
+Use `NoCacheQueryCache` to avoid retaining SQL strings. Model metadata is still
+cached separately:
 
 ```csharp
 var queries = new SelectQueryBuilder(new SqliteDialect(), new NoCacheQueryCache());
+// (none; this example configures a builder only)
 ```
 
 </details>
@@ -211,6 +260,8 @@ var filtered = queries.CreateSelect<User>().Select([user => user.Id])
         .Where(user => user.Name, WhereOperator.Like, "Ada%")
         .OrWhere(user => user.Name, WhereOperator.Like, "Grace%"))
     .Build();
+// SELECT "Id" FROM "Users"
+// WHERE ("Name" LIKE @p0 OR "Name" LIKE @p1)
 ```
 
 </details>
@@ -234,6 +285,9 @@ var joined = queries.CreateSelect<User>().Select([user => user.Id])
     .Select<Department>(department => department.Name)
     .Join<Department>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
     .Build();
+// SELECT "t0"."Id", "t1"."Name" FROM "Users" AS "t0"
+// LEFT JOIN "Departments" AS "t1"
+// ON "t0"."DepartmentId" = "t1"."Id"
 ```
 
 `JoinInclusivity.Inclusive` is the default. Pass `Exclusive` to keep only
@@ -248,6 +302,9 @@ var exists = queries.CreateSelect<User>().Select([user => user.Id])
         subquery => subquery.Where(department => department.Name, WhereOperator.Equal, "Engineering"),
         (user, department) => user.DepartmentId == department.Id)
     .Build();
+// SELECT "Id" FROM "Users"
+// WHERE EXISTS (SELECT 1 FROM "Departments"
+// WHERE "DepartmentId" = "Id" AND "Name" = @p0)
 ```
 
 Omit the equality callback for an uncorrelated subquery. String subqueries use
@@ -268,7 +325,7 @@ var usersInDepartments = queries.CreateSelect<User>()
             .Where(department => department.Name, WhereOperator.Equal, "Engineering"))
     .Build();
 // SELECT "Name" FROM "Users" WHERE "DepartmentId" IN
-//   (SELECT "Id" FROM "Departments" WHERE "Name" = @p0)
+// (SELECT "Id" FROM "Departments" WHERE "Name" = @p0)
 
 var departmentCounts = queries.CreateSelect<User>()
     .Select([user => user.Name])
@@ -276,6 +333,8 @@ var departmentCounts = queries.CreateSelect<User>()
         sub => sub.Select(AggregateFunction.Count), "DepartmentCount",
         (user, department) => user.DepartmentId == department.Id)
     .Build();
+// SELECT "Name", (SELECT COUNT(*) FROM "Departments"
+// WHERE "DepartmentId" = "DepartmentId") AS "DepartmentCount" FROM "Users"
 
 var departmentCompany = queries.CreateSelect<User>()
     .Select([user => user.Name])
@@ -284,12 +343,18 @@ var departmentCompany = queries.CreateSelect<User>()
             "CompanyName", (department, company) => department.CompanyId == company.Id),
         "Company", (user, department) => user.DepartmentId == department.Id)
     .Build();
+// SELECT "Name", (SELECT (SELECT "Name" FROM "Companies"
+// WHERE "Department"."CompanyId" = "Company"."Id") AS "CompanyName"
+// FROM "Departments" AS "Department"
+// WHERE "User"."DepartmentId" = "Department"."Id") AS "Company" FROM "Users"
 
 var filteredSource = queries.CreateSelect<User>()
     .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.GreaterThan, 0))
     .Select([user => user.Name])
     .Build();
+// SELECT "Name" FROM
+// (SELECT "Id", "Name" FROM "Users" WHERE "Id" > @p0) AS "t0"
 
 var joined = queries.CreateSelect<User>()
     .Select([user => user.Name])
@@ -298,6 +363,9 @@ var joined = queries.CreateSelect<User>()
         sub => sub.Select(department => department.Id, department => department.Name),
         (user, department) => user.DepartmentId == department.Id)
     .Build();
+// SELECT "t0"."Name", "t1"."Name" FROM "Users" AS "t0"
+// LEFT JOIN (SELECT "Id", "Name" FROM "Departments") AS "t1"
+// ON "t0"."DepartmentId" = "t1"."Id"
 ```
 
 Subquery callbacks can themselves contain subqueries, as in `departmentCompany`.
@@ -342,6 +410,8 @@ var totals = queries.CreateSelect<User>()
     .Having(AggregateFunction.Count, WhereOperator.GreaterThan, 1)
     .OrderBy(user => user.Name)
     .Build();
+// SELECT "Name", COUNT(*) AS "Total" FROM "Users"
+// GROUP BY "Name" HAVING COUNT(*) > @p0 ORDER BY "Name" ASC
 ```
 
 `Select` and `Having` accept a function and column selector, for example
@@ -370,20 +440,26 @@ var insert = queries.CreateInsert<User>()
     .Value(user => user.Name, "Ada")
     .Returning(user => user.Id, user => user.Name)
     .Build();
+// INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1)
+// RETURNING "Id", "Name"
 
 var multiRowInsert = queries.CreateInsert<User>()
     .Columns(user => user.Id, user => user.Name)
     .Values([new User { Id = 1, Name = "Ada" }, new User { Id = 2, Name = "Grace" }])
     .Build();
+// INSERT INTO "Users" ("Id", "Name")
+// VALUES (@p0, @p1), (@p2, @p3)
 
 var update = queries.CreateUpdate<User>()
     .Set(user => user.Name, "Ada Lovelace")
     .Where(user => user.Id, WhereOperator.Equal, 1)
     .Build();
+// UPDATE "Users" SET "Name" = @p0 WHERE "Id" = @p1
 
 var delete = queries.CreateDelete<User>()
     .Where(user => user.Id, WhereOperator.Equal, 2)
     .Build();
+// DELETE FROM "Users" WHERE "Id" = @p0
 ```
 
 String targets use `CreateInsert().Into(...)`, `CreateUpdate().Table(...)`,
@@ -418,6 +494,9 @@ var schema = queries.CreateTable()
     .Column("Name", ColumnType.Text, nullable: false, length: 100)
     .PrimaryKey("Id").AutoIncrement("Id").Unique("Name")
     .Build();
+// CREATE TABLE IF NOT EXISTS "Users"
+// ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+// "Name" TEXT NOT NULL, UNIQUE ("Name"))
 ```
 
 The string builder requires a table and at least one column before `Build`.

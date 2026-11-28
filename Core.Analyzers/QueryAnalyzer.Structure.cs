@@ -1,13 +1,18 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Analyzers;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace Core.Analyzers;
-
 public sealed partial class QueryAnalyzer
 {
+    /// <summary>Gets or sets the AnalyzeSubquery value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="invocation">The invocation value.</param>
     private static void AnalyzeSubquery(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
         if (invocation.TargetMethod.Name is not ("SelectSubquery" or "WhereSubquery" or "WhereInSubquery"))
@@ -20,7 +25,7 @@ public sealed partial class QueryAnalyzer
         {
             ArgumentSyntax { Expression: LambdaExpressionSyntax direct } => direct,
             LambdaExpressionSyntax direct => direct,
-            _ => null
+            _ => null,
         };
         if (lambda?.Body is not InvocationExpressionSyntax body)
         {
@@ -71,6 +76,12 @@ public sealed partial class QueryAnalyzer
         }
     }
 
+    /// <summary>Gets or sets the TryCountSelections value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="call">The call value.</param>
+    /// <param name="method">The method value.</param>
+    /// <param name="count">The count value.</param>
+    /// <returns>The operation result.</returns>
     private static bool TryCountSelections(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call, IMethodSymbol method, out int count)
     {
         count = 0;
@@ -84,6 +95,7 @@ public sealed partial class QueryAnalyzer
             count = 1;
             return true;
         }
+
         foreach (var argument in call.ArgumentList.Arguments)
         {
             if (argument.Expression is LambdaExpressionSyntax || argument.Expression is LiteralExpressionSyntax)
@@ -113,9 +125,14 @@ public sealed partial class QueryAnalyzer
                 return false;
             }
         }
+
         return true;
     }
 
+    /// <summary>Gets or sets the AnalyzeJoin value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="syntax">The syntax value.</param>
+    /// <param name="invocation">The invocation value.</param>
     private static void AnalyzeJoin(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax syntax, IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
@@ -163,6 +180,7 @@ public sealed partial class QueryAnalyzer
                     error = "This join requires both ON columns";
                 }
             }
+
             if (error is null && join == 3 && UsesInlineMySql(invocation))
             {
                 error = "MySQL does not support FULL JOIN";
@@ -188,8 +206,8 @@ public sealed partial class QueryAnalyzer
             }
 
             if (body is not BinaryExpressionSyntax binary || !binary.IsKind(SyntaxKind.EqualsExpression)
-                                                          || context.SemanticModel.GetOperation(binary, context.CancellationToken) is IBinaryOperation
-                                                              { OperatorMethod: { } op } && op.ContainingType.SpecialType != SpecialType.System_String
+                                                          || (context.SemanticModel.GetOperation(binary, context.CancellationToken) is IBinaryOperation
+                                                              { OperatorMethod: { } op } && op.ContainingType.SpecialType != SpecialType.System_String)
                                                           || !CorrelationProperty(binary.Left, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
                                                           || !CorrelationProperty(binary.Right, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
                                                           || SameCorrelationOwner(binary, context))
@@ -199,7 +217,16 @@ public sealed partial class QueryAnalyzer
         }
     }
 
-    private static bool CorrelationProperty(ExpressionSyntax expression, IParameterSymbol first, IParameterSymbol second,
+    /// <summary>Gets or sets the CorrelationProperty value.</summary>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="first">The first value.</param>
+    /// <param name="second">The second value.</param>
+    /// <param name="context">The context value.</param>
+    /// <returns>The operation result.</returns>
+    private static bool CorrelationProperty(
+        ExpressionSyntax expression,
+        IParameterSymbol first,
+        IParameterSymbol second,
         SyntaxNodeAnalysisContext context)
     {
         expression = StripCorrelationConversion(expression, context);
@@ -213,43 +240,71 @@ public sealed partial class QueryAnalyzer
         return SymbolEqualityComparer.Default.Equals(owner, first) || SymbolEqualityComparer.Default.Equals(owner, second);
     }
 
+    /// <summary>Gets or sets the SameCorrelationOwner value.</summary>
+    /// <param name="binary">The binary value.</param>
+    /// <param name="context">The context value.</param>
+    /// <returns>The operation result.</returns>
     private static bool SameCorrelationOwner(BinaryExpressionSyntax binary, SyntaxNodeAnalysisContext context)
     {
         var left = (StripCorrelationConversion(binary.Left, context) as MemberAccessExpressionSyntax)?.Expression;
         var right = (StripCorrelationConversion(binary.Right, context) as MemberAccessExpressionSyntax)?.Expression;
         return left is not null && right is not null
-            && SymbolEqualityComparer.Default.Equals(context.SemanticModel.GetSymbolInfo(left, context.CancellationToken).Symbol,
+            && SymbolEqualityComparer.Default.Equals(
+                context.SemanticModel.GetSymbolInfo(left, context.CancellationToken).Symbol,
                 context.SemanticModel.GetSymbolInfo(right, context.CancellationToken).Symbol);
     }
 
+    /// <summary>Gets or sets the StripCorrelationConversion value.</summary>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="context">The context value.</param>
+    /// <returns>The operation result.</returns>
     private static ExpressionSyntax StripCorrelationConversion(ExpressionSyntax expression, SyntaxNodeAnalysisContext context)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
         if (expression is CastExpressionSyntax cast)
         {
             var source = context.SemanticModel.GetTypeInfo(cast.Expression, context.CancellationToken).Type;
             var target = context.SemanticModel.GetTypeInfo(cast, context.CancellationToken).Type;
             if (target?.SpecialType == SpecialType.System_Object
-                || target is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
-                    && SymbolEqualityComparer.Default.Equals(nullable.TypeArguments[0], source))
+                || (target is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                    && SymbolEqualityComparer.Default.Equals(nullable.TypeArguments[0], source)))
             {
                 expression = cast.Expression;
             }
         }
-        while (expression is ParenthesizedExpressionSyntax wrapped) expression = wrapped.Expression;
+
+        while (expression is ParenthesizedExpressionSyntax wrapped)
+        {
+            expression = wrapped.Expression;
+        }
+
         return expression;
     }
 
+    /// <summary>Gets or sets the UsesInlineMySql value.</summary>
+    /// <param name="invocation">The invocation value.</param>
+    /// <returns>The operation result.</returns>
     private static bool UsesInlineMySql(IInvocationOperation invocation)
     {
         IOperation? current = invocation.Instance;
-        while (current is IInvocationOperation call) current = call.Instance;
+        while (current is IInvocationOperation call)
+        {
+            current = call.Instance;
+        }
+
         return current is IObjectCreationOperation creation
             && creation.Type?.ToDisplayString() == "SqlQueryBuilderAot.SelectQueryBuilder"
             && creation.Arguments.Any(argument => Unwrap(argument.Value) is IObjectCreationOperation dialect
                 && dialect.Type?.ToDisplayString() == "SqlQueryBuilderAot.Dialects.MySqlDialect");
     }
 
+    /// <summary>Gets or sets the AnalyzeGrouping value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="build">The build value.</param>
     private static void AnalyzeGrouping(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax build)
     {
         var selected = new List<(string Name, Location Location)>();
@@ -277,6 +332,7 @@ public sealed partial class QueryAnalyzer
 
                 return;
             }
+
             if (!IsBuilderMethod(method) || method.Name is "Join" or "JoinSubquery" or "FromSubquery")
             {
                 return;
@@ -323,12 +379,24 @@ public sealed partial class QueryAnalyzer
                     return;
                 }
             }
+
             current = access.Expression;
         }
     }
 
-    private static bool ReadSingleColumn(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call,
-        string firstName, string secondName, List<(string Name, Location Location)> selected)
+    /// <summary>Gets or sets the ReadSingleColumn value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="call">The call value.</param>
+    /// <param name="firstName">The first name value.</param>
+    /// <param name="secondName">The second name value.</param>
+    /// <param name="selected">The selected value.</param>
+    /// <returns>The operation result.</returns>
+    private static bool ReadSingleColumn(
+        SyntaxNodeAnalysisContext context,
+        InvocationExpressionSyntax call,
+        string firstName,
+        string secondName,
+        List<(string Name, Location Location)> selected)
     {
         if (context.SemanticModel.GetOperation(call, context.CancellationToken) is not IInvocationOperation invocation)
         {
@@ -342,16 +410,25 @@ public sealed partial class QueryAnalyzer
             selected.Add((literal.Token.ValueText, literal.GetLocation()));
             return true;
         }
+
         if (expression is LambdaExpressionSyntax { Body: MemberAccessExpressionSyntax member }
             && context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is IPropertySymbol property)
         {
             selected.Add((ColumnName(property), member.GetLocation()));
             return true;
         }
+
         return false;
     }
 
-    private static bool ReadProjectionColumns(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call,
+    /// <summary>Gets or sets the ReadProjectionColumns value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="call">The call value.</param>
+    /// <param name="selected">The selected value.</param>
+    /// <returns>The operation result.</returns>
+    private static bool ReadProjectionColumns(
+        SyntaxNodeAnalysisContext context,
+        InvocationExpressionSyntax call,
         List<(string Name, Location Location)> selected)
     {
         var lambda = Lambdas(context, call).FirstOrDefault().Lambda;
@@ -381,11 +458,21 @@ public sealed partial class QueryAnalyzer
 
             selected.Add((ColumnName(property), member.GetLocation()));
         }
+
         return true;
     }
 
-    private static bool ReadColumns(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax call,
-        HashSet<string>? grouped, List<(string Name, Location Location)>? selected)
+    /// <summary>Gets or sets the ReadColumns value.</summary>
+    /// <param name="context">The context value.</param>
+    /// <param name="call">The call value.</param>
+    /// <param name="grouped">The grouped value.</param>
+    /// <param name="selected">The selected value.</param>
+    /// <returns>The operation result.</returns>
+    private static bool ReadColumns(
+        SyntaxNodeAnalysisContext context,
+        InvocationExpressionSyntax call,
+        HashSet<string>? grouped,
+        List<(string Name, Location Location)>? selected)
     {
         foreach (var argument in call.ArgumentList.Arguments)
         {
@@ -429,8 +516,8 @@ public sealed partial class QueryAnalyzer
 
                 Add(ColumnName(property), member.GetLocation());
             }
-
         }
+
         return true;
 
         void Add(string name, Location location)
@@ -440,6 +527,9 @@ public sealed partial class QueryAnalyzer
         }
     }
 
+    /// <summary>Gets or sets the ColumnName value.</summary>
+    /// <param name="property">The property value.</param>
+    /// <returns>The operation result.</returns>
     private static string ColumnName(IPropertySymbol property) =>
         property.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString()
             == "System.ComponentModel.DataAnnotations.Schema.ColumnAttribute")?.ConstructorArguments.FirstOrDefault().Value as string

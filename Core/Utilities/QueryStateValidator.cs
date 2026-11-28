@@ -1,13 +1,18 @@
-using SqlQueryBuilderAot.Models;
-using SqlQueryBuilderAot.States;
+// This file is part of SqlQueryBuilderAot.
 
 namespace SqlQueryBuilderAot.Utilities;
 
+using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.States;
+
+/// <summary>Gets or sets the QueryStateValidator value.</summary>
 internal static class QueryStateValidator
 {
     /// <summary>
     /// Checks whether conditions contain a correlated subquery.
     /// </summary>
+    /// <returns>The operation result.</returns>
+    /// <param name="terms">The terms value.</param>
     internal static bool HasCorrelation(IReadOnlyList<WhereTerm> terms)
     {
         return terms.Any(term => term.Predicate switch
@@ -15,13 +20,15 @@ internal static class QueryStateValidator
             WhereExistsPredicate exists => exists.Correlated,
             WhereSubqueryPredicate subquery => subquery.Correlated,
             WherePredicateGroup group => HasCorrelation(group.Terms),
-            _ => false
+            _ => false,
         });
     }
 
     /// <summary>
     /// Validates projections, grouping, and HAVING rules for a SELECT.
     /// </summary>
+    /// <param name="query">The query value.</param>
+    /// <param name="forExists">The for exists value.</param>
     internal static void Validate(QueryState query, bool forExists)
     {
         if (query.Columns.Length == 0 && !forExists)
@@ -63,12 +70,13 @@ internal static class QueryStateValidator
         {
             throw new InvalidOperationException("Every non-aggregate HAVING column must appear in GROUP BY.");
         }
-
     }
 
     /// <summary>
     /// Ensures columns in a grouped arithmetic expression appear in GROUP BY.
     /// </summary>
+    /// <param name="expression">The expression value.</param>
+    /// <param name="groupBy">The group by value.</param>
     private static void ValidateGroupedArithmetic(ArithmeticExpression expression, ColumnReference[] groupBy)
     {
         switch (expression)

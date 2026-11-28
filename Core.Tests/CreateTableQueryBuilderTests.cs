@@ -1,3 +1,7 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Tests;
+
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -9,13 +13,15 @@ using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-namespace Core.Tests;
-
+/// <summary>Gets or sets the CreateTableQueryBuilderTests value.</summary>
 public sealed class CreateTableQueryBuilderTests
 {
-    private static readonly InMemoryQueryCache Cache = new();
+    private static readonly LruQueryCache Cache = new();
+
     private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), Cache);
 
+    /// <summary>Gets or sets the SchemaInfersUnsignedAndUnboundedScalarTypes value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SchemaInfersUnsignedAndUnboundedScalarTypes()
     {
@@ -25,6 +31,8 @@ public sealed class CreateTableQueryBuilderTests
             "CREATE TABLE \"AdditionalScalarRow\" (\"Label\" TEXT, \"Small\" SMALLINT NOT NULL, \"Medium\" INTEGER NOT NULL, \"Large\" BIGINT NOT NULL, \"Huge\" NUMERIC(20, 0) NOT NULL, \"Letter\" TEXT NOT NULL, \"Fraction\" DOUBLE PRECISION NOT NULL)");
     }
 
+    /// <summary>Gets or sets the MultipleGeneratedKeysAndDuplicateConstraintNamesAreRejected value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task MultipleGeneratedKeysAndDuplicateConstraintNamesAreRejected()
     {
@@ -38,6 +46,8 @@ public sealed class CreateTableQueryBuilderTests
             "CREATE TABLE \"T\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, \"Other\" INTEGER)");
     }
 
+    /// <summary>Gets or sets the IntegerDefaultsRespectTypeBoundsAndFailedChangesAreAtomic value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task IntegerDefaultsRespectTypeBoundsAndFailedChangesAreAtomic()
     {
@@ -50,6 +60,8 @@ public sealed class CreateTableQueryBuilderTests
             "CREATE TABLE \"T\" (\"Small\" INTEGER DEFAULT (32767), \"Large\" INTEGER DEFAULT (-9223372036854775808))");
     }
 
+    /// <summary>Gets or sets the FactoriesRenderTheirConfiguredDialectAndFormatNumbersInvariantly value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task FactoriesRenderTheirConfiguredDialectAndFormatNumbersInvariantly()
     {
@@ -87,6 +99,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(Convert.ToDecimal(command.ExecuteScalar(), CultureInfo.InvariantCulture)).IsEqualTo(12.50m);
     }
 
+    /// <summary>Gets or sets the SqliteGeneratedKeysDefaultsAndConstraintsExecute value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task SqliteGeneratedKeysDefaultsAndConstraintsExecute()
     {
@@ -139,6 +153,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(query.Sql.Contains("Later")).IsFalse();
     }
 
+    /// <summary>Gets or sets the CompositeKeysAndUniqueForeignKeysExecuteAndSnapshotColumnLists value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task CompositeKeysAndUniqueForeignKeysExecuteAndSnapshotColumnLists()
     {
@@ -168,6 +184,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(() => command.ExecuteNonQuery()).Throws<SqliteException>();
     }
 
+    /// <summary>Gets or sets the PostgreSqlRendersPortableTypesIdentityAndLiteralDefaults value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task PostgreSqlRendersPortableTypesIdentityAndLiteralDefaults()
     {
@@ -195,6 +213,9 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(query.ToString()).IsEqualTo(query.Sql);
     }
 
+    /// <summary>Gets or sets the ModelInferenceRespectsMappingsKeysNullabilityAndDefaults value.</summary>
+    /// <param name="postgres">The postgres value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -216,6 +237,8 @@ public sealed class CreateTableQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the TypedOverridesCompositeKeysAndForeignKeysExecute value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task TypedOverridesCompositeKeysAndForeignKeysExecute()
     {
@@ -236,6 +259,8 @@ public sealed class CreateTableQueryBuilderTests
             .Throws<ArgumentException>();
     }
 
+    /// <summary>Gets or sets the InvalidSchemasAndFailedChangesAreRejectedWithoutPartialMutation value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task InvalidSchemasAndFailedChangesAreRejectedWithoutPartialMutation()
     {
@@ -266,6 +291,9 @@ public sealed class CreateTableQueryBuilderTests
             .AutoIncrement("Id").Build()).Throws<InvalidOperationException>();
     }
 
+    /// <summary>Gets or sets the ModernScalarsAreInferredAndRenderedThroughTheStandardLibrary value.</summary>
+    /// <param name="postgres">The postgres value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -296,6 +324,9 @@ public sealed class CreateTableQueryBuilderTests
         }
     }
 
+    /// <summary>Gets or sets the AdditionalScalarTypesAreInferredForEachDialect value.</summary>
+    /// <param name="postgres">The postgres value.</param>
+    /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -309,6 +340,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(expected);
     }
 
+    /// <summary>Gets or sets the UnsupportedModelsAndUnsafeDefaultsFailExplicitly value.</summary>
+    /// <returns>The operation result.</returns>
     [Test]
     public async Task UnsupportedModelsAndUnsafeDefaultsFailExplicitly()
     {
@@ -323,6 +356,8 @@ public sealed class CreateTableQueryBuilderTests
             .Default("Value", double.NaN).Build()).Throws<NotSupportedException>();
     }
 
+    /// <summary>Gets or sets the OpenDatabase value.</summary>
+    /// <returns>The operation result.</returns>
     private static SqliteConnection OpenDatabase()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
@@ -333,92 +368,167 @@ public sealed class CreateTableQueryBuilderTests
         return connection;
     }
 
+    /// <summary>Gets or sets the InferredRow value.</summary>
     [Table("mapped\"schema")]
     private sealed class InferredRow
     {
-        [Key, DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-        public int Id { get; set; }
-        [Column("display\"name"), Required, StringLength(40), DefaultValue("O'Brien")]
-        public string Name { get; set; } = "";
-        public int? Score { get; set; }
-        [DefaultValue(SortDirection.Descending)]
-        public SortDirection Direction { get; set; }
-        public byte[]? Data { get; set; }
-        [NotMapped]
-        public object? Ignored { get; set; }
+        /// <summary>Gets the Static value.</summary>
         public static int Static => 0;
 
+        /// <summary>Gets or sets the Id value.</summary>
+        [Key]
+        [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+        public int Id { get; set; }
+
+        /// <summary>Gets or sets the Name value.</summary>
+        [Column("display\"name")]
+        [Required]
+        [StringLength(40)]
+        [DefaultValue("O'Brien")]
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets the Score value.</summary>
+        public int? Score { get; set; }
+
+        /// <summary>Gets or sets the Direction value.</summary>
+        [DefaultValue(SortDirection.Descending)]
+        public SortDirection Direction { get; set; }
+
+        /// <summary>Gets or sets the Data value.</summary>
+        public byte[]? Data { get; set; }
+
+        /// <summary>Gets or sets the Ignored value.</summary>
+        [NotMapped]
+        public object? Ignored { get; set; }
+
+        /// <summary>Gets or sets the indexer value.</summary>
         public int this[int index] => index;
     }
 
+    /// <summary>Gets or sets the ParentRow value.</summary>
     [Table("Parents")]
     private sealed class ParentRow
     {
+        /// <summary>Gets or sets the Id value.</summary>
         public int Id { get; set; }
     }
 
+    /// <summary>Gets or sets the ChildRow value.</summary>
     [Table("Children")]
     private sealed class ChildRow
     {
+        /// <summary>Gets or sets the Id value.</summary>
         public int Id { get; set; }
+
+        /// <summary>Gets or sets the Part value.</summary>
         public int Part { get; set; }
+
+        /// <summary>Gets or sets the ParentId value.</summary>
         public int? ParentId { get; set; }
+
+        /// <summary>Gets or sets the Name value.</summary>
         public string? Name { get; set; }
+
+        /// <summary>Gets or sets the Price value.</summary>
         public decimal Price { get; set; }
     }
 
+    /// <summary>Gets or sets the UnsupportedRow value.</summary>
     private sealed class UnsupportedRow
     {
+        /// <summary>Gets or sets the Value value.</summary>
         public object? Value { get; set; }
     }
 
+    /// <summary>Gets or sets the ComputedRow value.</summary>
     private sealed class ComputedRow
     {
+        /// <summary>Gets or sets the Value value.</summary>
         [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
         public int Value { get; set; }
     }
 
+    /// <summary>Gets or sets the DialectTypeRow value.</summary>
     private sealed class DialectTypeRow
     {
+        /// <summary>Gets or sets the Value value.</summary>
         [Column(TypeName = "jsonb")]
-        public string Value { get; set; } = "";
+        public string Value { get; set; } = string.Empty;
     }
 
+    /// <summary>Gets or sets the RuntimeScalarRow value.</summary>
     private sealed class RuntimeScalarRow
     {
+        /// <summary>Gets or sets the Day value.</summary>
         public DateOnly Day { get; set; }
+
+        /// <summary>Gets or sets the Time value.</summary>
         public TimeOnly Time { get; set; }
+
+        /// <summary>Gets or sets the Factor value.</summary>
         public Half Factor { get; set; }
+
+        /// <summary>Gets or sets the OptionalDay value.</summary>
         public DateOnly? OptionalDay { get; set; }
     }
 
+    /// <summary>Gets or sets the AdditionalTemporalRow value.</summary>
     private sealed class AdditionalTemporalRow
     {
+        /// <summary>Gets or sets a value indicating whether gets or sets the Enabled value.</summary>
         public bool Enabled { get; set; }
+
+        /// <summary>Gets or sets the Key value.</summary>
         public Guid Key { get; set; }
+
+        /// <summary>Gets or sets the Created value.</summary>
         public DateTime Created { get; set; }
+
+        /// <summary>Gets or sets the Offset value.</summary>
         public DateTimeOffset Offset { get; set; }
+
+        /// <summary>Gets or sets the Duration value.</summary>
         public TimeSpan Duration { get; set; }
     }
 
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
+    /// <summary>Gets or sets the AdditionalScalarRow value.</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026",
         Justification = "The test reads MaxLength metadata only; it does not invoke attribute validation.")]
     private sealed class AdditionalScalarRow
     {
+        /// <summary>Gets or sets the Label value.</summary>
         [MaxLength]
         public string? Label { get; set; }
+
+        /// <summary>Gets or sets the Small value.</summary>
         public sbyte Small { get; set; }
+
+        /// <summary>Gets or sets the Medium value.</summary>
         public ushort Medium { get; set; }
+
+        /// <summary>Gets or sets the Large value.</summary>
         public uint Large { get; set; }
+
+        /// <summary>Gets or sets the Huge value.</summary>
         public ulong Huge { get; set; }
+
+        /// <summary>Gets or sets the Letter value.</summary>
         public char Letter { get; set; }
+
+        /// <summary>Gets or sets the Fraction value.</summary>
         public double Fraction { get; set; }
     }
 
+    /// <summary>Gets or sets the MultipleGeneratedRow value.</summary>
     private sealed class MultipleGeneratedRow
     {
+        /// <summary>Gets or sets the First value.</summary>
         [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
         public int First { get; set; }
+
+        /// <summary>Gets or sets the Second value.</summary>
         [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
         public int Second { get; set; }
     }
