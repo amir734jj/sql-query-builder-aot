@@ -8,6 +8,50 @@ namespace Core.Tests;
 public sealed partial class SelectQueryBuilderTests
 {
     [Test]
+    public async Task StringInsertStagesSupportSettingTableAndReturningRows()
+    {
+        var single = Queries.CreateInsert()
+            .Value("Name", "Ada")
+            .Into("PlainRow")
+            .Returning("Id", "Name")
+            .Build();
+        var multiple = Queries.CreateInsert()
+            .Columns("Name")
+            .Values("Grace")
+            .Values("Alan")
+            .Into("PlainRow")
+            .Returning("Id", "Name")
+            .Build();
+
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE PlainRow (Id INTEGER PRIMARY KEY, Name TEXT)";
+        command.ExecuteNonQuery();
+
+        SetQuery(command, single);
+        await using (var reader = command.ExecuteReader())
+        {
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+            await Assert.That(reader.GetString(1)).IsEqualTo("Ada");
+            await Assert.That(reader.Read()).IsFalse();
+        }
+
+        SetQuery(command, multiple);
+        await using (var reader = command.ExecuteReader())
+        {
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
+            await Assert.That(reader.GetString(1)).IsEqualTo("Grace");
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(3);
+            await Assert.That(reader.GetString(1)).IsEqualTo("Alan");
+            await Assert.That(reader.Read()).IsFalse();
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task InsertReturningReadsGeneratedIdsAndValues(bool typed)
