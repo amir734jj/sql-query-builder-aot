@@ -7,6 +7,14 @@
         <Nullable>enable</Nullable>
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
+        <PackageId>SqlQueryBuilderAot</PackageId>
+        <Version>1.0.0</Version>
+        <Authors>Amir Hesamian</Authors>
+        <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <PackageTags>sql;query;builder;aot</PackageTags>
+        <RepositoryUrl>https://github.com/amir734jj/sql-query-builder-aot</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
     </PropertyGroup>
 
     <ItemGroup>
