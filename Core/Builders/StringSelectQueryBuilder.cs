@@ -21,6 +21,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     private bool _forceAlias;
     private bool _distinct;
     private WhereColumnsPredicate? _correlation;
+    private QueryState? _source;
 
     /// <summary>
     /// Initializes a name-based SELECT builder with the shared query context.
@@ -41,10 +42,112 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder SelectColumn(string column, string sourceAlias)
+    {
+        Guard.NotNullOrWhiteSpace(column);
+        Guard.NotNullOrWhiteSpace(sourceAlias);
+        AddColumns([new ColumnReference(column, sourceAlias)]);
+        return this;
+    }
+
+    /// <inheritdoc />
     public ISelectQueryBuilder From(string table, string? alias = null)
     {
+        if (_joins.Count > 0)
+        {
+            throw new InvalidOperationException("The source cannot be changed after adding joins.");
+        }
+
         SetTable(table, alias);
         _forceAlias = alias is not null;
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder FromSubquery(Action<ISelectQueryBuilder> configure, string alias)
+    {
+        Guard.NotNullOrWhiteSpace(alias);
+        if (_joins.Count > 0)
+        {
+            throw new InvalidOperationException("The source cannot be changed after adding joins.");
+        }
+
+        SetSource(SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, _context)), alias);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder SelectSubquery(Action<ISelectQueryBuilder> configure, string alias)
+    {
+        Guard.NotNullOrWhiteSpace(alias);
+        var source = SubqueryFactory.SingleColumn(SubqueryFactory.Create(configure, _context));
+        AddExpression(new SqlExpression(null, Alias: alias, Subquery: source));
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder WhereSubquery(string column, WhereOperator @operator, Action<ISelectQueryBuilder> configure, bool or = false)
+    {
+        Guard.NotNullOrWhiteSpace(column);
+        var keyword = SubqueryFactory.Comparison(@operator);
+        var source = SubqueryFactory.SingleColumn(SubqueryFactory.Create(configure, _context));
+        AddPredicate(new WhereSubqueryPredicate(new ColumnReference(column), keyword, source), or);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder WhereInSubquery(string column, Action<ISelectQueryBuilder> configure, bool negated = false, bool or = false)
+    {
+        Guard.NotNullOrWhiteSpace(column);
+        var source = SubqueryFactory.SingleColumn(SubqueryFactory.Create(configure, _context));
+        AddPredicate(new WhereSubqueryPredicate(new ColumnReference(column), negated ? "NOT IN" : "IN", source), or);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder JoinSubquery(JoinType joinType, Action<ISelectQueryBuilder> configure, string alias,
+        string? leftColumn = null, string? rightColumn = null, string? leftAlias = null)
+    {
+        Guard.NotNullOrWhiteSpace(alias);
+        var keyword = JoinKeyword(joinType);
+        if (_table is null)
+        {
+            throw new InvalidOperationException("A source table must be specified before joining.");
+        }
+
+        var rootAlias = _alias ?? _table;
+        if (string.Equals(alias, rootAlias, StringComparison.OrdinalIgnoreCase)
+            || _joins.Any(join => string.Equals(join.Alias, alias, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("Join aliases must be unique.", nameof(alias));
+        }
+
+        ColumnReference? left = null;
+        ColumnReference? right = null;
+        if (joinType == JoinType.Cross)
+        {
+            if (leftColumn is not null || rightColumn is not null || leftAlias is not null)
+            {
+                throw new ArgumentException("A cross join cannot have an ON condition.");
+            }
+        }
+        else
+        {
+            Guard.NotNullOrWhiteSpace(leftColumn);
+            Guard.NotNullOrWhiteSpace(rightColumn);
+            if (leftAlias is not null && leftAlias != rootAlias && !_joins.Any(join => join.Alias == leftAlias))
+            {
+                throw new ArgumentException("The left alias must refer to the source or a previous join.", nameof(leftAlias));
+            }
+
+            left = new ColumnReference(leftColumn, leftAlias ?? rootAlias);
+            right = new ColumnReference(rightColumn, alias);
+        }
+
+        var source = SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, _context));
+        _alias = rootAlias;
+        _forceAlias = true;
+        AddJoin(new JoinClause(keyword, "", alias, left, right, Source: source));
         return this;
     }
 
@@ -255,9 +358,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             };
         }).ToArray();
         var query = new QueryState(
-            _table, _alias, _forceAlias || _joins.Count > 0 || QueryStateValidator.HasCorrelation(_conditions.Terms),
+            _table, _alias, _forceAlias || _joins.Count > 0 || QueryStateValidator.HasCorrelation(_conditions.Terms)
+                || columns.Any(column => column.SubqueryCorrelated),
             _distinct, columns, _joins.ToArray(), conditions,
-            _groupBy.ToArray(), _having.Terms.ToArray(), _orderBy.ToArray());
+            _groupBy.ToArray(), _having.Terms.ToArray(),             _orderBy.ToArray(), _source);
         QueryStateValidator.Validate(query, forExists);
         return query;
     }
@@ -275,6 +379,48 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
         _table = table;
         _alias = alias;
+        _source = null;
+    }
+
+    /// <summary>
+    /// Sets a derived table as the query source.
+    /// </summary>
+    internal void SetSource(QueryState source, string alias)
+    {
+        _table = alias;
+        _alias = alias;
+        _source = source;
+        _forceAlias = true;
+    }
+
+    /// <summary>
+    /// Replaces the most recent join's table with a derived table.
+    /// </summary>
+    internal void SetLastJoinSource(QueryState source)
+    {
+        _joins[_joins.Count - 1] = _joins[_joins.Count - 1] with { Source = source };
+    }
+
+    /// <summary>
+    /// Resolves and validates the SQL keyword for a join type.
+    /// </summary>
+    internal string JoinKeyword(JoinType type)
+    {
+        var keyword = type switch
+        {
+            JoinType.Inner => "INNER",
+            JoinType.Left => "LEFT",
+            JoinType.Right => "RIGHT",
+            JoinType.Full => "FULL",
+            JoinType.Cross => "CROSS",
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown join type.")
+        };
+        if (_context.Dialect is IJoinTypeDialect dialect && !dialect.SupportsJoin(type))
+        {
+            throw new NotSupportedException($"The SQL dialect does not support {keyword} JOIN.");
+        }
+
+        return keyword;
     }
 
     /// <summary>

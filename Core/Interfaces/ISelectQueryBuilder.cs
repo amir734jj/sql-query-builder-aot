@@ -16,9 +16,43 @@ public interface ISelectQueryBuilder
     ISelectQueryBuilder Select(params string[] columns);
 
     /// <summary>
+    /// Selects a column from a specific source alias, for example <c>SELECT "d"."Name"</c>.
+    /// </summary>
+    ISelectQueryBuilder SelectColumn(string column, string sourceAlias);
+
+    /// <summary>
     /// Sets the source table and optional alias, for example <c>FROM "Users" AS "u"</c>.
     /// </summary>
     ISelectQueryBuilder From(string table, string? alias = null);
+
+    /// <summary>
+    /// Uses a SELECT as the source table, for example <c>FROM (SELECT "Id" FROM "Users") AS "u"</c>.
+    /// </summary>
+    ISelectQueryBuilder FromSubquery(Action<ISelectQueryBuilder> configure, string alias);
+
+    /// <summary>
+    /// Adds a scalar subquery to the SELECT list, for example <c>(SELECT COUNT(*) FROM "Users") AS "Total"</c>.
+    /// </summary>
+    ISelectQueryBuilder SelectSubquery(Action<ISelectQueryBuilder> configure, string alias);
+
+    /// <summary>
+    /// Compares a column with a scalar subquery, for example <c>"Id" = (SELECT MAX("Id") FROM "Users")</c>.
+    /// Set <paramref name="or"/> to combine using OR.
+    /// </summary>
+    ISelectQueryBuilder WhereSubquery(string column, WhereOperator @operator, Action<ISelectQueryBuilder> configure, bool or = false);
+
+    /// <summary>
+    /// Tests membership, for example <c>"Id" IN (SELECT "Id" FROM "Users")</c>;
+    /// <paramref name="negated"/> selects NOT IN and <paramref name="or"/> combines using OR.
+    /// </summary>
+    ISelectQueryBuilder WhereInSubquery(string column, Action<ISelectQueryBuilder> configure, bool negated = false, bool or = false);
+
+    /// <summary>
+    /// Joins a derived table using an equality between an outer and a derived column,
+    /// for example <c>JOIN (SELECT "Id" FROM "Users") AS "u" ON "t"."Id" = "u"."Id"</c>.
+    /// </summary>
+    ISelectQueryBuilder JoinSubquery(JoinType joinType, Action<ISelectQueryBuilder> configure, string alias,
+        string? leftColumn = null, string? rightColumn = null, string? leftAlias = null);
 
     /// <summary>
     /// Selects distinct result rows, using <c>SELECT DISTINCT</c>.
@@ -120,6 +154,47 @@ public interface ISelectQueryBuilder
 public interface ISelectQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>
+    /// Uses a SELECT as the source table. Its output column names must match the outer model's mapped columns.
+    /// </summary>
+    ISelectQueryBuilder<T> FromSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Action<ISelectQueryBuilder<TInner>> configure);
+
+    /// <summary>
+    /// Adds an aliased single-column scalar subquery to the SELECT list; <paramref name="on"/> optionally correlates it.
+    /// </summary>
+    ISelectQueryBuilder<T> SelectSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Action<ISelectQueryBuilder<TInner>> configure, string alias, Expression<Func<T, TInner, bool>>? on = null);
+
+    /// <summary>
+    /// Compares a root property with a single-column scalar subquery. The optional <paramref name="on"/> correlates it;
+    /// <paramref name="or"/> combines using OR.
+    /// </summary>
+    ISelectQueryBuilder<T> WhereSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, WhereOperator @operator, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool or = false);
+
+    /// <summary>
+    /// Tests a root property's membership in a single-column subquery; <paramref name="negated"/> selects NOT IN,
+    /// <paramref name="on"/> optionally correlates it, and <paramref name="or"/> combines using OR.
+    /// </summary>
+    ISelectQueryBuilder<T> WhereInSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool negated = false, bool or = false);
+
+    /// <summary>
+    /// Joins a derived table whose output columns match the mapped columns of <typeparamref name="TJoined"/>.
+    /// </summary>
+    ISelectQueryBuilder<T> JoinSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
+        JoinType joinType, Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TJoined, bool>>? on = null,
+        JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
+
     /// <summary>
     /// Selects distinct result rows, using <c>SELECT DISTINCT</c>.
     /// </summary>

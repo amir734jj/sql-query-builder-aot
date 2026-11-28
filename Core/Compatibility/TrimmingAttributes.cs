@@ -2,10 +2,19 @@ global using System.Diagnostics.CodeAnalysis;
 
 namespace System.Diagnostics.CodeAnalysis;
 
+/// <summary>
+/// Identifies members that must be preserved for dynamically accessed types.
+/// </summary>
 [Flags]
 internal enum DynamicallyAccessedMemberTypes
 {
+    /// <summary>
+    /// No members need to be preserved.
+    /// </summary>
     None = 0,
+    /// <summary>
+    /// Public properties must be preserved.
+    /// </summary>
     PublicProperties = 0x0200
 }
 

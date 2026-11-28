@@ -11,6 +11,16 @@ namespace SqlQueryBuilderAot.Interfaces;
 public interface IWhereGroup
 {
     /// <summary>
+    /// Compares a column with a single-column scalar subquery; <paramref name="or"/> combines using OR.
+    /// </summary>
+    IWhereGroup WhereSubquery(string column, WhereOperator @operator, Action<ISelectQueryBuilder> configure, bool or = false);
+
+    /// <summary>
+    /// Tests membership in a single-column subquery; <paramref name="negated"/> selects NOT IN and <paramref name="or"/> combines using OR.
+    /// </summary>
+    IWhereGroup WhereInSubquery(string column, Action<ISelectQueryBuilder> configure, bool negated = false, bool or = false);
+
+    /// <summary>
     /// Compares two columns using AND, for example <c>"t0"."Id" = "t1"."UserId"</c>.
     /// </summary>
     IWhereGroup WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
@@ -74,6 +84,23 @@ public interface IWhereGroup
 public interface IWhereGroup<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>
+    /// Compares a property with a single-column scalar subquery; <paramref name="on"/> optionally correlates it and <paramref name="or"/> combines using OR.
+    /// </summary>
+    IWhereGroup<T> WhereSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, WhereOperator @operator, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool or = false);
+
+    /// <summary>
+    /// Tests membership in a single-column subquery; <paramref name="negated"/> selects NOT IN,
+    /// <paramref name="on"/> optionally correlates it, and <paramref name="or"/> combines using OR.
+    /// </summary>
+    IWhereGroup<T> WhereInSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool negated = false, bool or = false);
+
     /// <summary>
     /// Adds an EXISTS subquery using AND; <paramref name="on"/> optionally correlates it to the outer row.
     /// </summary>

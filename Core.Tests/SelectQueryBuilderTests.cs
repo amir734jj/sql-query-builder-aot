@@ -235,10 +235,10 @@ public sealed partial class SelectQueryBuilderTests
     [Arguments(true, "2")]
     public async Task GroupsControlAndOrPrecedence(bool grouped, string expectedRows)
     {
-        ISelectQueryBuilder<UserRow> builder = Queries.CreateSelect<UserRow>()
+        var builder = Queries.CreateSelect<UserRow>()
             .Select([user => user.Id])
             .AndWhere(user => user.Id, WhereOperator.GreaterThan, 1);
-        ISelectQueryBuilder stringBuilder = Queries.CreateSelect()
+        var stringBuilder = Queries.CreateSelect()
             .Select("Id").From("Users")
             .AndWhere("Id", WhereOperator.GreaterThan, 1);
         if (grouped)
@@ -502,8 +502,8 @@ public sealed partial class SelectQueryBuilderTests
     [Test]
     public async Task FactoryCreatesIndependentBuilderState()
     {
-        ISelectQueryBuilder<UserRow> first = Queries.CreateSelect<UserRow>();
-        ISelectQueryBuilder<UserRow> second = Queries.CreateSelect<UserRow>();
+        var first = Queries.CreateSelect<UserRow>();
+        var second = Queries.CreateSelect<UserRow>();
         first.Select([user => user.Id])
             .Join<DepartmentRow>(JoinType.Inner, (user, department) => user.DepartmentId == department.Id)
             .Where(user => user.Id, WhereOperator.Equal, 1);
@@ -513,8 +513,8 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(() => Queries.CreateSelect<UserRow>().Select([user => user.Name])
                 .Select<DepartmentRow>(department => department.Name).Build())
             .Throws<InvalidOperationException>();
-        IBuiltQuery firstQuery = first.Build();
-        IBuiltQuery secondQuery = second.Build();
+        var firstQuery = first.Build();
+        var secondQuery = second.Build();
         await Assert.That(firstQuery.Sql).IsEqualTo(
             "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" INNER JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE \"t0\".\"Id\" = @p0");
         await Assert.That(secondQuery.Sql).IsEqualTo(

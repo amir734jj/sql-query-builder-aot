@@ -22,8 +22,8 @@ internal static class ModelCorrelation
             throw new ArgumentException("Compare two direct model properties for equality.", nameof(on));
         }
 
-        Expression left = equality.Left;
-        Expression right = equality.Right;
+        var left = equality.Left;
+        var right = equality.Right;
         var leftMember = left is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
             ? conversion.Operand
             : left;

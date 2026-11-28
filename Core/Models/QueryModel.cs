@@ -6,7 +6,7 @@ namespace SqlQueryBuilderAot.Models;
 internal sealed record ColumnReference(string Name, string? Alias = null, Type? ProjectionSource = null);
 
 internal sealed record SqlExpression(ColumnReference? Column, AggregateFunction? Aggregate = null, string? Alias = null,
-    ArithmeticExpression? Arithmetic = null);
+    ArithmeticExpression? Arithmetic = null, QueryState? Subquery = null, bool SubqueryCorrelated = false);
 
 internal abstract record ArithmeticExpression;
 internal sealed record ArithmeticColumn(ColumnReference Column) : ArithmeticExpression;
@@ -23,7 +23,9 @@ internal sealed record WhereColumnsPredicate(ColumnReference Left, string Keywor
 
 internal sealed record WhereExistsPredicate(QueryState Query, bool Negated, bool Correlated) : WherePredicate;
 
+internal sealed record WhereSubqueryPredicate(ColumnReference Column, string Keyword, QueryState Query, bool Correlated = false) : WherePredicate;
+
 internal sealed record JoinClause(
     string Keyword, string Table, string Alias, ColumnReference? Left, ColumnReference? Right,
-    WherePredicate? Exclusion = null);
+    WherePredicate? Exclusion = null, QueryState? Source = null);
 

@@ -72,8 +72,7 @@ internal static class ModelMetadata<
     /// </summary>
     private static PropertyInfo GetProperty(Expression body, ParameterExpression parameter)
     {
-        if (body is UnaryExpression { NodeType: ExpressionType.Convert } conversion
-            && conversion.Method is null
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
             && (conversion.Type == typeof(object)
                 || Nullable.GetUnderlyingType(conversion.Type) == conversion.Operand.Type))
         {

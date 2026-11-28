@@ -10,6 +10,478 @@ namespace Core.Tests;
 public sealed partial class SelectQueryBuilderTests
 {
     [Test]
+    [Arguments(WhereOperator.Equal, "=", "1")]
+    [Arguments(WhereOperator.NotEqual, "<>", "1,2")]
+    [Arguments(WhereOperator.GreaterThan, ">", "1")]
+    [Arguments(WhereOperator.GreaterThanOrEqual, ">=", "1")]
+    [Arguments(WhereOperator.LessThan, "<", "2")]
+    [Arguments(WhereOperator.LessThanOrEqual, "<=", "1,2")]
+    public async Task CorrelatedColumnComparisonsSupportAllOperators(WhereOperator op, string keyword, string expected)
+    {
+        var query = Queries.CreateSelect().Select("Id").From("Users", "u")
+            .WhereExists(sub => sub.From("Departments", "d")
+                .WhereColumns("department_key", op, "department_id", "d", "u"))
+            .OrderBy("Id").Build();
+        await Assert.That(query.Sql.Contains($"\"d\".\"department_key\" {keyword} \"u\".\"department_id\"")).IsTrue();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        var ids = new List<int>();
+        while (reader.Read()) ids.Add(reader.GetInt32(0));
+        await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task GroupedExistsAlternativesPreserveOrSemantics()
+    {
+        var named = Queries.CreateSelect().Select("Id").From("Users", "u")
+            .Where(group => group.WhereNotExists(sub => sub.From("Departments", "d")
+                    .WhereColumns("department_key", WhereOperator.Equal, "department_id", "d", "u"))
+                .OrWhereExists(sub => sub.From("Companies").Where("Id", WhereOperator.Equal, 100)))
+            .OrderBy("Id").Build();
+        var typed = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .WhereNotExists<DepartmentRow>(sub => { }, (user, department) => user.DepartmentId == department.Id)
+            .OrWhereNotExists<CompanyRow>(sub => sub.Where(company => company.Id, WhereOperator.Equal, 100))
+            .Build();
+        await Assert.That(named.Sql.Contains(" OR EXISTS (SELECT")).IsTrue();
+        await Assert.That(typed.Sql.Contains(" OR NOT EXISTS (SELECT")).IsTrue();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        foreach (var (query, expected) in new[] { (named, "1,2"), (typed, "2") })
+        {
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var ids = new List<int>();
+            while (reader.Read()) ids.Add(reader.GetInt32(0));
+            await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
+        }
+    }
+
+    [Test]
+    public async Task JoinedFiltersSupportNestedGroupsAndMappedSources()
+    {
+        var query = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .AndWhere<DepartmentRow, string>(department => department.Name, WhereOperator.Equal, "Engineering")
+            .Where(group => group.Where(nested => nested.Where(user => user.Id, WhereOperator.GreaterThan, 0))
+                .AndWhere<DepartmentRow, string>(department => department.Name, WhereOperator.Equal, "Engineering"))
+            .Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE \"t1\".\"label\" = @p0 AND ((\"t0\".\"Id\" > @p1) AND \"t1\".\"label\" = @p2)");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task NameBasedExistsAlternativesWorkInsideAndOutsideGroups()
+    {
+        var query = Queries.CreateSelect().Select("Id").From("Users", "u")
+            .WhereNotExists(sub => sub.From("Departments", "d")
+                .WhereColumns("department_key", WhereOperator.Equal, "department_id", "d", "u"))
+            .OrWhereExists(sub => sub.From("Companies").Where("Id", WhereOperator.Equal, 100))
+            .Where(group => group.Where("Id", WhereOperator.Equal, 1)
+                .OrWhereNotExists(sub => sub.From("Companies").Where("Id", WhereOperator.Equal, 999)))
+            .OrderBy("Id").Build();
+        await Assert.That(query.Sql.Contains(" OR EXISTS (SELECT")).IsTrue();
+        await Assert.That(query.Sql.Contains(" OR NOT EXISTS (SELECT")).IsTrue();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        var ids = new List<int>();
+        while (reader.Read()) ids.Add(reader.GetInt32(0));
+        await Assert.That(string.Join(",", ids)).IsEqualTo("1,2");
+    }
+
+    [Test]
+    public async Task GroupedQueriesRejectInvalidHavingAndExistsShapes()
+    {
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .WhereExists<DepartmentRow>(sub => sub.Having(AggregateFunction.Count, WhereOperator.GreaterThan, 0)))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select(AggregateFunction.Count)
+            .Having(user => user.Name, WhereOperator.Equal, "Ada").Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select(AggregateFunction.Count)
+            .OrderBy(user => user.Name).Build()).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    [Arguments(WhereOperator.Equal, "=", "2")]
+    [Arguments(WhereOperator.NotEqual, "<>", "1")]
+    [Arguments(WhereOperator.GreaterThan, ">", "")]
+    [Arguments(WhereOperator.GreaterThanOrEqual, ">=", "2")]
+    [Arguments(WhereOperator.LessThan, "<", "1")]
+    [Arguments(WhereOperator.LessThanOrEqual, "<=", "1,2")]
+    public async Task ScalarSubqueryComparisonOperatorsExecute(WhereOperator op, string keyword, string expected)
+    {
+        var typed = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .WhereSubquery<UserRow>(user => user.Id, op, sub => sub.Select(AggregateFunction.Count)).OrderBy(user => user.Id).Build();
+        var named = Queries.CreateSelect().Select("Id").From("Users")
+            .WhereSubquery("Id", op, sub => sub.Select(AggregateFunction.Count).From("Users")).OrderBy("Id").Build();
+        await Assert.That(typed.Sql).IsEqualTo(
+            $"SELECT \"Id\" FROM \"Users\" WHERE \"Id\" {keyword} (SELECT COUNT(*) FROM \"Users\") ORDER BY \"Id\" ASC");
+        await Assert.That(named.Sql).IsEqualTo(typed.Sql);
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        foreach (var query in new[] { typed, named })
+        {
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var ids = new List<int>();
+            while (reader.Read()) ids.Add(reader.GetInt32(0));
+            await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
+        }
+    }
+
+    [Test]
+    public async Task SubqueryPredicatesComposeWithOrAndGroups()
+    {
+        var typed = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .Where(user => user.Name, WhereOperator.Equal, "Grace")
+            .WhereSubquery<DepartmentRow>(user => user.DepartmentId, WhereOperator.Equal,
+                sub => sub.Select([department => department.Id]).Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                (user, department) => user.DepartmentId == department.Id, or: true)
+            .OrderBy(user => user.Id).Build();
+        var named = Queries.CreateSelect().Select("Id").From("Users")
+            .Where("Name", WhereOperator.Equal, "Grace")
+            .WhereInSubquery("department_id", sub => sub.Select("department_key").From("Departments")
+                .Where("label", WhereOperator.Equal, "Engineering"), or: true)
+            .OrderBy("Id").Build();
+        var grouped = Queries.CreateSelect().Select("Id").From("Users")
+            .Where(group => group.Where("Name", WhereOperator.Equal, "Grace")
+                .WhereInSubquery("department_id", sub => sub.Select("department_key").From("Departments")
+                    .Where("label", WhereOperator.Equal, "Engineering"), or: true))
+            .OrderBy("Id").Build();
+        var notInGroup = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .Where(group => group.WhereInSubquery<UserRow>(user => user.Id,
+                sub => sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada"), negated: true))
+            .Build();
+
+        await Assert.That(typed.Sql.Contains(" OR \"t0\".\"department_id\" = (SELECT")).IsTrue();
+        await Assert.That(named.Sql.Contains(" OR \"department_id\" IN (SELECT")).IsTrue();
+        await Assert.That(grouped.Sql.Contains(" OR \"department_id\" IN (SELECT")).IsTrue();
+        await Assert.That(notInGroup.Sql.Contains(" NOT IN (SELECT")).IsTrue();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        foreach (var (query, expected) in new[] { (typed, "1,2"), (named, "1,2"), (grouped, "1,2"), (notInGroup, "2") })
+        {
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var ids = new List<int>();
+            while (reader.Read()) ids.Add(reader.GetInt32(0));
+            await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
+        }
+    }
+
+    [Test]
+    public async Task StringSubqueryJoinValidatesAliasesAndSupportsPreviousJoinSource()
+    {
+        var builder = Queries.CreateSelect().Select("Id");
+        await Assert.That(() => builder.JoinSubquery(JoinType.Cross, sub => sub.Select("Id").From("Companies"), "c"))
+            .Throws<InvalidOperationException>();
+        builder.From("Users", "u")
+            .JoinSubquery(JoinType.Inner, sub => sub.Select("department_key", "CompanyId").From("Departments"), "d",
+                "department_id", "department_key");
+        var snapshot = builder.Build().Sql;
+        await Assert.That(() => builder.JoinSubquery(JoinType.Inner, sub => sub.Select("Id").From("Companies"),
+            "c", "CompanyId", "Id", "missing")).Throws<ArgumentException>();
+        await Assert.That(builder.Build().Sql).IsEqualTo(snapshot);
+        var query = builder.JoinSubquery(JoinType.Inner, sub => sub.Select("Id", "Name").From("Companies"), "c",
+            "CompanyId", "Id", "d").SelectColumn("Name", "c").Build();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+        await Assert.That(reader.GetString(1)).IsEqualTo("Example");
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task TypedSubqueriesComposeAndExecuteWithParametersInSqlOrder()
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .FromSubquery<UserRow>(source => source.Select(user => user.Id, user => user.Name, user => user.DepartmentId)
+                .Where(user => user.Id, WhereOperator.GreaterThan, 0))
+            .Select([user => user.Name])
+            .Select<DepartmentRow>(department => department.Name)
+            .SelectSubquery<CompanyRow>(sub => sub.Select(AggregateFunction.Count)
+                .Where(company => company.Id, WhereOperator.Equal, 100), "CompanyCount")
+            .JoinSubquery<DepartmentRow, DepartmentRow>(JoinType.Inner,
+                sub => sub.Select(department => department.Id, department => department.Name)
+                    .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                (user, department) => user.DepartmentId == department.Id)
+            .WhereInSubquery<UserRow>(user => user.Id,
+                sub => sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada"))
+            .WhereSubquery<UserRow>(user => user.Id, WhereOperator.LessThan,
+                sub => sub.Select(AggregateFunction.Count).Where(user => user.Id, WhereOperator.GreaterThan, 0))
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Name\", \"t1\".\"label\", (SELECT COUNT(*) FROM \"Companies\" WHERE \"Id\" = @p0) AS \"CompanyCount\" FROM (SELECT \"Id\", \"Name\", \"department_id\" FROM \"Users\" WHERE \"Id\" > @p1) AS \"t0\" INNER JOIN (SELECT \"department_key\", \"label\" FROM \"Departments\" WHERE \"label\" = @p2) AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE \"t0\".\"Id\" IN (SELECT \"Id\" FROM \"Users\" WHERE \"Name\" = @p3) AND \"t0\".\"Id\" < (SELECT COUNT(*) FROM \"Users\" WHERE \"Id\" > @p4)");
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value)))
+            .IsEqualTo("100,0,Engineering,Ada,0");
+        await Assert.That(query.ToString()!.Contains("\"label\" = 'Engineering'")).IsTrue();
+        await Assert.That(query.ToString()!.Contains("\"Name\" = 'Ada'")).IsTrue();
+        await Assert.That(query.ToString()!.Contains("@p")).IsFalse();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
+        await Assert.That(reader.GetString(1)).IsEqualTo("Engineering");
+        await Assert.That(reader.GetInt32(2)).IsEqualTo(1);
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task NestedCorrelatedScalarSubqueriesKeepAliasesAndParametersScoped()
+    {
+        var query = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .SelectSubquery<DepartmentRow>(departments => departments
+                .SelectSubquery<CompanyRow>(companies => companies
+                        .Select([company => company.Name])
+                        .Where(company => company.Name, WhereOperator.Equal, "Example"),
+                    "CompanyName", (department, company) => department.CompanyId == company.Id)
+                .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                "Company", (user, department) => user.DepartmentId == department.Id)
+            .Where(user => user.Id, WhereOperator.GreaterThan, 0)
+            .OrderBy(user => user.Id).Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\", (SELECT (SELECT \"t0e0e0\".\"Name\" FROM \"Companies\" AS \"t0e0e0\" WHERE \"t0e0\".\"CompanyId\" = \"t0e0e0\".\"Id\" AND (\"t0e0e0\".\"Name\" = @p0)) AS \"CompanyName\" FROM \"Departments\" AS \"t0e0\" WHERE \"t0\".\"department_id\" = \"t0e0\".\"department_key\" AND (\"t0e0\".\"label\" = @p1)) AS \"Company\" FROM \"Users\" AS \"t0\" WHERE \"t0\".\"Id\" > @p2 ORDER BY \"t0\".\"Id\" ASC");
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value)))
+            .IsEqualTo("Example,Engineering,0");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+        await Assert.That(reader.GetString(1)).IsEqualTo("Example");
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
+        await Assert.That(reader.IsDBNull(1)).IsTrue();
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task TypedAndNameBasedSubqueriesCanBeNestedRepeatedly()
+    {
+        Action<ISelectQueryBuilder<UserRow>> typed = sub => sub.Select([user => user.Id])
+            .Where(user => user.Id, WhereOperator.Equal, 1);
+        Action<ISelectQueryBuilder<UserRow>> correlated = typed;
+        Action<ISelectQueryBuilder> named = sub => sub.Select("Id").From("Users")
+            .Where("Id", WhereOperator.Equal, 1);
+        for (var depth = 0; depth < 8; depth++)
+        {
+            var innerTyped = typed;
+            var innerCorrelated = correlated;
+            var innerNamed = named;
+            typed = sub => sub.Select([user => user.Id])
+                .Where(user => user.Id, WhereOperator.GreaterThan, 0)
+                .WhereInSubquery<UserRow>(user => user.Id, innerTyped);
+            correlated = sub => sub.Select([user => user.Id])
+                .Where(user => user.Id, WhereOperator.GreaterThan, 0)
+                .WhereInSubquery<UserRow>(user => user.Id, innerCorrelated, (outer, inner) => outer.Id == inner.Id);
+            named = sub => sub.Select("Id").From("Users")
+                .Where("Id", WhereOperator.GreaterThan, 0)
+                .WhereInSubquery("Id", innerNamed);
+        }
+
+        var typedQuery = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .WhereInSubquery<UserRow>(user => user.Id, typed).Build();
+        var namedQuery = Queries.CreateSelect().Select("Id").From("Users")
+            .WhereInSubquery("Id", named).Build();
+        var correlatedQuery = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .WhereInSubquery<UserRow>(user => user.Id, correlated, (outer, inner) => outer.Id == inner.Id).Build();
+        await Assert.That(typedQuery.Sql).IsEqualTo(namedQuery.Sql);
+        await Assert.That(correlatedQuery.Sql.Contains("\"t0e0e0e0e0e0e0e0e0e0\".\"Id\"")).IsTrue();
+        await Assert.That(typedQuery.Parameters.Count).IsEqualTo(9);
+        await Assert.That(string.Join(",", typedQuery.Parameters.Select(parameter => parameter.Value)))
+            .IsEqualTo("0,0,0,0,0,0,0,0,1");
+        await Assert.That(string.Join(",", correlatedQuery.Parameters.Select(parameter => parameter.Value)))
+            .IsEqualTo("0,0,0,0,0,0,0,0,1");
+        await using var connection = CreateJoinDatabase();
+        foreach (var query in new[] { typedQuery, namedQuery, correlatedQuery })
+        {
+            await using var command = connection.CreateCommand();
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+            await Assert.That(reader.Read()).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task NameBasedSubqueriesSupportDerivedTablesAndNotIn()
+    {
+        var query = Queries.CreateSelect()
+            .Select("Name")
+            .SelectColumn("label", "d")
+            .FromSubquery(sub => sub.Select("Id", "Name", "department_id").From("Users")
+                .Where("Id", WhereOperator.GreaterThan, 0), "u")
+            .JoinSubquery(JoinType.Inner, sub => sub.Select("department_key", "label").From("Departments"), "d",
+                "department_id", "department_key")
+            .WhereInSubquery("Id", sub => sub.Select("Id").From("Users")
+                .Where("Name", WhereOperator.Equal, "Grace"), negated: true)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"u\".\"Name\", \"d\".\"label\" FROM (SELECT \"Id\", \"Name\", \"department_id\" FROM \"Users\" WHERE \"Id\" > @p0) AS \"u\" INNER JOIN (SELECT \"department_key\", \"label\" FROM \"Departments\") AS \"d\" ON \"u\".\"department_id\" = \"d\".\"department_key\" WHERE \"u\".\"Id\" NOT IN (SELECT \"Id\" FROM \"Users\" WHERE \"Name\" = @p1)");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
+        await Assert.That(reader.GetString(1)).IsEqualTo("Engineering");
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task NameBasedScalarSubqueriesAndGroupedConditionsExecute()
+    {
+        var query = Queries.CreateSelect().Select("Id")
+            .SelectSubquery(sub => sub.Select(AggregateFunction.Count).From("Companies")
+                .Where("Id", WhereOperator.Equal, 100), "CompanyCount")
+            .From("Users")
+            .Where(group => group.Where("Name", WhereOperator.Equal, "Grace")
+                .WhereSubquery("Id", WhereOperator.LessThan,
+                    sub => sub.Select(AggregateFunction.Count).From("Users"), or: true))
+            .OrderBy("Id").Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Id\", (SELECT COUNT(*) FROM \"Companies\" WHERE \"Id\" = @p0) AS \"CompanyCount\" FROM \"Users\" WHERE (\"Name\" = @p1 OR \"Id\" < (SELECT COUNT(*) FROM \"Users\")) ORDER BY \"Id\" ASC");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+        await Assert.That(reader.GetInt32(1)).IsEqualTo(1);
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task SubqueriesValidateShapeAndDoNotMutateOnFailure()
+    {
+        var builder = Queries.CreateSelect<UserRow>().Select([user => user.Id]);
+        await Assert.That(() => builder.WhereInSubquery<UserRow>(user => user.Id,
+            sub => sub.Select(user => user.Id, user => user.Name))).Throws<InvalidOperationException>();
+        await Assert.That(() => builder.WhereSubquery<UserRow>(user => user.Id, WhereOperator.In,
+            sub => sub.Select([user => user.Id]))).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => builder.SelectSubquery<UserRow>(sub => sub.Select(), "Bad"))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.FromSubquery<UserRow>(sub => sub.Select(AggregateFunction.Count)))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => builder.JoinSubquery<DepartmentRow, DepartmentRow>(JoinType.Left,
+            sub => sub.Select(department => department.Id, department => department.Id),
+            (user, department) => user.DepartmentId == department.Id)).Throws<InvalidOperationException>();
+        await Assert.That(builder.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
+        var strings = Queries.CreateSelect().Select("Id").From("Users");
+        await Assert.That(() => strings.WhereSubquery("Id", WhereOperator.Between,
+            sub => sub.Select("Id").From("Users"))).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => strings.JoinSubquery(JoinType.Cross, sub => sub.Select("Id").From("Users"), "u", "Id"))
+            .Throws<ArgumentException>();
+        await Assert.That(strings.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
+    }
+
+    [Test]
+    public async Task GroupedSubqueriesWorkInSelectAndWriteFilters()
+    {
+        var select = Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .Where(group => group.Where(user => user.Name, WhereOperator.Equal, "Grace")
+                .WhereInSubquery<DepartmentRow>(user => user.DepartmentId,
+                    sub => sub.Select([department => department.Id])
+                        .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                    or: true))
+            .OrderBy(user => user.Id).Build();
+        await Assert.That(select.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"Users\" WHERE (\"Name\" = @p0 OR \"department_id\" IN (SELECT \"department_key\" FROM \"Departments\" WHERE \"label\" = @p1)) ORDER BY \"Id\" ASC");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, select);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
+            await Assert.That(reader.Read()).IsFalse();
+        }
+
+        var update = Queries.CreateUpdate<UserRow>().Set(user => user.Name, "Updated")
+            .Where(group => group.WhereSubquery<DepartmentRow>(user => user.DepartmentId, WhereOperator.Equal,
+                sub => sub.Select([department => department.Id]).Where(department => department.Name, WhereOperator.Equal, "Engineering")))
+            .Build();
+        SetQuery(command, update);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task TypedScalarAndInSubqueriesCanCorrelateWithoutAliasCollisions()
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .Select([user => user.Id])
+            .SelectSubquery<DepartmentRow>(sub => sub.Select([department => department.Name]), "Department",
+                (user, department) => user.DepartmentId == department.Id)
+            .WhereInSubquery<DepartmentRow>(user => user.DepartmentId,
+                sub => sub.Select([department => department.Id]).Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                (user, department) => user.DepartmentId == department.Id)
+            .Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\", (SELECT \"t0e0\".\"label\" FROM \"Departments\" AS \"t0e0\" WHERE \"t0\".\"department_id\" = \"t0e0\".\"department_key\") AS \"Department\" FROM \"Users\" AS \"t0\" WHERE \"t0\".\"department_id\" IN (SELECT \"t0e0\".\"department_key\" FROM \"Departments\" AS \"t0e0\" WHERE \"t0\".\"department_id\" = \"t0e0\".\"department_key\" AND (\"t0e0\".\"label\" = @p0))");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+        await Assert.That(reader.GetString(1)).IsEqualTo("Engineering");
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    [Test]
+    public async Task MySqlSubqueriesRenderBackticksAndPreserveSnapshots()
+    {
+        var queries = new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache());
+        ISelectQueryBuilder<UserRow>? inner = null;
+        var outer = queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .WhereInSubquery<UserRow>(user => user.Id, sub =>
+            {
+                inner = sub.Select([user => user.Id]).Where(user => user.Name, WhereOperator.Equal, "Ada");
+            }, negated: true, or: true);
+        inner!.Where(user => user.Id, WhereOperator.Equal, 2);
+        var query = outer.Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT `Id` FROM `Users` WHERE `Id` NOT IN (SELECT `Id` FROM `Users` WHERE `Name` = @p0)");
+        await Assert.That(query.Parameters.Count).IsEqualTo(1);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada");
+    }
+
+    [Test]
+    public async Task StringDerivedJoinRejectsAliasCollisionsAndSourceChanges()
+    {
+        var builder = Queries.CreateSelect().Select("Id").From("Users", "u")
+            .JoinSubquery(JoinType.Cross, sub => sub.Select("Id").From("Companies"), "c");
+        var expected = builder.Build().Sql;
+        await Assert.That(() => builder.JoinSubquery(JoinType.Cross, sub => sub.Select("Id").From("Companies"), "C"))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.From("Companies")).Throws<InvalidOperationException>();
+        await Assert.That(() => builder.FromSubquery(sub => sub.Select("Id").From("Companies"), "x"))
+            .Throws<InvalidOperationException>();
+        await Assert.That(builder.Build().Sql).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task AnonymousProjectionSupportsSelectingFilteringAndOrderingAliases()
     {
         var projected = Queries.CreateSelect<UserRow>()

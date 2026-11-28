@@ -13,8 +13,7 @@ internal static class ArithmeticProjection<
     /// </summary>
     internal static ArithmeticExpression Parse(Expression body, ParameterExpression parameter, IQueryCache cache)
     {
-        if (body is BinaryExpression binary
-            && binary.NodeType is ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply or ExpressionType.Divide
+        if (body is BinaryExpression { NodeType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply or ExpressionType.Divide } binary
             && IsNumeric(binary.Type)
             && (binary.Method is null || binary.Method.DeclaringType == typeof(decimal)))
         {

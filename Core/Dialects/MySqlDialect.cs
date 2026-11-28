@@ -94,9 +94,9 @@ public sealed class MySqlDialect : IJoinTypeDialect
         {
             string text => TextLiteral(text),
             char character => TextLiteral(character.ToString()),
-            DateTime date when date.Year >= 1000 && date.Ticks % 10 == 0 =>
+            DateTime { Year: >= 1000 } date when date.Ticks % 10 == 0 =>
                 SqlLiteral.Quote(date.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture)),
-            DateTime date when date.Year < 1000 =>
+            DateTime { Year: < 1000 } =>
                 throw new NotSupportedException("MySQL DATETIME defaults must be in the range 1000-9999."),
             DateTime => throw new NotSupportedException("MySQL supports at most six fractional digits for date/time defaults."),
             IFormattable date when PlatformScalarTypes.IsDateOnly(value.GetType()) => FormatDate(date),
@@ -150,7 +150,7 @@ public sealed class MySqlDialect : IJoinTypeDialect
     {
         foreach (var column in table.Columns)
         {
-            if ((column.Type == ColumnType.Binary || column.Type == ColumnType.Text && column.Length is null)
+            if ((column.Type == ColumnType.Binary || column is { Type: ColumnType.Text, Length: null })
                 && (table.PrimaryKey.Contains(column.Name)
                     || table.UniqueConstraints.Any(columns => columns.Contains(column.Name))
                     || table.ForeignKeys.Any(key => key.Columns.Contains(column.Name))))

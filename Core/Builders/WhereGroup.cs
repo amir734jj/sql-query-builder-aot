@@ -24,6 +24,25 @@ internal sealed class WhereGroup : IWhereGroup
     internal IReadOnlyList<WhereTerm> Terms => _terms;
 
     /// <inheritdoc />
+    public IWhereGroup WhereSubquery(string column, WhereOperator @operator, Action<ISelectQueryBuilder> configure, bool or = false)
+    {
+        Guard.NotNullOrWhiteSpace(column);
+        var keyword = SubqueryFactory.Comparison(@operator);
+        var source = SubqueryFactory.SingleColumn(SubqueryFactory.Create(configure, _context));
+        AddPredicate(new WhereSubqueryPredicate(new ColumnReference(column), keyword, source), or);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IWhereGroup WhereInSubquery(string column, Action<ISelectQueryBuilder> configure, bool negated = false, bool or = false)
+    {
+        Guard.NotNullOrWhiteSpace(column);
+        var source = SubqueryFactory.SingleColumn(SubqueryFactory.Create(configure, _context));
+        AddPredicate(new WhereSubqueryPredicate(new ColumnReference(column), negated ? "NOT IN" : "IN", source), or);
+        return this;
+    }
+
+    /// <inheritdoc />
     public IWhereGroup WhereColumns(string leftColumn, WhereOperator @operator, string rightColumn,
         string? leftAlias = null, string? rightAlias = null)
     {
@@ -162,6 +181,31 @@ internal sealed class WhereGroup<
     }
 
     internal WhereGroup Conditions { get; }
+
+    /// <inheritdoc />
+    public IWhereGroup<T> WhereSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, WhereOperator @operator, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool or = false)
+    {
+        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, _context.Cache), _getAlias(typeof(T)));
+        var keyword = SubqueryFactory.Comparison(@operator);
+        var source = SubqueryFactory.SingleColumn(ExistsPredicateFactory.Create(configure, on, _getAlias, false, _context).Query);
+        Conditions.AddPredicate(new WhereSubqueryPredicate(column, keyword, source, on is not null), or);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IWhereGroup<T> WhereInSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool negated = false, bool or = false)
+    {
+        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, _context.Cache), _getAlias(typeof(T)));
+        var source = SubqueryFactory.SingleColumn(ExistsPredicateFactory.Create(configure, on, _getAlias, false, _context).Query);
+        Conditions.AddPredicate(new WhereSubqueryPredicate(column, negated ? "NOT IN" : "IN", source, on is not null), or);
+        return this;
+    }
 
     /// <inheritdoc />
     public IWhereGroup<T> WhereExists<

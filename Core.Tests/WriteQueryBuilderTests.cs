@@ -8,6 +8,52 @@ namespace Core.Tests;
 public sealed partial class SelectQueryBuilderTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task WritesCombineGroupedFiltersAndOrPredicates(bool typed)
+    {
+        var update = typed
+            ? Queries.CreateUpdate<UserRow>().Set(user => user.Name, "Matched")
+                .Where(group => group.Where(user => user.Id, WhereOperator.Equal, 1))
+                .OrWhere(user => user.Id, WhereOperator.Equal, 2)
+                .OrWhere(group => group.Where(user => user.Id, WhereOperator.Equal, 3)).Build()
+            : Queries.CreateUpdate().Table("Users").Set("Name", "Matched")
+                .Where(group => group.Where("Id", WhereOperator.Equal, 1))
+                .OrWhere("Id", WhereOperator.Equal, 2)
+                .OrWhere(group => group.Where("Id", WhereOperator.Equal, 3)).Build();
+        var delete = typed
+            ? Queries.CreateDelete<UserRow>()
+                .Where(group => group.Where(user => user.Id, WhereOperator.Equal, 1))
+                .OrWhere(user => user.Id, WhereOperator.Equal, 2).Build()
+            : Queries.CreateDelete().From("Users")
+                .Where(group => group.Where("Id", WhereOperator.Equal, 1))
+                .OrWhere("Id", WhereOperator.Equal, 2).Build();
+        await Assert.That(update.Sql).IsEqualTo(
+            "UPDATE \"Users\" SET \"Name\" = @p0 WHERE (\"Id\" = @p1) OR \"Id\" = @p2 OR (\"Id\" = @p3)");
+        await Assert.That(delete.Sql).IsEqualTo("DELETE FROM \"Users\" WHERE (\"Id\" = @p0) OR \"Id\" = @p1");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, update);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
+        SetQuery(command, delete);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task RetainedInsertStagesRejectIncompatibleChanges()
+    {
+        var target = Queries.CreateInsert();
+        var selected = target.Into("Users");
+        await Assert.That(() => selected.Columns()).Throws<ArgumentException>();
+        await Assert.That(() => ((IInsertColumnsQueryBuilder)selected).Values(1)).Throws<InvalidOperationException>();
+        await Assert.That(() => target.Into("Other")).Throws<InvalidOperationException>();
+        var single = selected.Value("Id", 1);
+        await Assert.That(() => selected.Columns("Name")).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IInsertColumnsQueryBuilder)single).Values(2)).Throws<InvalidOperationException>();
+        await Assert.That(single.Build().Sql).IsEqualTo("INSERT INTO \"Users\" (\"Id\") VALUES (@p0)");
+    }
+
+    [Test]
     public async Task WriteStagesRequireTheNecessarySteps()
     {
         await Assert.That(typeof(IInsertQueryBuilder).GetMethod("Build")).IsNull();

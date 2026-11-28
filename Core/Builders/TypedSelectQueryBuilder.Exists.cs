@@ -68,4 +68,12 @@ internal sealed partial class TypedSelectQueryBuilder<T>
     {
         return _builder.Snapshot(forExists: true, resolveProjectionAlias: GetAlias);
     }
+
+    /// <summary>
+    /// Creates a validated snapshot for a subquery with an explicit selection.
+    /// </summary>
+    internal QueryState SnapshotQuery()
+    {
+        return _builder.Snapshot(resolveProjectionAlias: GetAlias);
+    }
 }

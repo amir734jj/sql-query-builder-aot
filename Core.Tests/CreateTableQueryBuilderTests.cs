@@ -17,6 +17,40 @@ public sealed class CreateTableQueryBuilderTests
     private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), Cache);
 
     [Test]
+    public async Task SchemaInfersUnsignedAndUnboundedScalarTypes()
+    {
+        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), Cache);
+        var schema = factory.CreateTable<AdditionalScalarRow>().Build();
+        await Assert.That(schema.Sql).IsEqualTo(
+            "CREATE TABLE \"AdditionalScalarRow\" (\"Label\" TEXT, \"Small\" SMALLINT NOT NULL, \"Medium\" INTEGER NOT NULL, \"Large\" BIGINT NOT NULL, \"Huge\" NUMERIC(20, 0) NOT NULL, \"Letter\" TEXT NOT NULL, \"Fraction\" DOUBLE PRECISION NOT NULL)");
+    }
+
+    [Test]
+    public async Task MultipleGeneratedKeysAndDuplicateConstraintNamesAreRejected()
+    {
+        await Assert.That(() => Queries.CreateTable<MultipleGeneratedRow>()).Throws<InvalidOperationException>();
+        var schema = Queries.CreateTable().Table("T").Column("Id", ColumnType.Integer)
+            .Column("Other", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id");
+        await Assert.That(() => schema.AutoIncrement("Other")).Throws<InvalidOperationException>();
+        await Assert.That(() => schema.Unique("Id", "id")).Throws<ArgumentException>();
+        await Assert.That(() => schema.Unique()).Throws<ArgumentException>();
+        await Assert.That(schema.Build().Sql).IsEqualTo(
+            "CREATE TABLE \"T\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, \"Other\" INTEGER)");
+    }
+
+    [Test]
+    public async Task IntegerDefaultsRespectTypeBoundsAndFailedChangesAreAtomic()
+    {
+        var schema = Queries.CreateTable().Table("T")
+            .Column("Small", ColumnType.SmallInt).Default("Small", short.MaxValue)
+            .Column("Large", ColumnType.BigInt).Default("Large", long.MinValue);
+        await Assert.That(() => schema.Default("Small", (int)short.MaxValue + 1)).Throws<ArgumentException>();
+        await Assert.That(() => schema.Default("Large", ulong.MaxValue)).Throws<ArgumentException>();
+        await Assert.That(schema.Build().Sql).IsEqualTo(
+            "CREATE TABLE \"T\" (\"Small\" INTEGER DEFAULT (32767), \"Large\" INTEGER DEFAULT (-9223372036854775808))");
+    }
+
+    [Test]
     public async Task FactoriesRenderTheirConfiguredDialectAndFormatNumbersInvariantly()
     {
         static ICreateTableReadyQueryBuilder Configure(SelectQueryBuilder factory)
@@ -343,5 +377,27 @@ public sealed class CreateTableQueryBuilderTests
         public TimeOnly Time { get; set; }
         public Half Factor { get; set; }
         public DateOnly? OptionalDay { get; set; }
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The test reads MaxLength metadata only; it does not invoke attribute validation.")]
+    private sealed class AdditionalScalarRow
+    {
+        [MaxLength]
+        public string? Label { get; set; }
+        public sbyte Small { get; set; }
+        public ushort Medium { get; set; }
+        public uint Large { get; set; }
+        public ulong Huge { get; set; }
+        public char Letter { get; set; }
+        public double Fraction { get; set; }
+    }
+
+    private sealed class MultipleGeneratedRow
+    {
+        [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+        public int First { get; set; }
+        [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+        public int Second { get; set; }
     }
 }

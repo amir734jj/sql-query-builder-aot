@@ -30,6 +30,66 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder<T> FromSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Action<ISelectQueryBuilder<TInner>> configure)
+    {
+        var source = SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, _context));
+        _builder.SetSource(source, GetAlias<T>());
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> SelectSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Action<ISelectQueryBuilder<TInner>> configure, string alias, Expression<Func<T, TInner, bool>>? on = null)
+    {
+        Guard.NotNullOrWhiteSpace(alias);
+        var source = SubqueryFactory.SingleColumn(ExistsPredicateFactory.Create(configure, on, GetAlias, false, _context).Query);
+        _builder.AddExpression(new SqlExpression(null, Alias: alias, Subquery: source, SubqueryCorrelated: on is not null));
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> WhereSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, WhereOperator @operator, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool or = false)
+    {
+        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, _context.Cache), GetAlias<T>());
+        var keyword = SubqueryFactory.Comparison(@operator);
+        var source = SubqueryFactory.SingleColumn(ExistsPredicateFactory.Create(configure, on, GetAlias, false, _context).Query);
+        _builder.AddPredicate(new WhereSubqueryPredicate(column, keyword, source, on is not null), or);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> WhereInSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
+        Expression<Func<T, object?>> property, Action<ISelectQueryBuilder<TInner>> configure,
+        Expression<Func<T, TInner, bool>>? on = null, bool negated = false, bool or = false)
+    {
+        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, _context.Cache), GetAlias<T>());
+        var source = SubqueryFactory.SingleColumn(ExistsPredicateFactory.Create(configure, on, GetAlias, false, _context).Query);
+        _builder.AddPredicate(new WhereSubqueryPredicate(column, negated ? "NOT IN" : "IN", source, on is not null), or);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> JoinSubquery<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
+        JoinType joinType, Action<ISelectQueryBuilder<TInner>> configure, Expression<Func<T, TJoined, bool>>? on = null,
+        JoinInclusivity inclusivity = JoinInclusivity.Inclusive)
+    {
+        _builder.JoinKeyword(joinType);
+        var source = SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, _context));
+        Join<TJoined>(joinType, on, inclusivity);
+        _builder.SetLastJoinSource(source);
+        return this;
+    }
+
+    /// <inheritdoc />
     public ISelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties)
     {
         return Select<T>(properties);
@@ -175,19 +235,7 @@ internal sealed partial class TypedSelectQueryBuilder<
         JoinType joinType, Expression<Func<TSource, TJoined, bool>>? on = null,
         JoinInclusivity inclusivity = JoinInclusivity.Inclusive)
     {
-        var keyword = joinType switch
-        {
-            JoinType.Inner => "INNER",
-            JoinType.Left => "LEFT",
-            JoinType.Right => "RIGHT",
-            JoinType.Full => "FULL",
-            JoinType.Cross => "CROSS",
-            _ => throw new ArgumentOutOfRangeException(nameof(joinType), joinType, "Unknown join type.")
-        };
-        if (_context.Dialect is IJoinTypeDialect dialect && !dialect.SupportsJoin(joinType))
-        {
-            throw new NotSupportedException($"The SQL dialect does not support {keyword} JOIN.");
-        }
+        var keyword = _builder.JoinKeyword(joinType);
 
         if (inclusivity is not (JoinInclusivity.Inclusive or JoinInclusivity.Exclusive))
         {

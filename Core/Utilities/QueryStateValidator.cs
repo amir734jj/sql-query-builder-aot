@@ -13,6 +13,7 @@ internal static class QueryStateValidator
         return terms.Any(term => term.Predicate switch
         {
             WhereExistsPredicate exists => exists.Correlated,
+            WhereSubqueryPredicate subquery => subquery.Correlated,
             WherePredicateGroup group => HasCorrelation(group.Terms),
             _ => false
         });

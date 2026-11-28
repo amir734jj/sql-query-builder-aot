@@ -37,7 +37,13 @@ internal static class QueryRenderer
             {
                 if (index > 0) sql.Append(", ");
                 var expression = query.Columns[index];
-                if (expression.Arithmetic is { } arithmetic)
+                if (expression.Subquery is { } subquery)
+                {
+                    sql.Append('(');
+                    AppendQuery(sql, parameters, subquery, dialect);
+                    sql.Append(')');
+                }
+                else if (expression.Arithmetic is { } arithmetic)
                 {
                     AppendArithmetic(sql, parameters, query, arithmetic, dialect);
                 }
@@ -64,15 +70,26 @@ internal static class QueryRenderer
         {
             sql.Append(dialect.QuoteIdentifier(query.Table));
         }
-        if (query.Qualify && query.Alias is not null)
+        if (query is { Qualify: true, Alias: not null })
         {
             sql.Append(" AS ").Append(dialect.QuoteIdentifier(query.Alias));
         }
 
         foreach (var join in query.Joins)
         {
-            sql.Append(' ').Append(join.Keyword).Append(" JOIN ").Append(dialect.QuoteIdentifier(join.Table))
-                .Append(" AS ").Append(dialect.QuoteIdentifier(join.Alias));
+            sql.Append(' ').Append(join.Keyword).Append(" JOIN ");
+            if (join.Source is { } joinSource)
+            {
+                sql.Append('(');
+                AppendQuery(sql, parameters, joinSource, dialect);
+                sql.Append(')');
+            }
+            else
+            {
+                sql.Append(dialect.QuoteIdentifier(join.Table));
+            }
+
+            sql.Append(" AS ").Append(dialect.QuoteIdentifier(join.Alias));
             if (join.Left is not null && join.Right is not null)
             {
                 sql.Append(" ON ").Append(FormatColumn(query, join.Left, dialect)).Append(" = ")
@@ -163,6 +180,11 @@ internal static class QueryRenderer
                 case WhereColumnsPredicate columns:
                     sql.Append(FormatColumn(query, columns.Left, dialect)).Append(' ').Append(columns.Keyword)
                         .Append(' ').Append(FormatColumn(query, columns.Right, dialect));
+                    break;
+                case WhereSubqueryPredicate subquery:
+                    sql.Append(FormatColumn(query, subquery.Column, dialect)).Append(' ').Append(subquery.Keyword).Append(" (");
+                    AppendQuery(sql, parameters, subquery.Query, dialect);
+                    sql.Append(')');
                     break;
                 case WhereCondition condition:
                     AppendCondition(sql, parameters, query, condition, dialect);

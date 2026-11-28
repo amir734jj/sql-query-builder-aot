@@ -121,6 +121,22 @@ var withoutBadge = queries.CreateSelect<User>()
     .Build();
 await ShowRowsAsync("Users without a badge", withoutBadge);
 
+var subqueries = queries.CreateSelect<User>()
+    .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
+        .Where(user => user.Id, WhereOperator.In, sampleIds))
+    .Select([user => user.Name])
+    .SelectSubquery<Badge>(sub => sub.Select(AggregateFunction.Count), "BadgeCount",
+        (user, badge) => user.Id == badge.UserId)
+    .JoinSubquery<Badge, Badge>(JoinType.Left,
+        sub => sub.Select(badge => badge.UserId, badge => badge.Label),
+        (user, badge) => user.Id == badge.UserId)
+    .WhereInSubquery<Badge>(user => user.Id,
+        sub => sub.Select([badge => badge.UserId]).Where(badge => badge.Label, WhereOperator.Equal, "Pioneer"))
+    .WhereSubquery<User>(user => user.Id, WhereOperator.LessThanOrEqual,
+        sub => sub.Select(AggregateFunction.Max, user => user.Id))
+    .Build();
+await ShowRowsAsync("Subqueries", subqueries);
+
 // GROUP BY, aggregate, HAVING, and DISTINCT.
 var totals = queries.CreateSelect<User>()
     .Select([user => user.Name])

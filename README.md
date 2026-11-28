@@ -199,6 +199,81 @@ Omit the equality callback for an uncorrelated subquery. String subqueries use
 </details>
 
 <details>
+<summary>IN, scalar, FROM, and JOIN subqueries</summary>
+
+Subquery callbacks configure a SELECT using the same builder API. For example:
+
+```csharp
+var usersInDepartments = queries.CreateSelect<User>()
+    .Select([user => user.Name])
+    .WhereInSubquery<Department>(user => user.DepartmentId,
+        sub => sub.Select([department => department.Id])
+            .Where(department => department.Name, WhereOperator.Equal, "Engineering"))
+    .Build();
+// SELECT "Name" FROM "Users" WHERE "DepartmentId" IN
+//   (SELECT "Id" FROM "Departments" WHERE "Name" = @p0)
+
+var departmentCounts = queries.CreateSelect<User>()
+    .Select([user => user.Name])
+    .SelectSubquery<Department>(
+        sub => sub.Select(AggregateFunction.Count), "DepartmentCount",
+        (user, department) => user.DepartmentId == department.Id)
+    .Build();
+
+var departmentCompany = queries.CreateSelect<User>()
+    .Select([user => user.Name])
+    .SelectSubquery<Department>(departments => departments
+        .SelectSubquery<Company>(companies => companies.Select([company => company.Name]),
+            "CompanyName", (department, company) => department.CompanyId == company.Id),
+        "Company", (user, department) => user.DepartmentId == department.Id)
+    .Build();
+
+var filteredSource = queries.CreateSelect<User>()
+    .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
+        .Where(user => user.Id, WhereOperator.GreaterThan, 0))
+    .Select([user => user.Name])
+    .Build();
+
+var joined = queries.CreateSelect<User>()
+    .Select([user => user.Name])
+    .Select<Department>(department => department.Name)
+    .JoinSubquery<Department, Department>(JoinType.Left,
+        sub => sub.Select(department => department.Id, department => department.Name),
+        (user, department) => user.DepartmentId == department.Id)
+    .Build();
+```
+
+Subquery callbacks can themselves contain subqueries, as in `departmentCompany`.
+There is no fixed library nesting limit; practical depth is limited by the runtime
+and database. Typed correlations connect each subquery to its immediate parent.
+
+`WhereSubquery` compares a column against a scalar subquery using a comparison
+operator. `WhereInSubquery` also accepts `negated: true` for `NOT IN`, and both
+accept `or: true` to combine with OR. They are also available inside condition
+groups, including UPDATE and DELETE filters. SQL `NOT IN` has database-defined
+NULL semantics; a NULL in the subquery can prevent matches.
+
+Scalar and IN subqueries must select exactly one column. The caller must ensure
+a scalar subquery returns at most one row; databases differ in how they handle
+more. Typed scalar and IN subqueries accept an optional direct-property equality
+`on` expression for correlation. Typed subquery filters, correlations, and
+derived joins reference the root model on the outer side. FROM and JOIN
+subqueries are not lateral and cannot reference the outer query. For typed derived tables, the outer or joined
+model's mapped column names must match the subquery output; select all columns
+referenced by the outer query. Derived output columns must have unique names;
+alias computed and aggregate selections.
+
+String-based builders offer the same operations with column names and explicit
+derived-table aliases. A string JOIN takes the outer and derived column names
+for an equality condition, or no columns for a CROSS JOIN. Use `SelectColumn`
+to select a column from a specific joined alias. Subqueries are
+snapshotted when added and share parameter numbering with the outer query.
+These operations are available on SELECT builders before a typed projection;
+the projected builder itself exposes filtering, ordering, and selection.
+
+</details>
+
+<details>
 <summary>GROUP BY and aggregates</summary>
 
 Aggregate functions are Count, Sum, Average, Min, and Max:

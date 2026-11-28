@@ -11,6 +11,49 @@ namespace Core.Tests;
 public sealed class SqlDialectTests
 {
     [Test]
+    [Arguments(ColumnType.SmallInt, "SMALLINT")]
+    [Arguments(ColumnType.Integer, "INTEGER")]
+    [Arguments(ColumnType.BigInt, "BIGINT")]
+    [Arguments(ColumnType.Real, "FLOAT")]
+    [Arguments(ColumnType.Double, "DOUBLE")]
+    [Arguments(ColumnType.Boolean, "BOOLEAN")]
+    [Arguments(ColumnType.Text, "TEXT")]
+    [Arguments(ColumnType.Binary, "BLOB")]
+    [Arguments(ColumnType.Date, "DATE")]
+    [Arguments(ColumnType.Time, "TIME(6)")]
+    [Arguments(ColumnType.Timestamp, "DATETIME(6)")]
+    public async Task MySqlMapsPortableColumnTypes(ColumnType type, string expected)
+    {
+        await Assert.That(new MySqlDialect().GetColumnType(type)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task MySqlRejectsUnsupportedLengthsAndLiterals()
+    {
+        var dialect = new MySqlDialect();
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Text, length: 65536))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("length");
+        await Assert.That(dialect.GetColumnType(ColumnType.Text, length: 65535)).IsEqualTo("VARCHAR(65535)");
+        await Assert.That(() => dialect.SupportsJoin((JoinType)999)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(dialect.FormatLiteral('A')).IsEqualTo("CONVERT(X'41' USING utf8mb4)");
+        await Assert.That(() => dialect.FormatLiteral(DateTimeOffset.UtcNow)).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.FormatLiteral(TimeSpan.Zero)).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.FormatLiteral("\ud800")).Throws<System.Text.EncoderFallbackException>();
+    }
+
+    [Test]
+    public async Task SqliteFormatsOffsetAndIntervalDefaults()
+    {
+        var dialect = new SqliteDialect();
+        var offset = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.FromHours(-5));
+        await Assert.That(dialect.FormatLiteral(offset)).IsEqualTo("'2026-01-02T03:04:05.0000000-05:00'");
+        await Assert.That(dialect.FormatLiteral(TimeSpan.FromMinutes(90))).IsEqualTo("'01:30:00'");
+        await Assert.That(dialect.FormatLiteral('\'')).IsEqualTo("''''");
+        await Assert.That(dialect.FormatLiteral(0.5f)).IsEqualTo("0.5");
+        await Assert.That(new PostgreSqlDialect().FormatLiteral('\'')).IsEqualTo("''''");
+    }
+
+    [Test]
     public async Task MySqlDialectRendersQueriesAcrossBuilders()
     {
         var queries = BuildQueries(new MySqlDialect());
