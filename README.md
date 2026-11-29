@@ -226,7 +226,8 @@ The [benchmark workflow](.github/workflows/benchmark.yml) updates the results
 below after pushes to the default branch. Publishing requires Actions to have
 permission to push to that branch, including any branch protection rules.
 Newer pushes supersede in-progress runs. The results commit uses `[skip ci]`
-to avoid triggering another run.
+to avoid triggering another run. In the charts, AOT means
+SQL-Query-Builder-AOT.
 
 <!-- benchmark-results:start -->
 Results for [commit `ef4978021ace`](https://github.com/amir734jj/sql-query-builder-aot/commit/ef4978021acee245489ad79cb9f062820543e4bb):
@@ -245,7 +246,7 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 ```mermaid
 xychart-beta vertical
     title "Simple SELECT"
-    x-axis ["SQL-Query-Builder-AOT (no cache)", "SQL-Query-Builder-AOT (LRU)", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 8
     bar [1.60710882489435, 1.93649991430555, 3.99004389762878, 0.165544070994412, 7.23862995437096]
 ```
@@ -253,7 +254,7 @@ xychart-beta vertical
 ```mermaid
 xychart-beta vertical
     title "Correlated EXISTS"
-    x-axis ["SQL-Query-Builder-AOT (no cache)", "SQL-Query-Builder-AOT (LRU)", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 21
     bar [3.9472166826884, 4.22798889745077, 20.0940458129883, 0.245745649449031, 16.3020663004557]
 ```
