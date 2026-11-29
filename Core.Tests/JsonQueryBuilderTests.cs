@@ -4,7 +4,8 @@ namespace Core.Tests;
 
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
@@ -27,8 +28,8 @@ public sealed class JsonQueryBuilderTests
     [Arguments(3, true)]
     public async Task JsonWritesAndPredicatesRenderAndCacheAcrossDialects(int dialectIndex, bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-        var factory = new SelectQueryBuilder(Dialect(dialectIndex), cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(Dialect(dialectIndex), cache, new DictionaryMetadataCache());
         var table = dialectIndex >= 2 ? "`PlainRow`" : "\"PlainRow\"";
         var name = dialectIndex >= 2 ? "`Name`" : "\"Name\"";
         var id = dialectIndex >= 2 ? "`Id`" : "\"Id\"";
@@ -101,8 +102,8 @@ public sealed class JsonQueryBuilderTests
     [Arguments(true, true)]
     public async Task SqliteJsonWritesAndFiltersExecute(bool typed, bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         await using var command = connection.CreateCommand();
@@ -197,7 +198,7 @@ public sealed class JsonQueryBuilderTests
     [Test]
     public async Task JsonInputsPreserveAtomicityAndWriteSafeguards()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var insert = factory.CreateInsert().Into("PlainRow").Value("Id", 1);
         await Assert.That(() => insert.ValueJson("Name", " ")).Throws<ArgumentException>().WithParameterName("json");
         await Assert.That(insert.Build().Sql).IsEqualTo("INSERT INTO \"PlainRow\" (\"Id\") VALUES (@p0)");
@@ -231,7 +232,7 @@ public sealed class JsonQueryBuilderTests
     [Test]
     public async Task JsonParameterOffsetsAndNestedPredicateCacheShapesRemainCorrect()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var first = factory.CreateUpdate().Table("@p1").SetJsonPath("@p0", "$.name", "\"@p0 O'Brien\"")
             .WhereJsonText("@p0", "$.name", WhereOperator.Equal, "@p1").Build();
         var second = factory.CreateUpdate().Table("@p1").SetJsonPath("@p0", "$.name", "\"new\"")

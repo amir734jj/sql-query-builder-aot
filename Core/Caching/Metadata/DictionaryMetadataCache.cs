@@ -1,13 +1,13 @@
 // This file is part of SqlQueryBuilderAot.
 
-namespace SqlQueryBuilderAot.Caching;
+namespace SqlQueryBuilderAot.Caching.Metadata;
 
 using System.Collections.Concurrent;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Utilities;
 
 /// <summary>A thread-safe cache for model metadata.</summary>
-public sealed class InMemoryMetadataCache : IMetadataCache
+public sealed class DictionaryMetadataCache : IMetadataCache
 {
     private readonly ConcurrentDictionary<string, Lazy<object>> entries = new(StringComparer.Ordinal);
 

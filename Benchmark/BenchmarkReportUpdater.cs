@@ -16,7 +16,7 @@ internal static class BenchmarkReportUpdater
     private static readonly (string Label, string Method, string ChartLabel)[] Methods =
     [
         ("This library, no SQL cache", "BuilderUncached", "AOT uncached"),
-        ("This library, LRU cache hit", "BuilderCached", "AOT LRU"),
+        ("This library, memory cache hit", "BuilderCached", "AOT cached"),
         ("SqlKata", "SqlKata", "SqlKata"),
         ("Dapper.SqlBuilder", "Dapper", "Dapper"),
         ("EF Core SQLite", "EfCore", "EF Core"),

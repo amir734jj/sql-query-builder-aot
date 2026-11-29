@@ -40,15 +40,17 @@ Reference [Core](Core/Core.csproj) and import `SqlQueryBuilderAot`:
 
 ```csharp
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-var cache = new LruQueryCache();
-var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
-var query = queries.CreateSelect<User>()
+var queryCache = new MemoryQueryCache();
+var metadataCache = new DictionaryMetadataCache();
+var queryBuilder = new SqlQueryBuilder(new SqliteDialect(), queryCache, metadataCache);
+var query = queryBuilder.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
     .Where(user => user.Name, WhereOperator.Like, "Ada%")
     .OrderBy(user => user.Id)
@@ -71,7 +73,7 @@ public class User
 
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
   database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
-- Examples reuse `queries` and `User`; SQL is SQLite unless labeled otherwise.
+- Examples reuse `queryBuilder` and `User`; SQL is SQLite unless labeled otherwise.
 - Names default to class/property names; `[Table]` and `[Column]` override them.
 - `[Table("Users", Schema = "sales")]` explicitly targets `"sales"."Users"` (or
   `` `sales`.`Users` `` for MySQL/MariaDB). Each part is quoted separately.
@@ -85,7 +87,7 @@ public class User
 String-based equivalent:
 
 ```csharp
-var byName = queries.CreateSelect().Select("Id", "Name").From("Users")
+var byName = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
     .Where("Id", WhereOperator.Equal, 7).Build();
 // SELECT "Id", "Name" FROM "Users" WHERE "Id" = @p0
 // @p0 = 7
@@ -96,7 +98,7 @@ var byName = queries.CreateSelect().Select("Id", "Name").From("Users")
 Use `Limit` and `Offset` on string-based, typed, or projected SELECT builders:
 
 ```csharp
-var page = queries.CreateSelect<User>()
+var page = queryBuilder.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
     .OrderBy(user => user.Id)
     .Limit(10).Offset(20).Build();
@@ -114,7 +116,7 @@ var page = queries.CreateSelect<User>()
 <summary>Arithmetic and typed projections</summary>
 
 ```csharp
-var nextIds = queries.CreateSelect<User>()
+var nextIds = queryBuilder.CreateSelect<User>()
     .Select(user => user.Id + 1, alias: "NextId")
     .Build();
 // SELECT ("Id" + @p0) AS "NextId" FROM "Users"
@@ -142,7 +144,7 @@ Also supported with restricted operands:
 Use an anonymous type or a result model to reference projected properties:
 
 ```csharp
-var projected = queries.CreateSelect<User>()
+var projected = queryBuilder.CreateSelect<User>()
     .Select(user => new { Taha = user.Name, NextId = user.Id + 1 })
     .Where(x => x.NextId, WhereOperator.GreaterThan, 1)
     .Select(x => x.Taha)
@@ -168,15 +170,16 @@ var projected = queries.CreateSelect<User>()
 Reuse the factory and cache, but create a new mutable builder for each query:
 
 ```csharp
-var cache = new LruQueryCache(maxSize: 10);
-var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
+var queryCache = new MemoryQueryCache();
+var metadataCache = new DictionaryMetadataCache();
+var queryBuilder = new SqlQueryBuilder(new SqliteDialect(), queryCache, metadataCache);
 
-var ada = queries.CreateSelect<User>()
+var ada = queryBuilder.CreateSelect<User>()
     .Select([user => user.Id])
     .Where(user => user.Name, WhereOperator.Equal, "Ada")
     .Build();
 
-var grace = queries.CreateSelect<User>()
+var grace = queryBuilder.CreateSelect<User>()
     .Select([user => user.Id])
     .Where(user => user.Name, WhereOperator.Equal, "Grace")
     .Build();
@@ -189,56 +192,38 @@ var grace = queries.CreateSelect<User>()
 - Same SQL shape, separate parameter values. `NULL` can change the shape.
 - DDL defaults and CHECK values are literals, so changing them changes cached SQL.
 
-Choose an eviction strategy or disable SQL caching:
+Use in-memory SQL-plan caching or disable caching:
 
 ```csharp
-var lru = new LruQueryCache(maxSize: 100);   // Evicts the least recently used.
-var fifo = new FifoQueryCache(maxSize: 100); // Evicts the earliest inserted.
-var noCache = new NoCacheQueryCache();        // Does not retain SQL.
-
-var queries = new SelectQueryBuilder(new SqliteDialect(), fifo);
+var queryCache = new DictionaryQueryCache();
+var noCache = new NoCacheQueryCache();
+var metadataCache = new DictionaryMetadataCache();
+var queryBuilder = new SqlQueryBuilder(new SqliteDialect(), queryCache, metadataCache);
+var uncached = new SqlQueryBuilder(new SqliteDialect(), noCache, new NoCacheMetadataCache());
 ```
 
-- LRU and FIFO are thread-safe; `maxSize` must be positive (default: 10).
+- `DictionaryQueryCache` retains plans without expiration or size limits.
+- `MemoryQueryCache` uses `IMemoryCache`, allowing size and expiration policies.
 - SQL caching is bypassed for custom dialects.
 
 <details>
-<summary>Metadata caching and custom eviction strategies</summary>
+<summary>Metadata and custom caching</summary>
 
 Model metadata uses a separate cache, even with `NoCacheQueryCache`. Share it
 between factories when needed:
 
 ```csharp
-var metadata = new InMemoryMetadataCache();
-var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), metadata);
-var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache(), metadata);
+var metadata = new DictionaryMetadataCache();
+var sqlite = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), metadata);
+var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), metadata);
 ```
 
-By default, each factory creates its own unbounded metadata cache. See
+The metadata cache is required and can be shared across query builders. See
 [IMetadataCache](Core/Interfaces/IMetadataCache.cs) for custom implementations.
 
-For a custom eviction strategy, derive from
-[BoundedQueryCache](Core/Caching/BoundedQueryCache.cs). For example:
-
-```csharp
-using System.Collections.Generic;
-using System.Linq;
-using SqlQueryBuilderAot.Caching;
-
-public sealed class MostRecentlyUsedCache(int maxSize = 10) : BoundedQueryCache(maxSize)
-{
-    protected override bool UpdateOrderOnAccess => true;
-
-    protected override string SelectEvictionKey(IEnumerable<string> keys) => keys.Last();
-}
-```
-
-- Strategy callbacks run under the cache lock. Do not:
-  - Reenter the cache
-  - Retain the keys
-  - Wait on other cache users
 - For a fully custom SQL cache, implement [IQueryCache](Core/Interfaces/IQueryCache.cs)
-  with thread-safe, ordinal string keys and string values.
+  with thread-safe, ordinal string keys and `CachedQueryPlan` values containing SQL,
+  parameter names, and SQL offsets.
 
 </details>
 
@@ -268,7 +253,7 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 | Library | Simple SELECT | Correlated EXISTS |
 | --- | --: | --: |
 | This library, no SQL cache | 3.01 us / 4.61 KB | 7.42 us / 10.52 KB |
-| This library, LRU cache hit | 3.53 us / 5.42 KB | 8.47 us / 10.30 KB |
+| This library, memory cache hit | 3.53 us / 5.42 KB | 8.47 us / 10.30 KB |
 | SqlKata | 6.71 us / 13.72 KB | 36.35 us / 58.06 KB |
 | Dapper.SqlBuilder | 0.27 us / 1.04 KB | 0.49 us / 1.87 KB |
 | EF Core SQLite | 16.80 us / 7.95 KB | 48.48 us / 16.88 KB |
@@ -277,7 +262,7 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 %%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
     title "Simple SELECT - time"
-    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 17
     bar [3.01085254084269, 3.53358791436089, 6.70713181740897, 0.272281377200423, 16.7964997411657]
 ```
@@ -286,7 +271,7 @@ xychart-beta vertical
 %%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
     title "Simple SELECT - allocation"
-    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
     y-axis "Managed allocation (KB/op)" 0 --> 14
     bar [4.609375, 5.421875, 13.71875, 1.0390625, 7.9453125]
 ```
@@ -295,7 +280,7 @@ xychart-beta vertical
 %%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
     title "Correlated EXISTS - time"
-    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 49
     bar [7.41731752497355, 8.46695832225254, 36.3546289588665, 0.487361148007711, 48.4789494176794]
 ```
@@ -304,7 +289,7 @@ xychart-beta vertical
 %%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
     title "Correlated EXISTS - allocation"
-    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
     y-axis "Managed allocation (KB/op)" 0 --> 59
     bar [10.5234375, 10.3046875, 58.0576171875, 1.8671875, 16.8759765625]
 ```
@@ -312,7 +297,7 @@ xychart-beta vertical
 
 - The table shows mean query-generation time and managed allocation per operation
   (1 KB = 1024 bytes), not total RAM usage.
-- Queries are warm, parameterized SQLite queries; no database execution is timed.
+- Queries are warm, parameterized SQLite queryBuilder; no database execution is timed.
 - Dapper.SqlBuilder uses handwritten SQL fragments and defers provider parameter creation.
 - EF Core creates and disposes a `DbCommand`.
 - These APIs do different work, so the numbers are not a complete library comparison.
@@ -321,7 +306,7 @@ xychart-beta vertical
 
 </details>
 
-Cache-strategy benchmarks cover:
+Cache benchmarks cover:
 
 - Repeated SELECT and correlated EXISTS shapes.
 - IN lists with 1, 16, or 256 parameters; inputs are preallocated outside the timed work.
@@ -352,7 +337,7 @@ Supported SELECT features:
 - **PostgreSQL JSON/JSONB columns**
 
 ```csharp
-var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 var names = postgres.CreateSelect()
     .SelectJsonText("Payload", "$.customer.name", alias: "CustomerName")
     .From("Events")
@@ -378,7 +363,7 @@ public sealed class EventRow
 - **MariaDB and MySQL**
 
 ```csharp
-var maria = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+var maria = new SqlQueryBuilder(new MariaDbDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 var names = maria.CreateSelect()
     .SelectJsonText("Payload", "$.customer.name", alias: "CustomerName")
     .From("Events")
@@ -391,7 +376,7 @@ var names = maria.CreateSelect()
 - **SQLite JSON text**
 
 ```csharp
-var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+var sqlite = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 var names = sqlite.CreateSelect()
     .SelectJsonText("Payload", "$.customer.name", alias: "CustomerName")
     .From("Events")
@@ -429,7 +414,7 @@ var filtered = postgres.CreateSelect().Select("Id")
 - **WHERE comparison**
 
   ```csharp
-  var filtered = queries.CreateSelect<User>()
+  var filtered = queryBuilder.CreateSelect<User>()
       .Select(user => user.Id, user => user.Name)
       .Where(user => user.Id, WhereOperator.GreaterThan, 10)
       .AndWhere(user => user.Name, WhereOperator.Like, "Ada%")
@@ -441,7 +426,7 @@ var filtered = postgres.CreateSelect().Select("Id")
 - **IN collection**
 
   ```csharp
-  var selectedIds = queries.CreateSelect<User>()
+  var selectedIds = queryBuilder.CreateSelect<User>()
       .Select([user => user.Id])
       .Where(user => user.Id, WhereOperator.In, new[] { 1, 2, 3 })
       .Build();
@@ -483,7 +468,7 @@ The package includes these compiler warnings:
 | `SQLAOT002` | Invalid operators and known condition values, including empty `IN` lists, null/`DBNull.Value` elements, and missing or database-null `BETWEEN` bounds. |
 | `SQLAOT003` | Unsupported projection expressions and duplicate projection aliases. |
 | `SQLAOT004` | Inline scalar and `IN` subqueries with an incorrect number of selected columns. |
-| `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queries. |
+| `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queryBuilder. |
 | `SQLAOT006` | Invalid joins, correlations, and inline MySQL/MariaDB `FULL JOIN` calls. |
 | `SQLAOT007` | Empty/invalid RETURNING columns, duplicate mapped columns in a fluent chain, and inline MySQL RETURNING calls. |
 | `SQLAOT008` | Invalid constant sort directions. |
@@ -512,7 +497,7 @@ Examples caught before execution:
 Group conditions to control AND/OR precedence:
 
 ```csharp
-var filtered = queries.CreateSelect<User>().Select([user => user.Id])
+var filtered = queryBuilder.CreateSelect<User>().Select([user => user.Id])
     .Where(group => group
         .Where(user => user.Name, WhereOperator.Like, "Ada%")
         .OrWhere(user => user.Name, WhereOperator.Like, "Grace%"))
@@ -557,7 +542,7 @@ public class Company
 ```
 
 ```csharp
-var joined = queries.CreateSelect<User>().Select([user => user.Id])
+var joined = queryBuilder.CreateSelect<User>().Select([user => user.Id])
     .Select<Department>(department => department.Name)
     .Join<Department>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
     .Build();
@@ -579,7 +564,7 @@ EXISTS filters:
 - Their `OrWhere...` variants
 
 ```csharp
-var exists = queries.CreateSelect<User>().Select([user => user.Id])
+var exists = queryBuilder.CreateSelect<User>().Select([user => user.Id])
     .WhereExists<Department>(
         subquery => subquery.Where(department => department.Name, WhereOperator.Equal, "Engineering"),
         (user, department) => user.DepartmentId == department.Id)
@@ -600,7 +585,7 @@ Omit the equality callback for an uncorrelated subquery.
 - **IN subquery:** filter by values returned by another query.
 
 ```csharp
-var usersInDepartments = queries.CreateSelect<User>()
+var usersInDepartments = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name])
     .WhereInSubquery<Department>(user => user.DepartmentId,
         sub => sub.Select([department => department.Id])
@@ -613,7 +598,7 @@ var usersInDepartments = queries.CreateSelect<User>()
 - **Scalar subquery:** select a correlated aggregate.
 
 ```csharp
-var departmentCounts = queries.CreateSelect<User>()
+var departmentCounts = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name])
     .SelectSubquery<Department>(
         sub => sub.Select(AggregateFunction.Count), "DepartmentCount",
@@ -627,7 +612,7 @@ var departmentCounts = queries.CreateSelect<User>()
 - **Nested subqueries:** correlate each subquery with its immediate parent.
 
 ```csharp
-var departmentCompany = queries.CreateSelect<User>()
+var departmentCompany = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name])
     .SelectSubquery<Department>(departments => departments
         .SelectSubquery<Company>(companies => companies.Select([company => company.Name]),
@@ -643,7 +628,7 @@ var departmentCompany = queries.CreateSelect<User>()
 - **FROM subquery:** use a filtered query as the source.
 
 ```csharp
-var filteredSource = queries.CreateSelect<User>()
+var filteredSource = queryBuilder.CreateSelect<User>()
     .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.GreaterThan, 0))
     .Select([user => user.Name])
@@ -655,7 +640,7 @@ var filteredSource = queries.CreateSelect<User>()
 - **JOIN subquery:** join against a derived table.
 
 ```csharp
-var joined = queries.CreateSelect<User>()
+var joined = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name])
     .Select<Department>(department => department.Name)
     .JoinSubquery<Department, Department>(JoinType.Left,
@@ -690,7 +675,7 @@ Supported aggregate functions:
 - `Max`
 
 ```csharp
-var totals = queries.CreateSelect<User>()
+var totals = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name]).Select(AggregateFunction.Count, alias: "Total")
     .GroupBy(user => user.Name)
     .Having(AggregateFunction.Count, WhereOperator.GreaterThan, 1)
@@ -719,7 +704,7 @@ UPDATE requires at least one `Set` before the filter.
 - **Single-row INSERT with RETURNING**
 
 ```csharp
-var insert = queries.CreateInsert<User>()
+var insert = queryBuilder.CreateInsert<User>()
     .Value(user => user.Name, "Ada")
     .Returning(user => user.Id)
     .Build();
@@ -730,7 +715,7 @@ var insert = queries.CreateInsert<User>()
 - **Multi-row INSERT**
 
 ```csharp
-var multiRowInsert = queries.CreateInsert<User>()
+var multiRowInsert = queryBuilder.CreateInsert<User>()
     .Columns(user => user.Id, user => user.Name)
     .Values([new User { Id = 1, Name = "Ada" }, new User { Id = 2, Name = "Grace" }])
     .Build();
@@ -741,7 +726,7 @@ var multiRowInsert = queries.CreateInsert<User>()
 - **UPDATE with WHERE and RETURNING**
 
 ```csharp
-var update = queries.CreateUpdate<User>()
+var update = queryBuilder.CreateUpdate<User>()
     .Set(user => user.Name, "Ada Lovelace")
     .Where(user => user.Id, WhereOperator.Equal, 1)
     .Returning(user => user.Id, user => user.Name)
@@ -752,7 +737,7 @@ var update = queries.CreateUpdate<User>()
 - **DELETE with WHERE and RETURNING**
 
 ```csharp
-var delete = queries.CreateDelete<User>()
+var delete = queryBuilder.CreateDelete<User>()
     .Where(user => user.Id, WhereOperator.Equal, 2)
     .Returning(user => user.Id, user => user.Name)
     .Build();
@@ -762,7 +747,7 @@ var delete = queries.CreateDelete<User>()
 - String targets use `Into` for INSERT, `Table` for UPDATE, and `From` for DELETE.
 - Multi-row inserts write only selected columns; every row must match them.
 - RETURNING requires SQLite 3.35.0+, PostgreSQL, or MariaDB 13.0+; MySQL throws.
-- Execute RETURNING statements as queries: UPDATE returns updated rows; DELETE returns deleted rows.
+- Execute RETURNING statements as queryBuilder: UPDATE returns updated rows; DELETE returns deleted rows.
 - Repeated `Returning` calls append to one clause; duplicates are rejected.
 - `AllowAllRows()` permits unfiltered UPDATE/DELETE; it does not remove existing filters.
 - Grouped filters and EXISTS also work with UPDATE/DELETE.
@@ -775,7 +760,7 @@ var delete = queries.CreateDelete<User>()
 - **INSERT a JSON document**
 
 ```csharp
-var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 const string json = """{"customer":{"name":"Ada"},"active":false}""";
 var insert = postgres.CreateInsert().Into("Events")
     .Value("Id", 1).ValueJson("Payload", json)
@@ -827,7 +812,7 @@ var update = postgres.CreateUpdate<EventRow>()
 - **MariaDB**
 
 ```csharp
-var maria = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+var maria = new SqlQueryBuilder(new MariaDbDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 var insert = maria.CreateInsert().Into("Events").ValueJson("Payload", json).Build();
 // INSERT INTO `Events` (`Payload`) VALUES (JSON_EXTRACT(@p0, '$'))
 
@@ -853,13 +838,13 @@ var update = maria.CreateUpdate().Table("Events")
 Infer columns from a model, or define them explicitly:
 
 ```csharp
-var inferred = queries.CreateTable<User>().Build();
+var inferred = queryBuilder.CreateTable<User>().Build();
 // CREATE TABLE "Users" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
 // "Name" TEXT NOT NULL, "DepartmentId" INTEGER)
 ```
 
 ```csharp
-var schema = queries.CreateTable()
+var schema = queryBuilder.CreateTable()
     .Table("Users").IfNotExists()
     .Column("Id", ColumnType.Integer)
     .Column("Name", ColumnType.Text, nullable: false, length: 100)
@@ -913,7 +898,7 @@ MySQL and MariaDB reject `DateTimeOffset` and `TimeSpan` columns.
 - Primary/unique keys can be composite. Primary keys force NOT NULL.
 - Auto-increment requires a single-column integer primary key with no default.
 ```csharp
-var defaults = queries.CreateTable().Table("Users")
+var defaults = queryBuilder.CreateTable().Table("Users")
     .Column("Id", ColumnType.Integer).PrimaryKey("Id")
     .Column("DepartmentId", ColumnType.Integer)
     .Column("Active", ColumnType.Boolean, nullable: false).Default("Active", true)
@@ -960,23 +945,23 @@ Build one operation per statement:
 <summary>Basic operations: add, drop, and rename</summary>
 
 ```csharp
-var add = queries.CreateAlterTable().Table("Users")
+var add = queryBuilder.CreateAlterTable().Table("Users")
     .AddColumn("Active", ColumnType.Boolean, nullable: false)
     .Default(true)
     .Build();
 // SQLite: ALTER TABLE "Users" ADD COLUMN "Active" INTEGER NOT NULL DEFAULT 1
 
-var rename = queries.CreateAlterTable<User>()
+var rename = queryBuilder.CreateAlterTable<User>()
     .RenameColumn(user => user.Name, "DisplayName")
     .Build();
 // ALTER TABLE "Users" RENAME COLUMN "Name" TO "DisplayName"
 
-var drop = queries.CreateAlterTable().Table("Users")
+var drop = queryBuilder.CreateAlterTable().Table("Users")
     .DropColumn("LegacyCode")
     .Build();
 // ALTER TABLE "Users" DROP COLUMN "LegacyCode"
 
-var renameTable = queries.CreateAlterTable<User>()
+var renameTable = queryBuilder.CreateAlterTable<User>()
     .RenameTable("People")
     .Build();
 // ALTER TABLE "Users" RENAME TO "People"
@@ -997,8 +982,8 @@ var renameTable = queries.CreateAlterTable<User>()
 <summary>Column changes, constraints, and dialect limitations</summary>
 
 ```csharp
-var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
-var mysql = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
+var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+var mysql = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 
 var change = postgres.CreateAlterTable().Table("Users")
     .ChangeColumn("Name", ColumnType.Text, nullable: false, length: 200)
@@ -1108,8 +1093,8 @@ capabilities before generating SQL. Representative edge cases:
 
 ```csharp
 // A table and exactly one operation are required by the interface.
-var table = queries.CreateAlterTable().Table("Users");
-// table.Build() and queries.CreateAlterTable().DropColumn("Id") are not available at compile time.
+var table = queryBuilder.CreateAlterTable().Table("Users");
+// table.Build() and queryBuilder.CreateAlterTable().DropColumn("Id") are not available at compile time.
 
 // Names and constraint column lists cannot be blank, duplicated, or empty.
 postgres.CreateAlterTable().Table("Users")
@@ -1120,12 +1105,12 @@ postgres.CreateAlterTable().Table("Users")
     .AddForeignKey("fk", ["TenantId"], "Tenants", "Id", "OtherId"); // ArgumentException
 
 // A SQLite NOT NULL addition needs a non-null default.
-queries.CreateAlterTable().Table("Users")
+queryBuilder.CreateAlterTable().Table("Users")
     .AddColumn("Status", ColumnType.Text, nullable: false)
     .Build(); // InvalidOperationException
 
 // SQLite cannot add/drop constraints or change column types without rebuilding the table.
-queries.CreateAlterTable().Table("Users")
+queryBuilder.CreateAlterTable().Table("Users")
     .AddPrimaryKey("pk_users", "Id").Build(); // NotSupportedException
 
 // MySQL and MariaDB require a complete column definition for type/nullability changes.
@@ -1171,7 +1156,7 @@ Use Npgsql for PostgreSQL or MySqlConnector for MySQL/MariaDB; both work directl
 MySQL 8.0.13+:
 
 ```csharp
-var mysql = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
+var mysql = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 var invoices = mysql.CreateTable().Table("Invoices")
     .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
     .Column("Reference", ColumnType.Guid)
@@ -1200,7 +1185,7 @@ var invoices = mysql.CreateTable().Table("Invoices")
 <summary>MariaDB 13.0+ examples</summary>
 
 ```csharp
-var maria = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+var maria = new SqlQueryBuilder(new MariaDbDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 
 var insert = maria.CreateInsert<User>()
     .Value(user => user.Name, "Ada").Returning(user => user.Id).Build();
@@ -1264,7 +1249,7 @@ Custom dialect rules:
 - Unsupported preview values and non-finite numbers throw.
 
 ```csharp
-var query = queries.CreateSelect().Select("Id", "Name").From("Users")
+var query = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
     .Where("Id", WhereOperator.Equal, 42).Build();
 Console.WriteLine(query);
 // SELECT "Id", "Name" FROM "Users" WHERE "Id" = 42

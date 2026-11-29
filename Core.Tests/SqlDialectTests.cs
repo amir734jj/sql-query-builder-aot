@@ -5,7 +5,8 @@ namespace Core.Tests;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
@@ -36,8 +37,8 @@ public sealed class SqlDialectTests
             3 => new MariaDbDialect(),
             _ => throw new ArgumentOutOfRangeException(nameof(dialectIndex)),
         };
-        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-        var factory = new SelectQueryBuilder(dialect, cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
         const string path = "$.customer.items[0].name";
         var typed = factory.CreateSelect<MappedRow>().SelectJsonText(row => row.Name, path, "value\"name")
             .Where(row => row.Id, WhereOperator.Equal, 1).Build();
@@ -90,7 +91,7 @@ public sealed class SqlDialectTests
     [Arguments("$.object", "{\"x\":1}")]
     public async Task SqliteJsonTextReturnsTextAndPreservesNullSemantics(string path, string? expected)
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         await using var command = connection.CreateCommand();
@@ -142,7 +143,7 @@ public sealed class SqlDialectTests
     [Arguments("$.name\\other")]
     public async Task JsonTextRejectsInvalidPathsWithoutChangingSelections(string path)
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var untyped = factory.CreateSelect().Select("Id").From("PlainRow");
         var typed = factory.CreateSelect<PlainRow>().Select([row => row.Id]);
         await Assert.That(() => untyped.SelectJsonText("Name", path, "Value")).Throws<ArgumentException>().WithParameterName("path");
@@ -158,7 +159,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task JsonTextRejectsInvalidArgumentsAndUnsupportedDialects()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var query = factory.CreateSelect().Select("Id").From("PlainRow");
         await Assert.That(() => query.SelectJsonText(null!, "$", "Value")).Throws<ArgumentNullException>().WithParameterName("column");
         await Assert.That(() => query.SelectJsonText(" ", "$", "Value")).Throws<ArgumentException>().WithParameterName("column");
@@ -167,7 +168,7 @@ public sealed class SqlDialectTests
         await Assert.That(() => query.SelectJsonText("Name", "$", " ")).Throws<ArgumentException>().WithParameterName("alias");
         await Assert.That(() => query.SelectJsonText("Name", "$", "Value", " ")).Throws<ArgumentException>().WithParameterName("sourceAlias");
         await Assert.That(() => factory.CreateSelect<PlainRow>().SelectJsonText(null!, "$", "Value")).Throws<ArgumentNullException>();
-        var custom = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
+        var custom = new SqlQueryBuilder(new CustomDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         await Assert.That(() => custom.CreateSelect().SelectJsonText("Name", "$", "Value"))
             .Throws<NotSupportedException>().WithMessage("The SQL dialect does not support JSON text extraction.");
         await Assert.That(() => custom.CreateSelect<PlainRow>().SelectJsonText(row => row.Name, "$", "Value"))
@@ -185,14 +186,14 @@ public sealed class SqlDialectTests
     [Test]
     public async Task JsonTextPathsAndAliasesHaveIndependentCacheEntries()
     {
-        var cache = new LruQueryCache();
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), cache);
+        var cache = new MemoryQueryCache();
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), cache, new DictionaryMetadataCache());
         var initial = factory.CreateSelect().SelectJsonText("Name", "$.first", "Value").From("PlainRow").Build();
         var otherPath = factory.CreateSelect().SelectJsonText("Name", "$.second", "Value").From("PlainRow").Build();
         var otherAlias = factory.CreateSelect().SelectJsonText("Name", "$.first", "Other").From("PlainRow").Build();
         var plain = factory.CreateSelect().Select("Name").From("PlainRow").Build();
         var root = factory.CreateSelect().SelectJsonText("Name", "$", "Value").From("PlainRow").Build();
-        var sqlite = new SelectQueryBuilder(new SqliteDialect(), cache).CreateSelect()
+        var sqlite = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache()).CreateSelect()
             .SelectJsonText("Name", "$.first", "Value").From("PlainRow").Build();
         await Assert.That(initial.Sql).IsEqualTo("SELECT \"Name\" #>> '{first}' AS \"Value\" FROM \"PlainRow\"");
         await Assert.That(otherPath.Sql).IsEqualTo("SELECT \"Name\" #>> '{second}' AS \"Value\" FROM \"PlainRow\"");
@@ -209,7 +210,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task JsonTextSelectionsQualifyJoinedColumnsAndComposeWithSubqueries()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var typed = factory.CreateSelect<PlainRow>().SelectJsonText<MappedRow>(row => row.Name, "$.name", "Name")
             .Join<MappedRow>(JoinType.Inner, (row, mapped) => row.Id == mapped.Id).Build();
         var untyped = factory.CreateSelect().SelectJsonText("display\"name", "$.name", "Name", sourceAlias: "m")
@@ -249,7 +250,7 @@ public sealed class SqlDialectTests
     [Arguments(true)]
     public async Task PostgreSqlSupportsUpdateAndDeleteReturning(bool typed)
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var update = typed
             ? factory.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").Where(row => row.Id, WhereOperator.Equal, 1)
                 .Returning(row => row.Id, row => row.Name).Build()
@@ -272,7 +273,7 @@ public sealed class SqlDialectTests
     public async Task UnsupportedDialectsRejectUpdateAndDeleteReturning(bool mysql)
     {
         ISqlDialect dialect = mysql ? new MySqlDialect() : new CustomDialect();
-        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
+        var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
         var update = factory.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").AllowAllRows();
         var delete = factory.CreateDelete().From("PlainRow").AllowAllRows();
         await Assert.That(update.Build().Parameters.Count).IsEqualTo(1);
@@ -378,7 +379,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task MySqlRejectsUnsupportedFeaturesWithoutMutatingQueries()
     {
-        var factory = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var select = factory.CreateSelect<UserRow>().Select([user => user.Id]);
         await Assert.That(() => select.Join<DepartmentRow>(
             JoinType.Full,
@@ -399,7 +400,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task MySqlSupportsJoinedAndProjectedQueries()
     {
-        var factory = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var joined = factory.CreateSelect<UserRow>().Select([user => user.Id])
             .Select<DepartmentRow>(department => department.Name)
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
@@ -419,7 +420,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task MySqlSchemaUsesSafeLiteralsAndCompatibleTypes()
     {
-        var factory = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var schema = factory.CreateTable().Table("a`table")
             .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
             .Column("Name", ColumnType.Text, length: 40).Default("Name", "O'Brien\\x")
@@ -458,8 +459,8 @@ public sealed class SqlDialectTests
     [Arguments(true, true)]
     public async Task MariaDbReturningWorksWithoutChangingMySqlCapabilities(bool typed, bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache(100) : new NoCacheQueryCache();
-        var factory = new SelectQueryBuilder(new MariaDbDialect(), cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new MariaDbDialect(), cache, new DictionaryMetadataCache());
         var insert = typed
             ? factory.CreateInsert<PlainRow>().Value(row => row.Name, "Ada").Returning(row => row.Id).Build()
             : factory.CreateInsert().Into("PlainRow").Value("Name", "Ada").Returning("Id").Build();
@@ -488,7 +489,7 @@ public sealed class SqlDialectTests
             await Assert.That(ReferenceEquals(repeated.Sql, update.Sql)).IsTrue();
         }
 
-        var mysql = new SelectQueryBuilder(new MySqlDialect(), cache);
+        var mysql = new SqlQueryBuilder(new MySqlDialect(), cache, new DictionaryMetadataCache());
         await Assert.That(() => mysql.CreateInsert<PlainRow>().Value(row => row.Name, "Ada").Returning(row => row.Id).Build())
             .Throws<NotSupportedException>().WithMessage("The SQL dialect does not support INSERT RETURNING.");
         await Assert.That(() => mysql.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").Where(row => row.Id, WhereOperator.Equal, 1).Returning(row => row.Id, row => row.Name).Build())
@@ -505,9 +506,9 @@ public sealed class SqlDialectTests
     [Arguments(true)]
     public async Task MariaDbSchemaUsesNativeUuidAndExtendedDecimalScale(bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache(100) : new NoCacheQueryCache();
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
         var dialect = new MariaDbDialect();
-        var factory = new SelectQueryBuilder(dialect, cache);
+        var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
         var schema = factory.CreateTable().Table("Records")
             .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
             .Column("Token", ColumnType.Guid).Default("Token", Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"))
@@ -520,7 +521,7 @@ public sealed class SqlDialectTests
         await Assert.That(schema.Parameters.Count).IsEqualTo(0);
         await Assert.That(factory.CreateTable().Table("Tokens").Column("Token", ColumnType.Guid).Build().Sql)
             .IsEqualTo("CREATE TABLE `Tokens` (`Token` UUID)");
-        await Assert.That(new SelectQueryBuilder(new MySqlDialect(), cache).CreateTable().Table("Tokens").Column("Token", ColumnType.Guid).Build().Sql)
+        await Assert.That(new SqlQueryBuilder(new MySqlDialect(), cache, new DictionaryMetadataCache()).CreateTable().Table("Tokens").Column("Token", ColumnType.Guid).Build().Sql)
             .IsEqualTo("CREATE TABLE `Tokens` (`Token` CHAR(36))");
         await Assert.That(() => factory.CreateTable().Table("T").Column("Name", ColumnType.Text).PrimaryKey("Name").Build()).Throws<NotSupportedException>();
         await Assert.That(() => factory.CreateTable().Table("T").Column("Data", ColumnType.Binary).ForeignKey(["Data"], "Parents", "Data").Build()).Throws<NotSupportedException>();
@@ -541,7 +542,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task MariaDbRestrictedProjectionsUseSignedCasts()
     {
-        var factory = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new MariaDbDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var cast = factory.CreateSelect<PlainRow>().Select(row => Math.Abs((long)row.Id), "Magnitude").Build();
         await Assert.That(cast.Sql).IsEqualTo("SELECT ABS(CAST(`Id` AS SIGNED)) AS `Magnitude` FROM `PlainRow`");
         var modulo = factory.CreateSelect<PlainRow>().Select(row => row.Id % 3, "Remainder").Build();
@@ -570,7 +571,7 @@ public sealed class SqlDialectTests
     public async Task BuiltInDialectsSupportInsertReturning(bool postgres)
     {
         ISqlDialect dialect = postgres ? new PostgreSqlDialect() : new SqliteDialect();
-        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
+        var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
         var query = factory.CreateInsert<UserRow>().Value(user => user.Name, "Ada")
             .Returning(user => user.Id, user => user.Name).Build();
         await Assert.That(query.Sql).IsEqualTo(
@@ -582,7 +583,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task CustomDialectWithoutReturningCapabilityRejectsReturning()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new CustomDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var insert = factory.CreateInsert().Into("Users").Value("Name", "Ada").Returning("Id");
         await Assert.That(() => insert.Build()).Throws<NotSupportedException>();
     }
@@ -595,11 +596,11 @@ public sealed class SqlDialectTests
     [Arguments(true)]
     public async Task CustomDialectRejectsAlterTableWithAndWithoutCache(bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-        var builtin = new SelectQueryBuilder(new SqliteDialect(), cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var builtin = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         builtin.CreateAlterTable().Table("Users").AddColumn("Name", ColumnType.Text).Build();
         builtin.CreateAlterTable().Table("Users").RenameTable("People").Build();
-        var custom = new SelectQueryBuilder(new CustomDialect(), cache).CreateAlterTable().Table("Users");
+        var custom = new SqlQueryBuilder(new CustomDialect(), cache, new DictionaryMetadataCache()).CreateAlterTable().Table("Users");
         await Assert.That(() => custom.AddColumn("Name", ColumnType.Text).Build()).Throws<NotSupportedException>();
         await Assert.That(() => custom.RenameTable("People").Build()).Throws<NotSupportedException>();
     }
@@ -609,7 +610,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task CustomDialectRetainsArithmeticButRejectsRestrictedProjectionForms()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new CustomDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var query = factory.CreateSelect<UserRow>().Select(user => user.Id + 1, "Next").Build();
         await Assert.That(query.Sql).IsEqualTo("SELECT ([Id] + :value00) AS [Next] FROM [Users]");
         await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => user.Id % 3, "Value"))
@@ -666,7 +667,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task CustomDialectFlowsThroughJoinsGroupsNestedExistsAndPreviews()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new CustomDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var query = factory.CreateSelect<UserRow>().Select([user => user.Name]).Select(AggregateFunction.Count, alias: "Total")
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
             .Where(group => group.Where(user => user.Id, WhereOperator.In, Enumerable.Range(1, 11).ToArray())
@@ -720,7 +721,7 @@ public sealed class SqlDialectTests
     [Test]
     public async Task CustomDialectSharesWriteParametersWithCorrelatedSubqueries()
     {
-        var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new CustomDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var query = factory.CreateUpdate<UserRow>().Set(user => user.Name, "Updated")
             .Where(user => user.Id, WhereOperator.Equal, 1)
             .Where(group => group.WhereExists<DepartmentRow>(
@@ -759,7 +760,7 @@ public sealed class SqlDialectTests
     public async Task CustomDialectControlsSchemaTypesDefaultsKeysAndConstraintIdentifiers()
     {
         var dialect = new CustomDialect();
-        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
+        var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
         var schema = factory.CreateTable().Table("Rows").IfNotExists()
             .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
             .Column("Name", ColumnType.Text, nullable: false, length: 40).Default("Name", "Ada")
@@ -822,8 +823,8 @@ public sealed class SqlDialectTests
     [Test]
     public async Task FactoryRequiresDialectAndCache()
     {
-        await Assert.That(() => new SelectQueryBuilder(null!, new LruQueryCache())).Throws<ArgumentNullException>();
-        await Assert.That(() => new SelectQueryBuilder(new SqliteDialect(), null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new SqlQueryBuilder(null!, new MemoryQueryCache(), new DictionaryMetadataCache())).Throws<ArgumentNullException>();
+        await Assert.That(() => new SqlQueryBuilder(new SqliteDialect(), null!, new DictionaryMetadataCache())).Throws<ArgumentNullException>();
     }
 
     /// <summary>Gets or sets the BuildQueries value.</summary>
@@ -831,7 +832,7 @@ public sealed class SqlDialectTests
     /// <returns>The operation result.</returns>
     private static IBuiltQuery[] BuildQueries(ISqlDialect dialect)
     {
-        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
+        var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
         return
         [
             factory.CreateSelect<UserRow>().Select([user => user.Id])

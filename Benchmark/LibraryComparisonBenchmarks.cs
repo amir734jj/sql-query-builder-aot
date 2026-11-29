@@ -10,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using SqlKata;
 using SqlKata.Compilers;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
@@ -23,9 +24,9 @@ public class LibraryComparisonBenchmarks
 {
     private readonly SqliteCompiler compiler = new();
 
-    private SelectQueryBuilder uncached = null!;
+    private SqlQueryBuilder uncached = null!;
 
-    private SelectQueryBuilder cached = null!;
+    private SqlQueryBuilder cached = null!;
 
     private ComparisonContext context = null!;
 
@@ -35,8 +36,8 @@ public class LibraryComparisonBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        this.uncached = new SelectQueryBuilder(new SqliteDialect(), new NoCacheQueryCache());
-        this.cached = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+        this.uncached = new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new DictionaryMetadataCache());
+        this.cached = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         this.context = new ComparisonContext();
         this.BuilderCachedSimple();
         this.BuilderCachedCorrelated();
@@ -55,7 +56,7 @@ public class LibraryComparisonBenchmarks
     [BenchmarkCategory("Simple")]
     public IBuiltQuery BuilderUncachedSimple() => BuildSimple(this.uncached, this.NextValue());
 
-    /// <summary>Builds a simple query with an LRU cache hit.</summary>
+    /// <summary>Builds a simple query with an in-memory cache hit.</summary>
     /// <returns>The query and parameters.</returns>
     [Benchmark]
     [BenchmarkCategory("Simple")]
@@ -101,7 +102,7 @@ public class LibraryComparisonBenchmarks
     [BenchmarkCategory("Correlated")]
     public IBuiltQuery BuilderUncachedCorrelated() => BuildCorrelated(this.uncached, this.NextValue());
 
-    /// <summary>Builds a correlated query with an LRU cache hit.</summary>
+    /// <summary>Builds a correlated query with an in-memory cache hit.</summary>
     /// <returns>The query and parameters.</returns>
     [Benchmark]
     [BenchmarkCategory("Correlated")]
@@ -152,12 +153,12 @@ public class LibraryComparisonBenchmarks
         return command.CommandText;
     }
 
-    private static IBuiltQuery BuildSimple(SelectQueryBuilder factory, int id) => factory.CreateSelect<User>()
+    private static IBuiltQuery BuildSimple(SqlQueryBuilder factory, int id) => factory.CreateSelect<User>()
         .Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.GreaterThan, id)
         .Build();
 
-    private static IBuiltQuery BuildCorrelated(SelectQueryBuilder factory, int id) => factory.CreateSelect<User>()
+    private static IBuiltQuery BuildCorrelated(SqlQueryBuilder factory, int id) => factory.CreateSelect<User>()
         .Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.GreaterThan, id)
         .WhereExists<Department>(

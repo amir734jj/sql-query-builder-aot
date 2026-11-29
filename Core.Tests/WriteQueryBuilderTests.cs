@@ -4,12 +4,13 @@ namespace Core.Tests;
 
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-public sealed partial class SelectQueryBuilderTests
+public sealed partial class SqlQueryBuilderTests
 {
     /// <summary>Checks returning lists and their order distinguish cached SQL while values stay per-query.</summary>
     /// <param name="update">Whether to build UPDATE instead of DELETE.</param>
@@ -19,7 +20,7 @@ public sealed partial class SelectQueryBuilderTests
     [Arguments(true)]
     public async Task WriteReturningListsHaveDistinctCacheShapes(bool update)
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(100));
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         IBuiltQuery plain;
         IBuiltQuery idOnly;
         IBuiltQuery both;
@@ -70,8 +71,8 @@ public sealed partial class SelectQueryBuilderTests
     [Arguments(true, true)]
     public async Task UpdateAndDeleteReturningExecuteMappedRows(bool typed, bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache(100) : new NoCacheQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         await using var connection = CreateMappedWriteDatabase();
         await using var command = connection.CreateCommand();
         foreach (var id in new[] { 7, 9 })

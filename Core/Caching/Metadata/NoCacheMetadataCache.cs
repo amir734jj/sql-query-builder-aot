@@ -1,15 +1,16 @@
 // This file is part of SqlQueryBuilderAot.
 
-namespace SqlQueryBuilderAot.Caching;
+namespace SqlQueryBuilderAot.Caching.Metadata;
 
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Utilities;
 
-/// <summary>Calls the factory on every request without storing query SQL.</summary>
-public sealed class NoCacheQueryCache : IQueryCache
+/// <summary>Calls the metadata factory on every request without retaining model metadata.</summary>
+public sealed class NoCacheMetadataCache : IMetadataCache
 {
     /// <inheritdoc />
-    public string GetOrAdd(string key, Func<string> valueFactory)
+    public T GetOrAdd<T>(string key, Func<T> valueFactory)
+        where T : class
     {
         Guard.NotNull(key);
         Guard.NotNull(valueFactory);

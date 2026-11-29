@@ -2,8 +2,10 @@
 
 namespace SqlQueryBuilderAot.Interfaces;
 
+using SqlQueryBuilderAot.Caching.Query;
+
 /// <summary>
-/// Stores SQL strings. Implementations must be thread-safe and compare keys using ordinal string equality.
+/// Stores rendered query plans. Implementations must be thread-safe and compare string keys using ordinal equality.
 /// </summary>
 public interface IQueryCache
 {
@@ -13,5 +15,5 @@ public interface IQueryCache
     /// <param name="key">The cache key.</param>
     /// <param name="valueFactory">The factory used when the key is not cached.</param>
     /// <returns>The existing or newly created cached value.</returns>
-    string GetOrAdd(string key, Func<string> valueFactory);
+    CachedQueryPlan GetOrAdd(string key, Func<CachedQueryPlan> valueFactory);
 }

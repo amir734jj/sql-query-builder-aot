@@ -5,7 +5,8 @@ namespace Benchmark;
 using System.ComponentModel.DataAnnotations.Schema;
 using BenchmarkDotNet.Attributes;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
@@ -16,14 +17,8 @@ public enum CacheStrategy
     /// <summary>Do not cache SQL.</summary>
     None,
 
-    /// <summary>Evict the least recently used SQL.</summary>
-    Lru,
-
-    /// <summary>Evict the earliest inserted SQL.</summary>
-    Fifo,
-
-    /// <summary>Keep SQL without a size limit.</summary>
-    Unbounded,
+    /// <summary>Keep rendered query plans in memory.</summary>
+    Memory,
 }
 
 /// <summary>Compares SQL query building across cache strategies.</summary>
@@ -41,7 +36,7 @@ public class QueryBuildingBenchmarks
         Enumerable.Range(1, 256).ToArray(),
     ];
 
-    private SelectQueryBuilder queries = null!;
+    private SqlQueryBuilder queries = null!;
 
     private int nextValue;
 
@@ -52,7 +47,7 @@ public class QueryBuildingBenchmarks
     private bool useHotColumn = true;
 
     /// <summary>Gets or sets the SQL cache strategy.</summary>
-    [Params(CacheStrategy.None, CacheStrategy.Lru, CacheStrategy.Fifo, CacheStrategy.Unbounded)]
+    [Params(CacheStrategy.None, CacheStrategy.Memory)]
     public CacheStrategy Strategy { get; set; }
 
     /// <summary>Creates a factory and warms the repeated query shapes.</summary>
@@ -62,12 +57,10 @@ public class QueryBuildingBenchmarks
         IQueryCache cache = this.Strategy switch
         {
             CacheStrategy.None => new NoCacheQueryCache(),
-            CacheStrategy.Lru => new LruQueryCache(10),
-            CacheStrategy.Fifo => new FifoQueryCache(10),
-            CacheStrategy.Unbounded => new InMemoryQueryCache(),
+            CacheStrategy.Memory => new MemoryQueryCache(),
             _ => throw new ArgumentOutOfRangeException(nameof(this.Strategy)),
         };
-        this.queries = new SelectQueryBuilder(new SqliteDialect(), cache);
+        this.queries = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         this.SimpleSelect();
         this.CorrelatedSelect();
         foreach (var values in InValues)
@@ -148,7 +141,7 @@ public class QueryBuildingBenchmarks
         .Returning(user => user.Id, user => user.Name)
         .Build();
 
-    /// <summary>Cycles through more query shapes than a bounded cache can hold.</summary>
+    /// <summary>Cycles through different query shapes.</summary>
     /// <returns>The built query.</returns>
     [Benchmark]
     public IBuiltQuery RotatingShapes()

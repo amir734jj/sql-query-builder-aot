@@ -7,7 +7,8 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
@@ -38,7 +39,7 @@ public sealed class QueryFactoryTests
             "mariadb" => new MariaDbDialect(),
             _ => throw new ArgumentOutOfRangeException(nameof(database)),
         };
-        var factory = new SelectQueryBuilder(dialect, cached ? new LruQueryCache(100) : new NoCacheQueryCache());
+        var factory = new SqlQueryBuilder(dialect, cached ? new MemoryQueryCache() : new NoCacheQueryCache(), new DictionaryMetadataCache());
         var table = database is "mysql" or "mariadb"
             ? "`sales\".``archive`.`Rows\".``part`"
             : "\"sales\"\".`archive\".\"Rows\"\".`part\"";
@@ -85,7 +86,7 @@ public sealed class QueryFactoryTests
     [Test]
     public async Task SchemaMappingsHaveDistinctCacheKeys()
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(100));
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var main = factory.CreateSelect<SchemaRow>().Select([row => row.Id]).Build();
         var archive = factory.CreateSelect<ArchiveSchemaRow>().Select([row => row.Id]).Build();
         var literal = factory.CreateSelect().From("main.Rows").Select("Id").Build();
@@ -105,7 +106,7 @@ public sealed class QueryFactoryTests
     [Arguments(true)]
     public async Task ExplicitSchemasExecuteInSqlite(bool cached)
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cached ? new LruQueryCache(100) : new NoCacheQueryCache());
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cached ? new MemoryQueryCache() : new NoCacheQueryCache(), new DictionaryMetadataCache());
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -154,7 +155,7 @@ public sealed class QueryFactoryTests
     [Test]
     public async Task MetadataCacheRejectsNullFactoriesAndIncompatibleKeyTypes()
     {
-        var cache = new InMemoryMetadataCache();
+        var cache = new DictionaryMetadataCache();
         await Assert.That(() => cache.GetOrAdd<object>("null", () => null!)).Throws<InvalidOperationException>();
         await Assert.That(() => cache.GetOrAdd<object>("null", () => new object())).Throws<InvalidOperationException>();
         var cached = cache.GetOrAdd("key", () => "first");
@@ -178,7 +179,7 @@ public sealed class QueryFactoryTests
         await Assert.That(ReferenceEquals(first, second)).IsFalse();
         await Assert.That(calls).IsEqualTo(1);
 
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         var sql = factory.CreateSelect<CachedRow>().Select([row => row.Name]).Build().Sql;
         await Assert.That(sql).IsEqualTo("SELECT \"display_name\" FROM \"cache_rows\"");
         await Assert.That(factory.CreateSelect<CachedRow>().Select([row => row.Name]).Build().Sql).IsEqualTo(sql);
@@ -203,7 +204,7 @@ public sealed class QueryFactoryTests
     public async Task SqlCacheReusesStatementsWithoutCachingParameters()
     {
         var cache = new RecordingQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         var first = factory.CreateSelect<CachedRow>().Select([row => row.Name])
             .Where(row => row.Name, WhereOperator.Equal, "first-secret").Build();
         var second = factory.CreateSelect<CachedRow>().Select([row => row.Name])
@@ -228,7 +229,7 @@ public sealed class QueryFactoryTests
     public async Task AllQueryBuildersCacheRenderedSql()
     {
         var cache = new RecordingQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         IBuiltQuery[] queries =
         [
             factory.CreateSelect().Select("Name").From("Rows").Where("Name", WhereOperator.Equal, "select-secret").Build(),
@@ -256,8 +257,8 @@ public sealed class QueryFactoryTests
     public async Task SqlCacheSeparatesDifferentShapesAndDialects()
     {
         var cache = new RecordingQueryCache();
-        var sqlite = new SelectQueryBuilder(new SqliteDialect(), cache);
-        var mysql = new SelectQueryBuilder(new MySqlDialect(), cache);
+        var sqlite = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
+        var mysql = new SqlQueryBuilder(new MySqlDialect(), cache, new DictionaryMetadataCache());
         var first = sqlite.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.In, new[] { 1, 2 }).Build();
         var same = sqlite.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.In, new[] { 3, 4 }).Build();
         var differentLength = sqlite.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.In, new[] { 1 }).Build();
@@ -284,7 +285,7 @@ public sealed class QueryFactoryTests
     public async Task CachedSqlPreservesParameterOffsetsAndCurrentValues()
     {
         var cache = new RecordingQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         var first = factory.CreateUpdate().Table("@p0").Set("@p1", "first")
             .Where("@p0", WhereOperator.Between, "a", "b").Build();
         var second = factory.CreateUpdate().Table("@p0").Set("@p1", "second")
@@ -314,10 +315,10 @@ public sealed class QueryFactoryTests
     [Test]
     public async Task CachedSchemasPreserveDialectValidationOrder()
     {
-        IQueryCache[] caches = [new LruQueryCache(), new NoCacheQueryCache()];
+        IQueryCache[] caches = [new MemoryQueryCache(), new NoCacheQueryCache()];
         foreach (var cache in caches)
         {
-            var factory = new SelectQueryBuilder(new MySqlDialect(), cache);
+            var factory = new SqlQueryBuilder(new MySqlDialect(), cache, new DictionaryMetadataCache());
             var unsupported = factory.CreateTable().Table("Rows")
                 .Column("Zone", ColumnType.TimestampWithTimeZone)
                 .Default("Zone", new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero));
@@ -339,7 +340,7 @@ public sealed class QueryFactoryTests
     public async Task CachedProjectionBindsFreshParametersInRenderOrder()
     {
         var cache = new RecordingQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         IBuiltQuery Build(int source, int outer) => factory.CreateSelect<CachedRow>()
             .Where(row => row.Id, WhereOperator.GreaterThan, source)
             .Select(row => new { Offset = row.Id + 10 })
@@ -363,9 +364,9 @@ public sealed class QueryFactoryTests
     public async Task CachedNestedQueriesMatchUncachedRendering()
     {
         var cache = new RecordingQueryCache();
-        var cached = new SelectQueryBuilder(new SqliteDialect(), cache);
-        var uncached = new SelectQueryBuilder(new SqliteDialect(), new NoCacheQueryCache());
-        static IBuiltQuery Build(SelectQueryBuilder factory, string outer, string inner) =>
+        var cached = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
+        var uncached = new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new DictionaryMetadataCache());
+        static IBuiltQuery Build(SqlQueryBuilder factory, string outer, string inner) =>
             factory.CreateSelect().Select("Id").From("Users", "u")
                 .Where("Name", WhereOperator.Equal, outer)
                 .WhereExists(sub => sub.From("Departments", "d").Where("Name", WhereOperator.Equal, inner)).Build();
@@ -386,7 +387,7 @@ public sealed class QueryFactoryTests
     public async Task ConcurrentCacheHitsKeepParametersSeparate()
     {
         var cache = new ConcurrentRecordingQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         var queries = await Task.WhenAll(Enumerable.Range(0, 64).Select(id => Task.Run(() =>
             factory.CreateSelect().Select("Id").From("Rows").Where("Id", WhereOperator.Equal, id).Build())));
 
@@ -402,7 +403,7 @@ public sealed class QueryFactoryTests
     [Test]
     public async Task CopyingCacheStillBindsCurrentParameters()
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new CopyingQueryCache());
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new CopyingQueryCache(), new DictionaryMetadataCache());
         var first = factory.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.Equal, 1).Build();
         var second = factory.CreateSelect().Select("Name").From("Rows").Where("Id", WhereOperator.Equal, 2).Build();
         await Assert.That(second.Sql).IsEqualTo(first.Sql);
@@ -416,7 +417,7 @@ public sealed class QueryFactoryTests
     public async Task CustomDialectsBypassSqlCache()
     {
         var cache = new RecordingQueryCache();
-        var factory = new SelectQueryBuilder(new FailingLiteralDialect(), cache);
+        var factory = new SqlQueryBuilder(new FailingLiteralDialect(), cache, new DictionaryMetadataCache());
         factory.CreateSelect().Select("Id").From("Rows").Build();
         factory.CreateSelect().Select("Id").From("Rows").Build();
         await Assert.That(cache.Keys.Count).IsEqualTo(0);
@@ -428,8 +429,8 @@ public sealed class QueryFactoryTests
     public async Task SharedCacheKeepsModelsAndQueryValuesSeparate()
     {
         var cache = new CountingCache();
-        var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
-        var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache(), cache);
+        var sqlite = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), cache);
+        var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), cache);
         var first = sqlite.CreateSelect<CachedRow>().Select([row => row.Name])
             .Where(row => row.Name, WhereOperator.Equal, "First").Build();
         var other = sqlite.CreateSelect<OtherRow>().Select([row => row.Name]).Build();
@@ -459,7 +460,7 @@ public sealed class QueryFactoryTests
     [Test]
     public async Task SharedCacheSeparatesModelsWithTheSameShortName()
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var first = factory.CreateSelect<FirstModels.Row>().Select([row => row.Value]).Build().Sql;
         var second = factory.CreateSelect<SecondModels.Row>().Select([row => row.Value]).Build().Sql;
         var firstSchema = factory.CreateTable<FirstModels.Row>().Build().Sql;
@@ -479,8 +480,8 @@ public sealed class QueryFactoryTests
     public async Task CachedSchemasStayIsolatedFromOverridesAndDialects()
     {
         var cache = new CountingCache();
-        var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
-        var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache(), cache);
+        var sqlite = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), cache);
+        var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), cache);
         var original = sqlite.CreateTable<CachedRow>().Build();
         var initialized = cache.Initializations;
         var bytes = new byte[] { 3, 4 };
@@ -508,7 +509,7 @@ public sealed class QueryFactoryTests
     public async Task ConcurrentQueriesInitializeModelMetadataOnce()
     {
         var cache = new CountingCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), cache);
         var queries = await Task.WhenAll(Enumerable.Range(0, 64).Select(id => Task.Run(() =>
             factory.CreateSelect<CachedRow>().Select([row => row.Id])
                 .Where(row => row.Id, WhereOperator.Equal, id).Build())));
@@ -526,7 +527,7 @@ public sealed class QueryFactoryTests
     public async Task WarmMetadataStillRejectsInvalidSelectorsAndPreservesExceptionTypes()
     {
         var cache = new CountingCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(), cache);
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), cache);
         factory.CreateSelect<CachedRow>().Select([row => row.Id]).Build();
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select(row => row.Id + 1)).Throws<ArgumentException>();
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select([row => row.Ignored])).Throws<ArgumentException>();
@@ -544,7 +545,7 @@ public sealed class QueryFactoryTests
     [Test]
     public async Task EveryBuilderPropagatesBuildFailures()
     {
-        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         Func<IBuiltQuery>[] failures =
         [
             () => factory.CreateSelect().Build(),
@@ -570,7 +571,7 @@ public sealed class QueryFactoryTests
     public async Task RendererExceptionsArePropagatedUnchanged()
     {
         var dialect = new FailingLiteralDialect();
-        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
+        var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
         var builder = factory.CreateTable().Table("Rows").Column("Name", ColumnType.Text)
             .Default("Name", "secret-default");
         NotSupportedException? caught = null;
@@ -615,19 +616,20 @@ public sealed class QueryFactoryTests
     /// <summary>Returns a copy of each cached SQL string.</summary>
     private sealed class CopyingQueryCache : IQueryCache
     {
-        private readonly LruQueryCache inner = new();
+        private readonly MemoryQueryCache inner = new();
 
         /// <inheritdoc />
-        public string GetOrAdd(string key, Func<string> valueFactory)
+        public CachedQueryPlan GetOrAdd(string key, Func<CachedQueryPlan> valueFactory)
         {
-            return new string(this.inner.GetOrAdd(key, valueFactory).ToCharArray());
+            var plan = this.inner.GetOrAdd(key, valueFactory);
+            return plan with { Sql = new string(plan.Sql.ToCharArray()) };
         }
     }
 
     /// <summary>Records query-cache lookups and factory results.</summary>
     private sealed class RecordingQueryCache : IQueryCache
     {
-        private readonly LruQueryCache inner = new();
+        private readonly MemoryQueryCache inner = new();
 
         /// <summary>Gets the Keys value.</summary>
         internal List<string> Keys { get; } = [];
@@ -639,13 +641,13 @@ public sealed class QueryFactoryTests
         /// <param name="key">The key value.</param>
         /// <param name="valueFactory">The value factory value.</param>
         /// <returns>The operation result.</returns>
-        public string GetOrAdd(string key, Func<string> valueFactory)
+        public CachedQueryPlan GetOrAdd(string key, Func<CachedQueryPlan> valueFactory)
         {
             this.Keys.Add(key);
             return this.inner.GetOrAdd(key, () =>
             {
                 var value = valueFactory();
-                this.FactoryValues.Add(value);
+                this.FactoryValues.Add(value.Sql);
                 return value;
             });
         }
@@ -654,14 +656,14 @@ public sealed class QueryFactoryTests
     /// <summary>Counts SQL initializations across concurrent lookups.</summary>
     private sealed class ConcurrentRecordingQueryCache : IQueryCache
     {
-        private readonly LruQueryCache inner = new();
+        private readonly MemoryQueryCache inner = new();
         private int initializations;
 
         /// <summary>Gets the number of SQL initializations.</summary>
         internal int Initializations => Volatile.Read(ref this.initializations);
 
         /// <inheritdoc />
-        public string GetOrAdd(string key, Func<string> valueFactory)
+        public CachedQueryPlan GetOrAdd(string key, Func<CachedQueryPlan> valueFactory)
         {
             return this.inner.GetOrAdd(key, () =>
             {
@@ -674,7 +676,7 @@ public sealed class QueryFactoryTests
     /// <summary>Gets or sets the CountingCache value.</summary>
     private sealed class CountingCache : IMetadataCache
     {
-        private readonly InMemoryMetadataCache inner = new();
+        private readonly DictionaryMetadataCache inner = new();
 
         private int initializations;
 

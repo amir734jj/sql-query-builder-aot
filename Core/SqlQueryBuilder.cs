@@ -3,7 +3,7 @@
 namespace SqlQueryBuilderAot;
 
 using SqlQueryBuilderAot.Builders;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.States;
@@ -12,22 +12,23 @@ using SqlQueryBuilderAot.Utilities;
 /// <summary>
 /// Creates query builders using a shared SQL dialect and caches.
 /// </summary>
-public sealed class SelectQueryBuilder
+public sealed class SqlQueryBuilder
 {
     private readonly QueryBuilderContext context;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="SelectQueryBuilder"/> class.
+    /// Initializes a new instance of the <see cref="SqlQueryBuilder"/> class.
     /// Creates a query factory using the specified dialect and cache.
     /// </summary>
     /// <param name="dialect">The SQL dialect used to render queries.</param>
     /// <param name="cache">The cache used for rendered SQL.</param>
-    /// <param name="metadataCache">An optional cache for model metadata.</param>
-    public SelectQueryBuilder(ISqlDialect dialect, IQueryCache cache, IMetadataCache? metadataCache = null)
+    /// <param name="metadataCache">The cache used for model metadata.</param>
+    public SqlQueryBuilder(ISqlDialect dialect, IQueryCache cache, IMetadataCache metadataCache)
     {
         Guard.NotNull(dialect);
         Guard.NotNull(cache);
-        this.context = new QueryBuilderContext(dialect, cache, metadataCache ?? new InMemoryMetadataCache());
+        Guard.NotNull(metadataCache);
+        this.context = new QueryBuilderContext(dialect, cache, metadataCache);
     }
 
     /// <summary>

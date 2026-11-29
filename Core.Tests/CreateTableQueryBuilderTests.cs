@@ -8,7 +8,8 @@ using System.ComponentModel.DataAnnotations.Schema;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
@@ -16,16 +17,17 @@ using SqlQueryBuilderAot.Interfaces;
 /// <summary>Gets or sets the CreateTableQueryBuilderTests value.</summary>
 public sealed class CreateTableQueryBuilderTests
 {
-    private static readonly LruQueryCache Cache = new();
+    private static readonly MemoryQueryCache Cache = new();
 
-    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), Cache);
+    private static readonly SqlQueryBuilder Queries =
+        new(new SqliteDialect(), Cache, new DictionaryMetadataCache());
 
     /// <summary>Gets or sets the SchemaInfersUnsignedAndUnboundedScalarTypes value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
     public async Task SchemaInfersUnsignedAndUnboundedScalarTypes()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), Cache);
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), Cache, new DictionaryMetadataCache());
         var schema = factory.CreateTable<AdditionalScalarRow>().Build();
         await Assert.That(schema.Sql).IsEqualTo(
             "CREATE TABLE \"AdditionalScalarRow\" (\"Label\" TEXT, \"Small\" SMALLINT NOT NULL, \"Medium\" INTEGER NOT NULL, \"Large\" BIGINT NOT NULL, \"Huge\" NUMERIC(20, 0) NOT NULL, \"Letter\" TEXT NOT NULL, \"Fraction\" DOUBLE PRECISION NOT NULL)");
@@ -65,14 +67,14 @@ public sealed class CreateTableQueryBuilderTests
     [Test]
     public async Task FactoriesRenderTheirConfiguredDialectAndFormatNumbersInvariantly()
     {
-        static ICreateTableReadyQueryBuilder Configure(SelectQueryBuilder factory)
+        static ICreateTableReadyQueryBuilder Configure(SqlQueryBuilder factory)
         {
             return factory.CreateTable().Table("Rows")
                 .Column("Amount", ColumnType.Decimal, precision: 8, scale: 2).Default("Amount", 12.50m)
                 .Column("Name", ColumnType.Text, length: 20).Default("Name", "A\\B");
         }
 
-        var postgresBuilder = Configure(new SelectQueryBuilder(new PostgreSqlDialect(), Cache));
+        var postgresBuilder = Configure(new SqlQueryBuilder(new PostgreSqlDialect(), Cache, new DictionaryMetadataCache()));
         var sqliteBuilder = Configure(Queries);
         var culture = CultureInfo.CurrentCulture;
         IBuiltQuery sqlite;
@@ -200,7 +202,7 @@ public sealed class CreateTableQueryBuilderTests
     [Test]
     public async Task PostgreSqlRendersPortableTypesIdentityAndLiteralDefaults()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), Cache);
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), Cache, new DictionaryMetadataCache());
         var query = factory.CreateTable().Table("Types").IfNotExists()
             .Column("Id", ColumnType.BigInt).PrimaryKey("Id").AutoIncrement("Id")
             .Column("Small", ColumnType.SmallInt).Column("Int", ColumnType.Integer)
@@ -255,7 +257,7 @@ public sealed class CreateTableQueryBuilderTests
     public async Task ModelInferenceRespectsMappingsKeysNullabilityAndDefaults(bool postgres)
     {
         ISqlDialect dialect = postgres ? new PostgreSqlDialect() : new SqliteDialect();
-        var factory = new SelectQueryBuilder(dialect, Cache);
+        var factory = new SqlQueryBuilder(dialect, Cache, new DictionaryMetadataCache());
         var query = factory.CreateTable<InferredRow>().IfNotExists().Build();
         var expected = !postgres
             ? "CREATE TABLE IF NOT EXISTS \"mapped\"\"schema\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, \"display\"\"name\" TEXT NOT NULL DEFAULT ('O''Brien'), \"Score\" INTEGER, \"Direction\" INTEGER NOT NULL DEFAULT (1), \"Data\" BLOB)"
@@ -332,7 +334,7 @@ public sealed class CreateTableQueryBuilderTests
     [Arguments(true)]
     public async Task ModernScalarsAreInferredAndRenderedThroughTheStandardLibrary(bool postgres)
     {
-        var factory = new SelectQueryBuilder(postgres ? new PostgreSqlDialect() : new SqliteDialect(), Cache);
+        var factory = new SqlQueryBuilder(postgres ? new PostgreSqlDialect() : new SqliteDialect(), Cache, new DictionaryMetadataCache());
         var schema = factory.CreateTable<RuntimeScalarRow>()
             .Default(row => row.Day, new DateOnly(2026, 1, 2))
             .Default(row => row.Time, new TimeOnly(3, 4, 5))
@@ -365,7 +367,7 @@ public sealed class CreateTableQueryBuilderTests
     [Arguments(true)]
     public async Task AdditionalScalarTypesAreInferredForEachDialect(bool postgres)
     {
-        var factory = new SelectQueryBuilder(postgres ? new PostgreSqlDialect() : new SqliteDialect(), Cache);
+        var factory = new SqlQueryBuilder(postgres ? new PostgreSqlDialect() : new SqliteDialect(), Cache, new DictionaryMetadataCache());
         var query = factory.CreateTable<AdditionalTemporalRow>().Build();
         var expected = postgres
             ? "CREATE TABLE \"AdditionalTemporalRow\" (\"Enabled\" BOOLEAN NOT NULL, \"Key\" UUID NOT NULL, \"Created\" TIMESTAMP NOT NULL, \"Offset\" TIMESTAMP WITH TIME ZONE NOT NULL, \"Duration\" INTERVAL NOT NULL)"

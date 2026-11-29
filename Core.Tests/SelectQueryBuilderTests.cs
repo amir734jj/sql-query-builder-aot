@@ -5,15 +5,17 @@ namespace Core.Tests;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-/// <summary>Gets or sets the SelectQueryBuilderTests value.</summary>
-public sealed partial class SelectQueryBuilderTests
+/// <summary>Gets or sets the SqlQueryBuilderTests value.</summary>
+public sealed partial class SqlQueryBuilderTests
 {
-    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), new LruQueryCache());
+    private static readonly SqlQueryBuilder Queries =
+        new(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 
     /// <summary>Gets or sets the AttributeMappingsAndValuesExecuteCorrectly value.</summary>
     /// <returns>The operation result.</returns>
@@ -76,8 +78,8 @@ public sealed partial class SelectQueryBuilderTests
     [Arguments(true, true)]
     public async Task DatabaseNullComparisonsUseNullPredicates(bool typed, bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-        var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var queries = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'NullKey')";

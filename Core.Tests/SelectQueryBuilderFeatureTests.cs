@@ -5,12 +5,13 @@ namespace Core.Tests;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
-public sealed partial class SelectQueryBuilderTests
+public sealed partial class SqlQueryBuilderTests
 {
     /// <summary>Checks pagination SQL, parameter order, and changing cached page values across dialects.</summary>
     /// <param name="cached">Whether to use SQL caching.</param>
@@ -22,8 +23,8 @@ public sealed partial class SelectQueryBuilderTests
     {
         foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
         {
-            IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-            var factory = new SelectQueryBuilder(dialect, cache);
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
             var id = dialect.QuoteIdentifier("Id");
             var table = dialect.QuoteIdentifier("Users");
             foreach (var (limit, offset) in new[] { (10, 20), (5, 30), (0, 0) })
@@ -134,8 +135,8 @@ public sealed partial class SelectQueryBuilderTests
     [Arguments(true)]
     public async Task PaginationRejectsNegativeCountsAndOffsetWithoutLimit(bool cached)
     {
-        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
         var untyped = factory.CreateSelect().Select("Id").From("Users");
         var typed = factory.CreateSelect<UserRow>().Select([row => row.Id]);
         var projected = factory.CreateSelect<UserRow>().Select(row => new { row.Id });
@@ -163,8 +164,8 @@ public sealed partial class SelectQueryBuilderTests
     {
         foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect() })
         {
-            IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
-            var factory = new SelectQueryBuilder(dialect, cache);
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
             var aggregate = factory.CreateSelect<UserRow>().Select(AggregateFunction.Count)
                 .SelectSubquery<DepartmentRow>(
                     sub => sub.Select(AggregateFunction.Count),
@@ -831,7 +832,7 @@ public sealed partial class SelectQueryBuilderTests
     [Test]
     public async Task MySqlSubqueriesRenderBackticksAndPreserveSnapshots()
     {
-        var queries = new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache());
+        var queries = new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new DictionaryMetadataCache());
         ISelectQueryBuilder<UserRow>? inner = null;
         var outer = queries.CreateSelect<UserRow>().Select([user => user.Id])
             .WhereInSubquery<UserRow>(
@@ -1027,7 +1028,7 @@ public sealed partial class SelectQueryBuilderTests
     {
         foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect() })
         {
-            var factory = new SelectQueryBuilder(dialect, new NoCacheQueryCache());
+            var factory = new SqlQueryBuilder(dialect, new NoCacheQueryCache(), new DictionaryMetadataCache());
             var query = factory.CreateSelect<SafeProjectionRow>().GroupBy(row => row.Id)
                 .Select(row => new { Neg = -(long)row.Id, Abs = Math.Abs(row.Id % 3), Choice = row.Id > 0 ? 1 : 2 })
                 .Build();
@@ -1104,7 +1105,7 @@ public sealed partial class SelectQueryBuilderTests
     [Test]
     public async Task ProjectedQueriesWorkWithPostgresAndRejectUnsupportedMembers()
     {
-        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var projected = factory.CreateSelect<UserRow>()
             .Select(user => new { Name = user.Name, NextId = user.Id + 1 })
             .Where(item => item.Name, WhereOperator.Equal, null)

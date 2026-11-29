@@ -303,7 +303,7 @@ public sealed partial class QueryAnalyzer
         }
 
         if (current is not IObjectCreationOperation creation
-            || creation.Type?.ToDisplayString() != "SqlQueryBuilderAot.SelectQueryBuilder")
+            || creation.Type?.ToDisplayString() != "SqlQueryBuilderAot.SqlQueryBuilder")
         {
             return null;
         }

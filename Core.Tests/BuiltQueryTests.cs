@@ -4,7 +4,8 @@ namespace Core.Tests;
 
 using System.Globalization;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 
@@ -13,7 +14,8 @@ using SqlQueryBuilderAot.Enums;
 /// </summary>
 public sealed class BuiltQueryTests
 {
-    private static readonly SelectQueryBuilder Queries = new(new SqliteDialect(), new LruQueryCache());
+    private static readonly SqlQueryBuilder Queries =
+        new(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
 
     /// <summary>
     /// Checks that preview substitution preserves identifiers and query parameters.
@@ -255,7 +257,7 @@ public sealed class BuiltQueryTests
     [Arguments(true)]
     public async Task PreviewPreservesQuotedKeywordsPunctuationAndLiteralNewlines(bool mysql)
     {
-        var factory = new SelectQueryBuilder(mysql ? new MySqlDialect() : new PostgreSqlDialect(), new LruQueryCache());
+        var factory = new SqlQueryBuilder(mysql ? new MySqlDialect() : new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         const string value = "FROM, WHERE (AND) O'Brien\n    SELECT";
         var query = factory.CreateSelect().Select("FROM, WHERE (AND)")
             .From("JOIN \"quoted\" `table`")

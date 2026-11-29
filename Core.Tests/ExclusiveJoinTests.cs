@@ -5,7 +5,7 @@ namespace Core.Tests;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Enums;
 
-public sealed partial class SelectQueryBuilderTests
+public sealed partial class SqlQueryBuilderTests
 {
     /// <summary>Gets or sets the ExclusiveJoinsReturnOnlyUnmatchedRowsIncludingNullKeys value.</summary>
     /// <param name="joinType">The join type value.</param>

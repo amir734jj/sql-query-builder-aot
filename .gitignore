@@ -5,3 +5,4 @@ TestResults
 BenchmarkDotNet.Artifacts/
 *.db
 *.user
+.bdn

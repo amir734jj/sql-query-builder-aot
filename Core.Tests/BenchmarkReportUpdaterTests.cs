@@ -41,7 +41,7 @@ public sealed class BenchmarkReportUpdaterTests
             .Replace("\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":250},\"Memory\":{\"BytesAllocatedPerOperation\":2048", "\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":250},\"Memory\":{\"BytesAllocatedPerOperation\":512", StringComparison.Ordinal);
         var result = BenchmarkReportUpdater.Update(Readme, report, "owner/repo", Commit);
         await Assert.That(result.Split("```mermaid\n%%{init: {'xyChart': {'height': 300}}}%%\nxychart-beta vertical", StringSplitOptions.None).Length - 1).IsEqualTo(4);
-        await Assert.That(result.Contains("x-axis [\"AOT uncached\", \"AOT LRU\", \"SqlKata\", \"Dapper\", \"EF Core\"]", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("x-axis [\"AOT uncached\", \"AOT cached\", \"SqlKata\", \"Dapper\", \"EF Core\"]", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("title \"Simple SELECT - time\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("y-axis \"Mean time (us)\" 0 --> 5\n    bar [1.5, 1.5, 4.25, 1.5, 1.5]", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("title \"Simple SELECT - allocation\"\n    x-axis", StringComparison.Ordinal)).IsTrue();

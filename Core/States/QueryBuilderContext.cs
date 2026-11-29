@@ -2,9 +2,8 @@
 
 namespace SqlQueryBuilderAot.States;
 
-using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
-using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
@@ -18,9 +17,6 @@ using SqlQueryBuilderAot.Rendering;
 /// <param name="metadataCache">The model metadata cache.</param>
 internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache, IMetadataCache metadataCache)
 {
-    // Keep parameter layouts only while their cached SQL strings remain alive.
-    private static readonly ConditionalWeakTable<string, ConcurrentDictionary<string, ParameterLayout>> Layouts = new();
-
     /// <summary>
     /// Gets the SQL dialect.
     /// </summary>
@@ -140,6 +136,33 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
         return this.Build(shape, () => AlterTableQueryRenderer.Build(table, this.Dialect));
     }
 
+    private static CachedQueryPlan CreatePlan(BuiltQuery rendered)
+    {
+        var names = new string[rendered.QueryParameters.Count];
+        var offsets = new int[rendered.QueryParameters.Count];
+        for (var index = 0; index < names.Length; index++)
+        {
+            names[index] = rendered.QueryParameters[index].Name;
+            offsets[index] = rendered.QueryParameters[index].SqlOffset;
+        }
+
+        return new CachedQueryPlan(rendered.Sql, names, offsets);
+    }
+
+    private static BuiltQuery Bind(CachedQueryPlan plan, List<object?> values)
+    {
+        var parameters = new QueryParameter[plan.ParameterNames.Length];
+        for (var index = 0; index < parameters.Length; index++)
+        {
+            parameters[index] = new QueryParameter(
+                plan.ParameterNames[index],
+                values[index] ?? DBNull.Value,
+                plan.SqlOffsets[index]);
+        }
+
+        return new BuiltQuery(plan.Sql, parameters);
+    }
+
     /// <summary>Gets or sets the CreateKey value.</summary>
     /// <param name="kind">The kind value.</param>
     /// <returns>The operation result.</returns>
@@ -169,48 +192,13 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     private IBuiltQuery Build(QueryCacheKey shape, Func<BuiltQuery> render)
     {
         var key = shape.Key;
-        BuiltQuery? rendered = null;
-        var sql = cache.GetOrAdd(key, () =>
-        {
-            rendered = render();
-            var factoryLayouts = Layouts.GetValue(rendered.Sql, static _ => new ConcurrentDictionary<string, ParameterLayout>(StringComparer.Ordinal));
-            factoryLayouts[key] = new ParameterLayout(
-                rendered.QueryParameters.Select(parameter => parameter.Name).ToArray(),
-                rendered.QueryParameters.Select(parameter => parameter.SqlOffset).ToArray());
-            return rendered.Sql;
-        });
-
-        var layouts = Layouts.GetValue(sql, static _ => new ConcurrentDictionary<string, ParameterLayout>(StringComparer.Ordinal));
-        if (!layouts.TryGetValue(key, out var layout))
-        {
-            // External caches may return SQL created elsewhere or a fresh string instance.
-            rendered ??= render();
-            if (!string.Equals(sql, rendered.Sql, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("The cached SQL does not match the query shape.");
-            }
-
-            layout = layouts.GetOrAdd(key, new ParameterLayout(
-                rendered.QueryParameters.Select(parameter => parameter.Name).ToArray(),
-                rendered.QueryParameters.Select(parameter => parameter.SqlOffset).ToArray()));
-        }
-
-        if (layout.Names.Length != shape.Values.Count)
+        var plan = cache.GetOrAdd(key, () => CreatePlan(render()));
+        if (plan.ParameterNames.Length != shape.Values.Count
+            || plan.SqlOffsets.Length != shape.Values.Count)
         {
             throw new InvalidOperationException("The cached SQL parameter layout does not match the query shape.");
         }
 
-        var parameters = new QueryParameter[layout.Names.Length];
-        for (var index = 0; index < parameters.Length; index++)
-        {
-            parameters[index] = new QueryParameter(layout.Names[index], shape.Values[index] ?? DBNull.Value, layout.Offsets[index]);
-        }
-
-        return new BuiltQuery(sql, parameters);
+        return Bind(plan, shape.Values);
     }
-
-    /// <summary>Gets or sets the ParameterLayout value.</summary>
-    /// <param name="Names">The names value.</param>
-    /// <param name="Offsets">The offsets value.</param>
-    private sealed record ParameterLayout(string[] Names, int[] Offsets);
 }
