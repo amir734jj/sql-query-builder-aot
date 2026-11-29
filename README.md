@@ -243,7 +243,7 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 | EF Core SQLite | 7.24 us / 8.18 KB | 16.30 us / 17.01 KB |
 
 ```mermaid
-xychart-beta horizontal
+xychart-beta vertical
     title "Simple SELECT"
     x-axis ["Builder uncached", "Builder LRU", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 8
@@ -251,7 +251,7 @@ xychart-beta horizontal
 ```
 
 ```mermaid
-xychart-beta horizontal
+xychart-beta vertical
     title "Correlated EXISTS"
     x-axis ["Builder uncached", "Builder LRU", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 21

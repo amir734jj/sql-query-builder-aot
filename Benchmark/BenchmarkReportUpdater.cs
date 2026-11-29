@@ -134,7 +134,7 @@ internal static class BenchmarkReportUpdater
         var bars = string.Join(", ", values.Select(value => value.ToString("0.################", CultureInfo.InvariantCulture)));
         var labels = string.Join(", ", Methods.Select(method => $"\"{method.ChartLabel}\""));
         var chart = $"""
-            xychart-beta horizontal
+            xychart-beta vertical
                 title "{title}"
                 x-axis [{labels}]
                 y-axis "Mean time (us)" 0 --> {max}

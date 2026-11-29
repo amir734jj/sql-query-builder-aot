@@ -38,7 +38,7 @@ public sealed class BenchmarkReportUpdaterTests
             .Replace("\"Method\":\"SqlKataSimple\",\"Statistics\":{\"Mean\":1500", "\"Method\":\"SqlKataSimple\",\"Statistics\":{\"Mean\":4250", StringComparison.Ordinal)
             .Replace("\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":1500", "\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":250", StringComparison.Ordinal);
         var result = BenchmarkReportUpdater.Update(Readme, report, "owner/repo", Commit);
-        await Assert.That(result.Contains("```mermaid\nxychart-beta horizontal", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Split("```mermaid\nxychart-beta vertical", StringSplitOptions.None).Length - 1).IsEqualTo(2);
         await Assert.That(result.Contains("x-axis [\"Builder uncached\", \"Builder LRU\", \"SqlKata\", \"Dapper\", \"EF Core\"]", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("title \"Simple SELECT\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("y-axis \"Mean time (us)\" 0 --> 5\n    bar [1.5, 1.5, 4.25, 1.5, 1.5]", StringComparison.Ordinal)).IsTrue();
