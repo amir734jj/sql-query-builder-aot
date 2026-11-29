@@ -10,10 +10,10 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.16</Version>
+        <Version>1.0.17</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
-        <PackageReleaseNotes>Renamed AddCheck to AddConstraint for CHECK constraints.</PackageReleaseNotes>
+        <PackageReleaseNotes>Simplify join syntax.</PackageReleaseNotes>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageTags>sql;query;builder;aot</PackageTags>
         <RepositoryUrl>https://github.com/amir734jj/sql-query-builder-aot</RepositoryUrl>
