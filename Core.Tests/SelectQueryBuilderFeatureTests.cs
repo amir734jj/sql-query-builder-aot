@@ -65,6 +65,109 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(chained.Sql.Contains("\"t1\".\"CompanyId\" = \"t2\".\"Id\"")).IsTrue();
     }
 
+    /// <summary>Checks consecutive named joins preserve filters and outer-join rows, including cached values.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NamedJoinsCanBeChainedAndExecuted(bool cached)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Users (Id INTEGER, department_id INTEGER);
+            CREATE TABLE Departments (department_key INTEGER, CompanyId INTEGER);
+            CREATE TABLE Companies (Id INTEGER, Name TEXT);
+            INSERT INTO Users VALUES (1, 10), (2, 20), (3, 30), (4, 10);
+            INSERT INTO Departments VALUES (10, 100), (20, 200);
+            INSERT INTO Companies VALUES (100, 'Alpha'), (200, 'Beta');
+            """;
+        await command.ExecuteNonQueryAsync();
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
+
+        foreach (var (company, expectedId) in new[] { ("Alpha", 1), ("Beta", 2) })
+        {
+            var query = factory.CreateSelect<UserRow>()
+                .Select([user => user.Id])
+                .Select<CompanyRow>(companyRow => companyRow.Name)
+                .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+                .As((user, department) => new { Person = user, Division = department })
+                .Where(x => x.Person.Id, WhereOperator.LessThan, 4)
+                .Join<DepartmentRow, CompanyRow>(JoinType.Left, (department, companyRow) => department.CompanyId == companyRow.Id)
+                .As((department, companyRow) => new { Organization = companyRow, Division = department })
+                .AndWhere(x => x.Organization.Name == company || x.Organization.Name == null)
+                .OrderBy(user => user.Id)
+                .Build();
+
+            await Assert.That(query.Sql).IsEqualTo(
+                "SELECT \"t0\".\"Id\", \"t2\".\"Name\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" LEFT JOIN \"Companies\" AS \"t2\" ON \"t1\".\"CompanyId\" = \"t2\".\"Id\" WHERE \"t0\".\"Id\" < @p0 AND (\"t2\".\"Name\" = @p1 OR \"t2\".\"Name\" IS NULL) ORDER BY \"t0\".\"Id\" ASC");
+            await Assert.That(query.Parameters[0].Value).IsEqualTo(4);
+            await Assert.That(query.Parameters[1].Value).IsEqualTo(company);
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var ids = new List<int>();
+            while (await reader.ReadAsync())
+            {
+                ids.Add(reader.GetInt32(0));
+            }
+
+            await Assert.That(ids.SequenceEqual(new[] { expectedId, 3 })).IsTrue();
+        }
+    }
+
+    /// <summary>Checks named selector and predicate overloads combine filters on the intended sides.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task NamedJoinFilterOverloadsPreserveOperatorsAndParameters()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new DictionaryMetadataCache());
+        var query = factory.CreateSelect<UserRow>()
+            .Select([user => user.Id])
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .As((user, department) => new { Person = user, Division = department })
+            .Where(x => x.Person.Id, WhereOperator.Between, 1, 5)
+            .AndWhere(x => x.Division.Name, WhereOperator.Like, "Eng%")
+            .OrWhere(x => x.Division.Id, WhereOperator.IsNull)
+            .AndWhere(x => x.Person.DepartmentId == x.Division.Id)
+            .OrWhere(x => x.Person.Id == 9)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE \"t0\".\"Id\" BETWEEN @p0 AND @p1 AND \"t1\".\"label\" LIKE @p2 OR \"t1\".\"department_key\" IS NULL AND \"t0\".\"department_id\" = \"t1\".\"department_key\" OR \"t0\".\"Id\" = @p3");
+        await Assert.That(query.Parameters.Count).IsEqualTo(4);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(1);
+        await Assert.That(query.Parameters[1].Value).IsEqualTo(5);
+        await Assert.That(query.Parameters[2].Value).IsEqualTo("Eng%");
+        await Assert.That(query.Parameters[3].Value).IsEqualTo(9);
+    }
+
+    /// <summary>Checks naming a join leaves its projection intact and invalid shapes leave existing filters intact.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task NamedJoinDoesNotChangeProjectionOrMutateOnFailure()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new DictionaryMetadataCache());
+        var joined = factory.CreateSelect<UserRow>()
+            .Select([user => user.Id])
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id);
+        var before = joined.Build();
+        var named = joined.As((user, department) => new { Person = user, Division = department });
+        await Assert.That(named.Build().Sql).IsEqualTo(before.Sql);
+
+        named.Where(x => x.Person.Id, WhereOperator.Equal, 7);
+        var filtered = named.Build();
+        await Assert.That(() => joined.As((user, department) => new { Person = user })).Throws<ArgumentException>();
+        await Assert.That(() => joined.As((user, department) => new { Person = user, Division = department, Extra = 1 })).Throws<ArgumentException>();
+        await Assert.That(() => named.AndWhere(x => x.Division.Name.Length, WhereOperator.Equal, 2)).Throws<ArgumentException>();
+        var after = named.Build();
+        await Assert.That(after.Sql).IsEqualTo(filtered.Sql);
+        await Assert.That(after.Parameters.Count).IsEqualTo(1);
+        await Assert.That(after.Parameters[0].Value).IsEqualTo(7);
+    }
+
     /// <summary>Checks joined column mappings, logical grouping, and cached parameter values.</summary>
     /// <param name="cached">Whether to cache SQL.</param>
     /// <returns>A task representing the asynchronous test.</returns>

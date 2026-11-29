@@ -1,6 +1,6 @@
 // This file is part of SqlQueryBuilderAot.
 
-namespace Sample;
+namespace Plaground;
 
 /// <summary>
 /// Represents a sample projection of a user's name and incremented identifier.

@@ -4,7 +4,7 @@ using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using Sample;
+using Plaground;
 using Spectre.Console;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching.Metadata;
