@@ -61,8 +61,15 @@ public sealed class QueryFactoryTests
             .IsEqualTo($"UPDATE {table} SET {id} = @p0 WHERE {id} = @p1");
         await Assert.That(factory.CreateDelete<EscapedSchemaRow>().Where(row => row.Id, WhereOperator.Equal, 1).Build().Sql)
             .IsEqualTo($"DELETE FROM {table} WHERE {id} = @p0");
-        await Assert.That(factory.CreateTable<EscapedSchemaRow>().Build().Sql)
+        await Assert.That(factory.CreateTable<EscapedSchemaRow>().Column(row => row.Id, ColumnType.Integer, nullable: false).Build().Sql)
             .IsEqualTo($"CREATE TABLE {table} ({id} INTEGER NOT NULL)");
+        var overridden = factory.CreateTable<SchemaRow>("Other").Column(row => row.Id, ColumnType.Integer).Build().Sql;
+        await Assert.That(overridden).IsEqualTo($"CREATE TABLE {dialect.QuoteIdentifier("main")}.{dialect.QuoteIdentifier("Other")} ({id} INTEGER)");
+        await Assert.That(factory.CreateTable<SchemaRow>(schema: "archive").Column(row => row.Id, ColumnType.Integer).Build().Sql)
+            .IsEqualTo($"CREATE TABLE {dialect.QuoteIdentifier("archive")}.{dialect.QuoteIdentifier("Rows")} ({id} INTEGER)");
+        await Assert.That(factory.CreateTable<SchemaRow>("Other", "archive").Column(row => row.Id, ColumnType.Integer).Build().Sql)
+            .IsEqualTo($"CREATE TABLE {dialect.QuoteIdentifier("archive")}.{dialect.QuoteIdentifier("Other")} ({id} INTEGER)");
+        await Assert.That(factory.CreateTable<SchemaRow>("Other").Column(row => row.Id, ColumnType.Integer).Build().Sql).IsEqualTo(overridden);
         await Assert.That(factory.CreateAlterTable<EscapedSchemaRow>().RenameTable("Renamed").Build().Sql)
             .IsEqualTo($"ALTER TABLE {table} RENAME TO {dialect.QuoteIdentifier("Renamed")}");
         await Assert.That(factory.CreateSelect<EscapedSchemaRow>().Select([row => row.Id])
@@ -74,7 +81,7 @@ public sealed class QueryFactoryTests
 
         if (database != "sqlite")
         {
-            await Assert.That(factory.CreateTable<SchemaRow>().ForeignKey<EscapedSchemaRow>([row => row.Id], row => row.Id).Build().Sql)
+            await Assert.That(factory.CreateTable<SchemaRow>().Column(row => row.Id, ColumnType.Integer, nullable: false).ForeignKey<EscapedSchemaRow>([row => row.Id], row => row.Id).Build().Sql)
                 .IsEqualTo($"CREATE TABLE {main} ({id} INTEGER NOT NULL, FOREIGN KEY ({id}) REFERENCES {table} ({id}))");
             await Assert.That(factory.CreateAlterTable<SchemaRow>().AddForeignKey<EscapedSchemaRow>("fk", [row => row.Id], row => row.Id).Build().Sql)
                 .IsEqualTo($"ALTER TABLE {main} ADD CONSTRAINT {dialect.QuoteIdentifier("fk")} FOREIGN KEY ({id}) REFERENCES {table} ({id})");
@@ -112,8 +119,8 @@ public sealed class QueryFactoryTests
         await using var command = connection.CreateCommand();
         command.CommandText = "ATTACH DATABASE ':memory:' AS archive; PRAGMA foreign_keys = ON;";
         await command.ExecuteNonQueryAsync();
-        command.CommandText = factory.CreateTable<SchemaRow>().PrimaryKey(row => row.Id).Build().Sql + "; "
-            + factory.CreateTable<ArchiveSchemaRow>().Build().Sql;
+        command.CommandText = factory.CreateTable<SchemaRow>().Column(row => row.Id, ColumnType.Integer).PrimaryKey(row => row.Id).Build().Sql + "; "
+            + factory.CreateTable<ArchiveSchemaRow>().Column(row => row.Id, ColumnType.Integer).Build().Sql;
         await command.ExecuteNonQueryAsync();
 
         async Task<int> Execute(IBuiltQuery query)
@@ -142,11 +149,11 @@ public sealed class QueryFactoryTests
         await Execute(factory.CreateAlterTable<ArchiveSchemaRow>().RenameColumn(row => row.Id, "NewId").Build());
 
         command.Parameters.Clear();
-        command.CommandText = factory.CreateTable<MainChildRow>().ForeignKey<SchemaRow>([row => row.Id], row => row.Id).Build().Sql;
+        command.CommandText = factory.CreateTable<MainChildRow>().Column(row => row.Id, ColumnType.Integer).ForeignKey<SchemaRow>([row => row.Id], row => row.Id).Build().Sql;
         await command.ExecuteNonQueryAsync();
         await Assert.That(() => Execute(factory.CreateInsert<MainChildRow>().Value(row => row.Id, 99).Build()))
             .Throws<SqliteException>();
-        await Assert.That(() => factory.CreateTable<MainChildRow>().ForeignKey<ArchiveSchemaRow>([row => row.Id], row => row.Id).Build())
+        await Assert.That(() => factory.CreateTable<MainChildRow>().Column(row => row.Id, ColumnType.Integer).ForeignKey<ArchiveSchemaRow>([row => row.Id], row => row.Id).Build())
             .Throws<NotSupportedException>();
     }
 
@@ -463,15 +470,15 @@ public sealed class QueryFactoryTests
         var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
         var first = factory.CreateSelect<FirstModels.Row>().Select([row => row.Value]).Build().Sql;
         var second = factory.CreateSelect<SecondModels.Row>().Select([row => row.Value]).Build().Sql;
-        var firstSchema = factory.CreateTable<FirstModels.Row>().Build().Sql;
-        var secondSchema = factory.CreateTable<SecondModels.Row>().Build().Sql;
+        var firstSchema = factory.CreateTable<FirstModels.Row>().Column(row => row.Value, ColumnType.Integer).Build().Sql;
+        var secondSchema = factory.CreateTable<SecondModels.Row>().Column(row => row.Value, ColumnType.Integer).Build().Sql;
 
         await Assert.That(first).IsEqualTo("SELECT \"first_value\" FROM \"first_rows\"");
         await Assert.That(second).IsEqualTo("SELECT \"second_value\" FROM \"second_rows\"");
         await Assert.That(firstSchema.Contains("\"first_value\"")).IsTrue();
         await Assert.That(secondSchema.Contains("\"second_value\"")).IsTrue();
         await Assert.That(factory.CreateSelect<FirstModels.Row>().Select([row => row.Value]).Build().Sql).IsEqualTo(first);
-        await Assert.That(factory.CreateTable<SecondModels.Row>().Build().Sql).IsEqualTo(secondSchema);
+        await Assert.That(factory.CreateTable<SecondModels.Row>().Column(row => row.Value, ColumnType.Integer).Build().Sql).IsEqualTo(secondSchema);
     }
 
     /// <summary>Gets or sets the CachedSchemasStayIsolatedFromOverridesAndDialects value.</summary>
@@ -482,16 +489,23 @@ public sealed class QueryFactoryTests
         var cache = new CountingCache();
         var sqlite = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), cache);
         var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), cache);
-        var original = sqlite.CreateTable<CachedRow>().Build();
+        static ICreateTableQueryBuilder<CachedRow> Define(SqlQueryBuilder factory) =>
+            factory.CreateTable<CachedRow>()
+                .Column(row => row.Id, ColumnType.Integer)
+                .Column(row => row.Name, ColumnType.Text, nullable: false, length: 100).Default(row => row.Name, "Original")
+                .Column(row => row.Data, ColumnType.Binary).Default(row => row.Data, new byte[] { 1, 2 })
+                .PrimaryKey(row => row.Id);
+        var original = Define(sqlite).Build();
         var initialized = cache.Initializations;
         var bytes = new byte[] { 3, 4 };
         var changed = sqlite.CreateTable<CachedRow>()
             .Column(row => row.Name, ColumnType.Text, length: 20)
+            .Column(row => row.Data, ColumnType.Binary)
             .Default(row => row.Name, "Changed").Default(row => row.Data, bytes)
             .PrimaryKey(row => row.Name);
         bytes[0] = 9;
         var modified = changed.Build();
-        var unchanged = postgres.CreateTable<CachedRow>().Build();
+        var unchanged = Define(postgres).Build();
         await Assert.That(initialized > 0).IsTrue();
         await Assert.That(cache.Initializations).IsEqualTo(initialized);
         await Assert.That(modified.Sql.Contains("DEFAULT ('Changed')")).IsTrue();
@@ -500,7 +514,7 @@ public sealed class QueryFactoryTests
         await Assert.That(unchanged.Sql.Contains("\"display_name\" VARCHAR(100) NOT NULL DEFAULT ('Original')")).IsTrue();
         await Assert.That(unchanged.Sql.Contains("DEFAULT (decode('0102', 'hex'))")).IsTrue();
         await Assert.That(unchanged.Sql.Contains("PRIMARY KEY (\"row_id\")")).IsTrue();
-        await Assert.That(sqlite.CreateTable<CachedRow>().Build().Sql).IsEqualTo(original.Sql);
+        await Assert.That(Define(sqlite).Build().Sql).IsEqualTo(original.Sql);
     }
 
     /// <summary>Gets or sets the ConcurrentQueriesInitializeModelMetadataOnce value.</summary>
@@ -536,8 +550,6 @@ public sealed class QueryFactoryTests
             .IsEqualTo("SELECT \"Id\" FROM \"main\".\"Rows\"");
         await Assert.That(factory.CreateSelect<SchemaRow>().Select([row => row.Id]).Build().Sql)
             .IsEqualTo("SELECT \"Id\" FROM \"main\".\"Rows\"");
-        await Assert.That(() => factory.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
-        await Assert.That(() => factory.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
     }
 
     /// <summary>Gets or sets the EveryBuilderPropagatesBuildFailures value.</summary>
@@ -813,12 +825,5 @@ public sealed class QueryFactoryTests
     {
         /// <summary>Gets or sets the parent identifier.</summary>
         public int Id { get; set; }
-    }
-
-    /// <summary>Gets or sets the UnsupportedRow value.</summary>
-    private sealed class UnsupportedRow
-    {
-        /// <summary>Gets or sets the Value value.</summary>
-        public object? Value { get; set; }
     }
 }

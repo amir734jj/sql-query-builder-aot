@@ -59,12 +59,14 @@ public sealed class SqlQueryBuilder
     /// <summary>
     /// Creates a CREATE TABLE builder using the configured dialect and cache.
     /// </summary>
-    /// <typeparam name="T">The model from which the table schema is inferred.</typeparam>
+    /// <typeparam name="T">The model used to identify the table and columns.</typeparam>
+    /// <param name="table">An optional literal table name overriding the model mapping.</param>
+    /// <param name="schema">An optional literal schema name overriding the model mapping.</param>
     /// <returns>A typed CREATE TABLE builder.</returns>
     public ICreateTableQueryBuilder<T> CreateTable<
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string? table = null, string? schema = null)
     {
-        return new TypedCreateTableQueryBuilder<T>(this.context);
+        return new TypedCreateTableQueryBuilder<T>(this.context, table, schema);
     }
 
     /// <summary>

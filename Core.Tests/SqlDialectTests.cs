@@ -777,6 +777,8 @@ public sealed class SqlDialectTests
         await Assert.That(Convert.ToInt64(command.ExecuteScalar())).IsEqualTo(1);
 
         var typed = factory.CreateTable<UserRow>()
+            .Column(user => user.Id, ColumnType.Integer, nullable: false)
+            .Column(user => user.DepartmentId, ColumnType.Integer, nullable: false)
             .Column(user => user.Name, ColumnType.Text, nullable: false, length: 40)
             .Default(user => user.Name, "Ada").PrimaryKey(user => user.Id).AutoIncrement(user => user.Id)
             .Build();

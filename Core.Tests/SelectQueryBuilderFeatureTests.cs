@@ -1081,7 +1081,7 @@ public sealed partial class SqlQueryBuilderTests
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
         await Assert.That(reader.GetString(0)).IsEqualTo("Ada");
         await Assert.That(reader.GetInt32(1)).IsEqualTo(2);
@@ -1138,7 +1138,7 @@ public sealed partial class SqlQueryBuilderTests
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, snapshot);
-        await using var reader = command.ExecuteReader();
+        await using var reader = await command.ExecuteReaderAsync();
         var names = new List<string>();
         while (reader.Read())
         {

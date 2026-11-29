@@ -176,34 +176,4 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         this.state.ForeignKeys.Add(new ForeignKeyDefinition(names, referencedTable, references));
         return this;
     }
-
-    /// <summary>
-    /// Updates the type and options of an existing column.
-    /// </summary>
-    /// <param name="name">The name value.</param>
-    /// <param name="type">The type value.</param>
-    /// <param name="nullable">The nullable value.</param>
-    /// <param name="length">The length value.</param>
-    /// <param name="precision">The precision value.</param>
-    /// <param name="scale">The scale value.</param>
-    internal void ConfigureColumn(
-        string name,
-        ColumnType type,
-        bool? nullable,
-        int? length,
-        int? precision,
-        int? scale)
-    {
-        var index = this.state.ColumnIndex(name);
-        var column = this.state.Columns[index] with
-        {
-            Type = type,
-            Nullable = nullable ?? this.state.Columns[index].Nullable,
-            Length = length,
-            Precision = precision,
-            Scale = scale,
-        };
-        ColumnDefinitionValidator.Validate(column);
-        this.state.Columns[index] = column;
-    }
 }

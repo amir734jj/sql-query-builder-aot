@@ -147,7 +147,7 @@ public sealed class JsonQueryBuilderTests
             .SelectJsonText("Name", "$.object", "Object").SelectJsonText("Name", "$.nothing", "Nothing")
             .From("PlainRow").Where("Id", WhereOperator.Equal, 1).Build();
         SetCommand(command, extracted);
-        await using (var reader = command.ExecuteReader())
+        await using (var reader = await command.ExecuteReaderAsync())
         {
             await Assert.That(reader.Read()).IsTrue();
             await Assert.That(reader.GetString(0)).IsEqualTo("Grace");

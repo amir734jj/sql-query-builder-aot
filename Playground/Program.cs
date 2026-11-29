@@ -28,6 +28,7 @@ await connection.OpenAsync();
 
 // CREATE TABLE with typed columns, keys, defaults, and a foreign key.
 var createUsers = queryBuilder.CreateTable<User>()
+    .Column(user => user.Id, ColumnType.Integer)
     .Column(user => user.Name, ColumnType.Text, nullable: false)
     .PrimaryKey(user => user.Id)
     .IfNotExists()
@@ -35,6 +36,8 @@ var createUsers = queryBuilder.CreateTable<User>()
 await ExecuteAsync(createUsers);
 
 var createBadges = queryBuilder.CreateTable<Badge>()
+    .Column(badge => badge.Id, ColumnType.Integer)
+    .Column(badge => badge.UserId, ColumnType.Integer, nullable: false)
     .Column(badge => badge.Label, ColumnType.Text, nullable: false)
     .PrimaryKey(badge => badge.Id)
     .AutoIncrement(badge => badge.Id)

@@ -125,10 +125,10 @@ public interface ICreateTableReadyQueryBuilder
 }
 
 /// <summary>
-/// Builds a CREATE TABLE statement from the properties mapped on <typeparamref name="T"/>.
+/// Builds a CREATE TABLE statement with explicitly defined columns and constraints.
 /// </summary>
 /// <example><c>CREATE TABLE "Users" ("Id" INTEGER NOT NULL, PRIMARY KEY ("Id"))</c>.</example>
-/// <typeparam name="T">The model used to infer the table schema.</typeparam>
+/// <typeparam name="T">The model used to identify the table and columns.</typeparam>
 public interface ICreateTableQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
@@ -139,12 +139,12 @@ public interface ICreateTableQueryBuilder<
     ICreateTableQueryBuilder<T> IfNotExists();
 
     /// <summary>
-    /// Configures the type and options of a mapped property column.
+    /// Defines a column for a mapped property.
     /// </summary>
     /// <typeparam name="TValue">The selected property's type.</typeparam>
     /// <param name="property">Selects the property whose column is configured.</param>
     /// <param name="type">The portable SQL column type.</param>
-    /// <param name="nullable">Whether the column permits null values, or null to retain the inferred setting.</param>
+    /// <param name="nullable">Whether the column permits null values.</param>
     /// <param name="length">The optional maximum length.</param>
     /// <param name="precision">The optional numeric precision.</param>
     /// <param name="scale">The optional numeric scale.</param>
@@ -152,7 +152,7 @@ public interface ICreateTableQueryBuilder<
     ICreateTableQueryBuilder<T> Column<TValue>(
         Expression<Func<T, TValue>> property,
         ColumnType type,
-        bool? nullable = null,
+        bool nullable = true,
         int? length = null,
         int? precision = null,
         int? scale = null);

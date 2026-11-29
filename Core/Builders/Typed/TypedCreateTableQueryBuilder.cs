@@ -22,14 +22,17 @@ internal sealed class TypedCreateTableQueryBuilder<
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TypedCreateTableQueryBuilder{T}"/> class.
-    /// Initializes a CREATE TABLE builder from the mapped model schema.
+    /// Initializes a CREATE TABLE builder for the mapped or specified table.
     /// </summary>
     /// <param name="context">The context value.</param>
-    internal TypedCreateTableQueryBuilder(QueryBuilderContext context)
+    /// <param name="table">The optional literal table name.</param>
+    /// <param name="schema">The optional literal schema name.</param>
+    internal TypedCreateTableQueryBuilder(QueryBuilderContext context, string? table, string? schema)
     {
         this.context = context;
         this.builder = new StringCreateTableQueryBuilder(context);
-        ModelSchema<T>.Configure(this.builder, context.Cache);
+        var mapping = ModelMetadata<T>.GetTableName(context.Cache);
+        this.builder.Table(new TableName(table ?? mapping.Name, schema ?? mapping.Schema));
     }
 
     /// <inheritdoc />
@@ -43,12 +46,12 @@ internal sealed class TypedCreateTableQueryBuilder<
     public ICreateTableQueryBuilder<T> Column<TValue>(
         Expression<Func<T, TValue>> property,
         ColumnType type,
-        bool? nullable = null,
+        bool nullable = true,
         int? length = null,
         int? precision = null,
         int? scale = null)
     {
-        this.builder.ConfigureColumn(ModelMetadata<T>.GetColumnName(property, this.context.Cache), type, nullable, length, precision, scale);
+        this.builder.Column(ModelMetadata<T>.GetColumnName(property, this.context.Cache), type, nullable, length, precision, scale);
         return this;
     }
 

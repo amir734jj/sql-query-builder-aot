@@ -221,7 +221,7 @@ public sealed class QueryAnalyzerTests
     public async Task DiagnosticsIdentifyTheInvalidPropertyAndExplainTheFix()
     {
         var unmapped = (await Analyze("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)")).Single();
-        await Assert.That(unmapped.Location.SourceTree!.GetText().ToString(unmapped.Location.SourceSpan)).IsEqualTo("x.Hidden");
+        await Assert.That((await unmapped.Location.SourceTree!.GetTextAsync()).ToString(unmapped.Location.SourceSpan)).IsEqualTo("x.Hidden");
         await Assert.That(unmapped.GetMessage()).IsEqualTo("Property 'Hidden' is marked NotMapped");
         var absolute = (await Analyze("q.CreateSelect<User>().Select(x => new { Value = Math.Abs(x.Id) })")).Single();
         await Assert.That(absolute.GetMessage().Contains("consider widening the operand")).IsTrue();
@@ -235,11 +235,11 @@ public sealed class QueryAnalyzerTests
         var query = "q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\").Returning(\"Id\")";
         var returning = (await Analyze(query)).Single();
         await Assert.That(returning.Id).IsEqualTo("SQLAOT007");
-        await Assert.That(returning.Location.SourceTree!.GetText().ToString(returning.Location.SourceSpan)).IsEqualTo(query);
+        await Assert.That((await returning.Location.SourceTree!.GetTextAsync()).ToString(returning.Location.SourceSpan)).IsEqualTo(query);
         await Assert.That(returning.GetMessage()).IsEqualTo("Duplicate RETURNING column 'Id'");
         var direction = (await Analyze("q.CreateSelect<User>().OrderBy(x => x.Id, (SortDirection)999)")).Single();
         await Assert.That(direction.Id).IsEqualTo("SQLAOT008");
-        await Assert.That(direction.Location.SourceTree!.GetText().ToString(direction.Location.SourceSpan))
+        await Assert.That((await direction.Location.SourceTree!.GetTextAsync()).ToString(direction.Location.SourceSpan))
             .IsEqualTo("(SortDirection)999");
         await Assert.That(direction.GetMessage()).IsEqualTo("Unknown sort direction; use Ascending or Descending");
     }

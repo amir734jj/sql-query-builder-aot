@@ -22,15 +22,26 @@ public sealed class CreateTableQueryBuilderTests
     private static readonly SqlQueryBuilder Queries =
         new(new SqliteDialect(), Cache, new DictionaryMetadataCache());
 
-    /// <summary>Gets or sets the SchemaInfersUnsignedAndUnboundedScalarTypes value.</summary>
+    /// <summary>Checks that table definitions do not infer columns or model attributes.</summary>
     /// <returns>The operation result.</returns>
     [Test]
-    public async Task SchemaInfersUnsignedAndUnboundedScalarTypes()
+    public async Task TypedTableRequiresExplicitColumnsAndConstraints()
     {
-        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), Cache, new DictionaryMetadataCache());
-        var schema = factory.CreateTable<AdditionalScalarRow>().Build();
-        await Assert.That(schema.Sql).IsEqualTo(
-            "CREATE TABLE \"AdditionalScalarRow\" (\"Label\" TEXT, \"Small\" SMALLINT NOT NULL, \"Medium\" INTEGER NOT NULL, \"Large\" BIGINT NOT NULL, \"Huge\" NUMERIC(20, 0) NOT NULL, \"Letter\" TEXT NOT NULL, \"Fraction\" DOUBLE PRECISION NOT NULL)");
+        await Assert.That(() => Queries.CreateTable<InferredRow>().Build()).Throws<InvalidOperationException>();
+        var builder = Queries.CreateTable<InferredRow>().Column(row => row.Id, ColumnType.Integer);
+        await Assert.That(builder.Build().Sql).IsEqualTo("CREATE TABLE \"mapped\"\"schema\" (\"Id\" INTEGER)");
+        await Assert.That(Queries.CreateTable<InferredRow>().Column(row => row.Name, ColumnType.Text).Build().Sql)
+            .IsEqualTo("CREATE TABLE \"mapped\"\"schema\" (\"display\"\"name\" TEXT)");
+        await Assert.That(() => builder.Column(row => row.Id, ColumnType.Integer)).Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateTable<InferredRow>().PrimaryKey(row => row.Id).Build()).Throws<InvalidOperationException>();
+        await Assert.That(Queries.CreateTable<ParentRow>("custom.table").Column(row => row.Id, ColumnType.Integer).Build().Sql)
+            .IsEqualTo("CREATE TABLE \"custom.table\" (\"Id\" INTEGER)");
+        await Assert.That(Queries.CreateTable<RuntimeScalarRow>().Column(row => row.Day, ColumnType.Date).Build().Sql)
+            .IsEqualTo("CREATE TABLE \"RuntimeScalarRow\" (\"Day\" TEXT)");
+        await Assert.That(() => Queries.CreateTable<ParentRow>(" ")).Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateTable<ParentRow>(schema: " ")).Throws<ArgumentException>();
+        await Assert.That(Queries.CreateTable<UnsupportedRow>().Column(row => row.Value, ColumnType.Text).Build().Sql)
+            .IsEqualTo("CREATE TABLE \"UnsupportedRow\" (\"Value\" TEXT)");
     }
 
     /// <summary>Gets or sets the MultipleGeneratedKeysAndDuplicateConstraintNamesAreRejected value.</summary>
@@ -38,7 +49,6 @@ public sealed class CreateTableQueryBuilderTests
     [Test]
     public async Task MultipleGeneratedKeysAndDuplicateConstraintNamesAreRejected()
     {
-        await Assert.That(() => Queries.CreateTable<MultipleGeneratedRow>()).Throws<InvalidOperationException>();
         var schema = Queries.CreateTable().Table("T").Column("Id", ColumnType.Integer)
             .Column("Other", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id");
         await Assert.That(() => schema.AutoIncrement("Other")).Throws<InvalidOperationException>();
@@ -248,17 +258,23 @@ public sealed class CreateTableQueryBuilderTests
             """.ReplaceLineEndings(Environment.NewLine));
     }
 
-    /// <summary>Gets or sets the ModelInferenceRespectsMappingsKeysNullabilityAndDefaults value.</summary>
+    /// <summary>Checks explicit definitions with mapped columns and constraints.</summary>
     /// <param name="postgres">The postgres value.</param>
     /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task ModelInferenceRespectsMappingsKeysNullabilityAndDefaults(bool postgres)
+    public async Task ExplicitTypedDefinitionsRespectMappingsKeysNullabilityAndDefaults(bool postgres)
     {
         ISqlDialect dialect = postgres ? new PostgreSqlDialect() : new SqliteDialect();
         var factory = new SqlQueryBuilder(dialect, Cache, new DictionaryMetadataCache());
-        var query = factory.CreateTable<InferredRow>().IfNotExists().Build();
+        var query = factory.CreateTable<InferredRow>().IfNotExists()
+            .Column(row => row.Id, ColumnType.Integer)
+            .Column(row => row.Name, ColumnType.Text, nullable: false, length: 40).Default(row => row.Name, "O'Brien")
+            .Column(row => row.Score, ColumnType.Integer)
+            .Column(row => row.Direction, ColumnType.Integer, nullable: false).Default(row => row.Direction, SortDirection.Descending)
+            .Column(row => row.Data, ColumnType.Binary)
+            .PrimaryKey(row => row.Id).AutoIncrement(row => row.Id).Build();
         var expected = !postgres
             ? "CREATE TABLE IF NOT EXISTS \"mapped\"\"schema\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, \"display\"\"name\" TEXT NOT NULL DEFAULT ('O''Brien'), \"Score\" INTEGER, \"Direction\" INTEGER NOT NULL DEFAULT (1), \"Data\" BLOB)"
             : "CREATE TABLE IF NOT EXISTS \"mapped\"\"schema\" (\"Id\" INTEGER GENERATED BY DEFAULT AS IDENTITY NOT NULL, \"display\"\"name\" VARCHAR(40) NOT NULL DEFAULT ('O''Brien'), \"Score\" INTEGER, \"Direction\" INTEGER NOT NULL DEFAULT (1), \"Data\" BYTEA, PRIMARY KEY (\"Id\"))";
@@ -277,8 +293,11 @@ public sealed class CreateTableQueryBuilderTests
     [Test]
     public async Task TypedOverridesCompositeKeysAndForeignKeysExecute()
     {
-        var parent = Queries.CreateTable<ParentRow>().PrimaryKey(row => row.Id).Build();
+        var parent = Queries.CreateTable<ParentRow>().Column(row => row.Id, ColumnType.Integer).PrimaryKey(row => row.Id).Build();
         var query = Queries.CreateTable<ChildRow>()
+            .Column(row => row.Id, ColumnType.Integer)
+            .Column(row => row.Part, ColumnType.Integer)
+            .Column(row => row.ParentId, ColumnType.Integer)
             .Column(row => row.Name, ColumnType.Text, nullable: false, length: 30)
             .Column(row => row.Price, ColumnType.Decimal, precision: 8, scale: 2)
             .Default(row => row.Name, "Ada").Default(row => row.Price, 2.5m)
@@ -292,6 +311,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(() => command.ExecuteNonQuery()).Throws<SqliteException>();
         await Assert.That(() => Queries.CreateTable<ChildRow>().Unique(row => row.Name!.Length))
             .Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateTable<ChildRow>().Column(row => row.Id, ColumnType.Integer)
+            .ForeignKey<ParentRow>([row => row.ParentId], row => row.Id).Build()).Throws<ArgumentException>();
     }
 
     /// <summary>Gets or sets the InvalidSchemasAndFailedChangesAreRejectedWithoutPartialMutation value.</summary>
@@ -326,16 +347,20 @@ public sealed class CreateTableQueryBuilderTests
             .AutoIncrement("Id").Build()).Throws<InvalidOperationException>();
     }
 
-    /// <summary>Gets or sets the ModernScalarsAreInferredAndRenderedThroughTheStandardLibrary value.</summary>
+    /// <summary>Checks explicitly defined modern scalar columns.</summary>
     /// <param name="postgres">The postgres value.</param>
     /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task ModernScalarsAreInferredAndRenderedThroughTheStandardLibrary(bool postgres)
+    public async Task ModernScalarsAreRenderedThroughTheStandardLibrary(bool postgres)
     {
         var factory = new SqlQueryBuilder(postgres ? new PostgreSqlDialect() : new SqliteDialect(), Cache, new DictionaryMetadataCache());
         var schema = factory.CreateTable<RuntimeScalarRow>()
+            .Column(row => row.Day, ColumnType.Date, nullable: false)
+            .Column(row => row.Time, ColumnType.Time, nullable: false)
+            .Column(row => row.Factor, ColumnType.Real, nullable: false)
+            .Column(row => row.OptionalDay, ColumnType.Date)
             .Default(row => row.Day, new DateOnly(2026, 1, 2))
             .Default(row => row.Time, new TimeOnly(3, 4, 5))
             .Default(row => row.Factor, (Half)0.5f)
@@ -359,30 +384,32 @@ public sealed class CreateTableQueryBuilderTests
         }
     }
 
-    /// <summary>Gets or sets the AdditionalScalarTypesAreInferredForEachDialect value.</summary>
+    /// <summary>Checks explicitly defined temporal columns across dialects.</summary>
     /// <param name="postgres">The postgres value.</param>
     /// <returns>The operation result.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task AdditionalScalarTypesAreInferredForEachDialect(bool postgres)
+    public async Task AdditionalScalarTypesAreRenderedForEachDialect(bool postgres)
     {
         var factory = new SqlQueryBuilder(postgres ? new PostgreSqlDialect() : new SqliteDialect(), Cache, new DictionaryMetadataCache());
-        var query = factory.CreateTable<AdditionalTemporalRow>().Build();
+        var query = factory.CreateTable<AdditionalTemporalRow>()
+            .Column(row => row.Enabled, ColumnType.Boolean, nullable: false)
+            .Column(row => row.Key, ColumnType.Guid, nullable: false)
+            .Column(row => row.Created, ColumnType.Timestamp, nullable: false)
+            .Column(row => row.Offset, ColumnType.TimestampWithTimeZone, nullable: false)
+            .Column(row => row.Duration, ColumnType.Interval, nullable: false).Build();
         var expected = postgres
             ? "CREATE TABLE \"AdditionalTemporalRow\" (\"Enabled\" BOOLEAN NOT NULL, \"Key\" UUID NOT NULL, \"Created\" TIMESTAMP NOT NULL, \"Offset\" TIMESTAMP WITH TIME ZONE NOT NULL, \"Duration\" INTERVAL NOT NULL)"
             : "CREATE TABLE \"AdditionalTemporalRow\" (\"Enabled\" INTEGER NOT NULL, \"Key\" TEXT NOT NULL, \"Created\" TEXT NOT NULL, \"Offset\" TEXT NOT NULL, \"Duration\" TEXT NOT NULL)";
         await Assert.That(query.Sql).IsEqualTo(expected);
     }
 
-    /// <summary>Gets or sets the UnsupportedModelsAndUnsafeDefaultsFailExplicitly value.</summary>
+    /// <summary>Checks that unsafe defaults fail explicitly.</summary>
     /// <returns>The operation result.</returns>
     [Test]
-    public async Task UnsupportedModelsAndUnsafeDefaultsFailExplicitly()
+    public async Task UnsafeDefaultsFailExplicitly()
     {
-        await Assert.That(() => Queries.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
-        await Assert.That(() => Queries.CreateTable<ComputedRow>()).Throws<NotSupportedException>();
-        await Assert.That(() => Queries.CreateTable<DialectTypeRow>()).Throws<NotSupportedException>();
         var builder = Queries.CreateTable().Table("Rows").Column("Value", ColumnType.Text, length: 3);
         await Assert.That(() => builder.Default("Value", "long")).Throws<ArgumentException>();
         await Assert.That(() => builder.Default("Value", new object())).Throws<ArgumentException>();
@@ -475,22 +502,6 @@ public sealed class CreateTableQueryBuilderTests
         public object? Value { get; set; }
     }
 
-    /// <summary>Gets or sets the ComputedRow value.</summary>
-    private sealed class ComputedRow
-    {
-        /// <summary>Gets or sets the Value value.</summary>
-        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
-        public int Value { get; set; }
-    }
-
-    /// <summary>Gets or sets the DialectTypeRow value.</summary>
-    private sealed class DialectTypeRow
-    {
-        /// <summary>Gets or sets the Value value.</summary>
-        [Column(TypeName = "jsonb")]
-        public string Value { get; set; } = string.Empty;
-    }
-
     /// <summary>Gets or sets the RuntimeScalarRow value.</summary>
     private sealed class RuntimeScalarRow
     {
@@ -524,47 +535,5 @@ public sealed class CreateTableQueryBuilderTests
 
         /// <summary>Gets or sets the Duration value.</summary>
         public TimeSpan Duration { get; set; }
-    }
-
-    /// <summary>Gets or sets the AdditionalScalarRow value.</summary>
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026",
-        Justification = "The test reads MaxLength metadata only; it does not invoke attribute validation.")]
-    private sealed class AdditionalScalarRow
-    {
-        /// <summary>Gets or sets the Label value.</summary>
-        [MaxLength]
-        public string? Label { get; set; }
-
-        /// <summary>Gets or sets the Small value.</summary>
-        public sbyte Small { get; set; }
-
-        /// <summary>Gets or sets the Medium value.</summary>
-        public ushort Medium { get; set; }
-
-        /// <summary>Gets or sets the Large value.</summary>
-        public uint Large { get; set; }
-
-        /// <summary>Gets or sets the Huge value.</summary>
-        public ulong Huge { get; set; }
-
-        /// <summary>Gets or sets the Letter value.</summary>
-        public char Letter { get; set; }
-
-        /// <summary>Gets or sets the Fraction value.</summary>
-        public double Fraction { get; set; }
-    }
-
-    /// <summary>Gets or sets the MultipleGeneratedRow value.</summary>
-    private sealed class MultipleGeneratedRow
-    {
-        /// <summary>Gets or sets the First value.</summary>
-        [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-        public int First { get; set; }
-
-        /// <summary>Gets or sets the Second value.</summary>
-        [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-        public int Second { get; set; }
     }
 }

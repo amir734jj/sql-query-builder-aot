@@ -1107,13 +1107,18 @@ var update = maria.CreateUpdate().Table("Events")
 
 ## CREATE TABLE
 
-Infer columns from a model, or define them explicitly:
+Define columns and constraints explicitly, using typed properties or names:
 
 <details>
-<summary>Inferred and explicit table definitions</summary>
+<summary>Typed and name-based table definitions</summary>
 
 ```csharp
-var inferred = queryBuilder.CreateTable<User>().Build();
+var typed = queryBuilder.CreateTable<User>()
+    .Column(user => user.Id, ColumnType.Integer)
+    .Column(user => user.Name, ColumnType.Text, nullable: false)
+    .Column(user => user.DepartmentId, ColumnType.Integer)
+    .PrimaryKey(user => user.Id).AutoIncrement(user => user.Id)
+    .Build();
 // CREATE TABLE "Users" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
 // "Name" TEXT NOT NULL, "DepartmentId" INTEGER)
 ```
@@ -1130,47 +1135,15 @@ var schema = queryBuilder.CreateTable()
 // "Name" TEXT NOT NULL, UNIQUE ("Name"))
 ```
 
-The string builder requires a table and at least one column before `Build`.
+Both builders require at least one explicit column before `Build`. The typed builder
+uses `[Table]` (including its schema) or the class name. Override either part
+with literal names, for example `CreateTable<T>("OtherUsers", schema: "archive")`;
+an omitted part keeps its mapped value. The string builder requires a table name.
 
 </details>
 
 <details>
-<summary>Supported C# property types</summary>
-
-`CreateTable<T>()` infers columns from these class property types:
-
-- `byte`
-- `sbyte`
-- `short`
-- `ushort`
-- `int`
-- `uint`
-- `long`
-- `ulong`
-- `Half`
-- `float`
-- `double`
-- `decimal`
-- `bool`
-- `char`
-- `string`
-- `byte[]`
-- `Guid`
-- `DateOnly`
-- `TimeOnly`
-- `DateTime`
-- `DateTimeOffset`
-- `TimeSpan`
-- Enum types, mapped using their underlying integer type.
-
-Nullable value types are supported (`T?`).
-Mark navigation objects and unsupported collections with `[NotMapped]`.
-MySQL and MariaDB reject `DateTimeOffset` and `TimeSpan` columns.
-
-</details>
-
-<details>
-<summary>Schema options and model inference</summary>
+<summary>Schema options</summary>
 
 - Primary/unique keys can be composite. Primary keys force NOT NULL.
 - Auto-increment requires a single-column integer primary key with no default.
@@ -1191,26 +1164,10 @@ var defaults = queryBuilder.CreateTable().Table("Users")
 - SQLite does not enforce text length or decimal precision/scale.
 - `IfNotExists()` does not migrate existing tables.
 
-Supported model attributes:
-
-- `[Table]`
-- `[Column]`
-- `[NotMapped]`
-- `[Key]`
-- `[Required]`
-- `[StringLength]`
-- `[MaxLength]`
-- `[DatabaseGenerated(DatabaseGeneratedOption.Identity)]`
-- `[DefaultValue]`
-
-Inference rules:
-
-- Initializers are not defaults.
-- Reference properties are nullable unless marked `[Required]` or used as keys,
-  regardless of C# nullable annotations.
-- Prefer `[StringLength]` for AOT: the `[MaxLength]` constructor can cause a trimming warning.
-- Override inferred types with `Column(property, type, ...)`.
-- Unique/foreign keys must be configured explicitly.
+Typed columns use `[Column]` mappings, and `[NotMapped]` properties cannot be
+selected. Column types, nullability, defaults, and all keys are explicit; other
+model attributes and property initializers do not define the table schema.
+Columns are nullable by default unless they are primary keys.
 
 </details>
 
