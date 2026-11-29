@@ -112,7 +112,8 @@ public sealed partial class QueryAnalyzer
                         break;
                     }
 
-                    if (ColumnLambda(item) is { } lambda && !TryProperty(lambda, out _))
+                    if (ColumnLambda(item) is { } lambda && !TryProperty(
+                        lambda, out _, invocation.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder"))
                     {
                         error = "Select a direct public instance property of the model";
                         break;
@@ -172,7 +173,7 @@ public sealed partial class QueryAnalyzer
             _ => null,
         };
 
-    private static bool TryProperty(IAnonymousFunctionOperation lambda, out IPropertySymbol? property)
+    private static bool TryProperty(IAnonymousFunctionOperation lambda, out IPropertySymbol? property, bool namedJoin = false)
     {
         var result = lambda.Body.Operations.OfType<IReturnOperation>().FirstOrDefault()?.ReturnedValue;
         if (result is IConversionOperation { OperatorMethod: null } conversion
@@ -183,8 +184,8 @@ public sealed partial class QueryAnalyzer
             result = conversion.Operand;
         }
 
-        if (result is IPropertyReferenceOperation { Instance: IParameterReferenceOperation owner } reference
-            && SymbolEqualityComparer.Default.Equals(owner.Parameter, lambda.Symbol.Parameters.FirstOrDefault())
+        if (result is IPropertyReferenceOperation reference
+            && IsModelPropertyOwner(reference.Instance, lambda.Symbol.Parameters.FirstOrDefault(), namedJoin)
             && reference.Property.GetMethod?.DeclaredAccessibility == Accessibility.Public
             && !reference.Property.IsStatic && !reference.Property.IsIndexer)
         {
@@ -195,6 +196,29 @@ public sealed partial class QueryAnalyzer
         property = null;
         return false;
     }
+
+    private static bool IsModelPropertyOwner(IOperation? instance, IParameterSymbol? parameter, bool namedJoin)
+    {
+        if (instance is IParameterReferenceOperation owner)
+        {
+            return SymbolEqualityComparer.Default.Equals(owner.Parameter, parameter);
+        }
+
+        if (instance is not IPropertyReferenceOperation side
+            || side.Instance is not IParameterReferenceOperation joined)
+        {
+            return false;
+        }
+
+        var type = side.Property.ContainingType;
+        return ((side.Property.Name is "Left" or "Right" && IsJoinedRow(type))
+            || (namedJoin && type.IsAnonymousType))
+            && SymbolEqualityComparer.Default.Equals(joined.Parameter, parameter);
+    }
+
+    private static bool IsJoinedRow(INamedTypeSymbol type) =>
+        type.Name == "JoinedRow" && type.Arity == 2
+        && type.ContainingNamespace.ToDisplayString() == "SqlQueryBuilderAot.Models";
 
     private static bool TryColumnName(IOperation value, out string? name)
     {

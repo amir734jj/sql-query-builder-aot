@@ -12,7 +12,7 @@ using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
 /// <content>Provides a type-mapped SQL SELECT builder.</content>
-internal sealed partial class TypedSelectQueryBuilder<
+internal partial class TypedSelectQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : ISelectQueryBuilder<T>
 {
     private readonly QueryBuilderContext context;
@@ -37,6 +37,19 @@ internal sealed partial class TypedSelectQueryBuilder<
         this.aliasPrefix = alias[..^1];
         this.builder.SetTable(ModelMetadata<T>.GetTableName(context.Cache), alias);
     }
+
+    /// <summary>Initializes a new instance of the <see cref="TypedSelectQueryBuilder{T}"/> class sharing an existing query.</summary>
+    /// <param name="source">The existing builder.</param>
+    internal TypedSelectQueryBuilder(TypedSelectQueryBuilder<T> source)
+    {
+        this.context = source.context;
+        this.builder = source.builder;
+        this.aliases = source.aliases;
+        this.aliasPrefix = source.aliasPrefix;
+    }
+
+    /// <summary>Gets the shared rendering and metadata context.</summary>
+    internal QueryBuilderContext Context => this.context;
 
     /// <inheritdoc />
     public ISelectQueryBuilder<T> FromSubquery<
@@ -259,7 +272,7 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
-    public ISelectQueryBuilder<T> Join<
+    public IJoinedSelectQueryBuilder<T, T, TJoined> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
             JoinType joinType,
             Expression<Func<T, TJoined, bool>>? on = null,
@@ -269,7 +282,7 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
-    public ISelectQueryBuilder<T> Join<
+    public IJoinedSelectQueryBuilder<T, TSource, TJoined> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
             JoinType joinType,
@@ -320,7 +333,7 @@ internal sealed partial class TypedSelectQueryBuilder<
         var table = ModelMetadata<TJoined>.GetTableName(this.context.Cache);
         this.builder.AddJoin(new JoinClause(keyword, table, joinedAlias, left, right, exclusion));
         this.aliases.Add(typeof(TJoined), joinedAlias);
-        return this;
+        return new JoinedSelectQueryBuilder<T, TSource, TJoined>(this);
     }
 
     /// <inheritdoc />
@@ -341,6 +354,24 @@ internal sealed partial class TypedSelectQueryBuilder<
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.builder.Snapshot(resolveProjectionAlias: this.GetAlias));
+    }
+
+    /// <summary>Adds a parsed joined filter.</summary>
+    /// <param name="predicate">The SQL predicate.</param>
+    /// <param name="or">Whether to combine using OR.</param>
+    internal void AddJoinedPredicate(WherePredicate predicate, bool or)
+    {
+        this.builder.AddPredicate(predicate, or);
+    }
+
+    /// <summary>Resolves the alias of a model already participating in the query.</summary>
+    /// <param name="model">The model type.</param>
+    /// <returns>The SQL alias.</returns>
+    internal string GetAlias(Type model)
+    {
+        return this.aliases.TryGetValue(model, out var alias)
+            ? alias
+            : throw new InvalidOperationException($"Model {model.Name} must be joined before it can be referenced.");
     }
 
     /// <summary>
@@ -393,17 +424,5 @@ internal sealed partial class TypedSelectQueryBuilder<
     private string GetAlias<TSource>()
     {
         return this.GetAlias(typeof(TSource));
-    }
-
-    /// <summary>
-    /// Returns the query alias for a mapped model type.
-    /// </summary>
-    /// <param name="model">The model value.</param>
-    /// <returns>The operation result.</returns>
-    private string GetAlias(Type model)
-    {
-        return this.aliases.TryGetValue(model, out var alias)
-            ? alias
-            : throw new InvalidOperationException($"Model {model.Name} must be joined before it can be referenced.");
     }
 }

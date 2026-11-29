@@ -119,7 +119,8 @@ var joined = queryBuilder.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
     .Select<Badge>(badge => badge.Label)
     .Join<Badge>(JoinType.Left, (user, badge) => user.Id == badge.UserId)
-    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .As((user, badge) => new { User = user, Badge = badge })
+    .Where(x => x.User.Id, WhereOperator.In, sampleIds)
     .OrderBy(user => user.Id)
     .Build();
 await ShowRowsAsync("Users and badges", joined);

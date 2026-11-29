@@ -896,6 +896,41 @@ var joined = queryBuilder.CreateSelect<User>().Select([user => user.Id])
 ```
 
 - `JoinInclusivity.Inclusive` is the default.
+- Name the join sides with an anonymous shape when you prefer model-oriented names:
+
+  ```csharp
+  var namedJoin = queryBuilder.CreateSelect<User>().Select([user => user.Id])
+      .Join<Department>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+      .As((user, department) => new { User = user, Department = department })
+      .Where(x => x.Department.Name == "Engineering" && x.User.Id > 10)
+      .AndWhere(x => x.Department.Name, WhereOperator.Like, "Eng%")
+      .Build();
+  ```
+
+  `As` names each join parameter exactly once and only affects filter syntax;
+  it does not change the SELECT list or materialize an object. Names are chosen
+  explicitly, not inferred from model types. Other builder methods retain their
+  existing root-model return types.
+- After `Join`, filters can refer to both sides without specifying model types:
+
+  ```csharp
+  var filteredJoin = queryBuilder.CreateSelect<User>().Select([user => user.Id])
+      .Join<Department>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+      .Where(x => x.Right.Name == "Engineering" && x.Left.Id > 10)
+      .AndWhere(x => x.Right.Name, WhereOperator.Like, "Eng%")
+      .Build();
+  ```
+
+  `Left` is the source model of that join; `Right` is the newly joined model.
+  Boolean filters support `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, and `||`,
+  comparing direct properties with constants, captured fields, or other columns.
+  Unsupported expressions (including method calls and arithmetic) throw
+  `ArgumentException`; use the property/`WhereOperator` overload for operators
+  such as `In`, `Like`, and `Between`.
+  Null equality uses `IS NULL` / `IS NOT NULL`. These are SQL WHERE predicates,
+  so filtering an unmatched outer-join column can remove its row.
+  The joined shape is retained through these filters; other existing methods
+  return the root-model builder, where explicit-type selectors remain available.
 - Pass `Exclusive` to keep only unmatched rows for Left/Right/Full joins,
   evaluated on the final joined result.
 - SQLite RIGHT/FULL JOIN requires 3.39+.

@@ -11,7 +11,7 @@ using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
 /// <content>Provides EXISTS operations for a type-mapped SQL SELECT builder.</content>
-internal sealed partial class TypedSelectQueryBuilder<T>
+internal partial class TypedSelectQueryBuilder<T>
 {
     /// <inheritdoc />
     public ISelectQueryBuilder<T> WhereExists<

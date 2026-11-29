@@ -11,7 +11,7 @@ using SqlQueryBuilderAot.Utilities;
 
 /// <summary>Builds SELECT queries from mapped model properties.</summary>
 /// <typeparam name="T">The root model type.</typeparam>
-internal sealed partial class TypedSelectQueryBuilder<T>
+internal partial class TypedSelectQueryBuilder<T>
 {
     /// <inheritdoc />
     public ISelectQueryBuilder<T> Distinct()

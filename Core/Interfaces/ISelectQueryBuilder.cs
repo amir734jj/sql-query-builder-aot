@@ -791,8 +791,8 @@ public interface ISelectQueryBuilder<
     /// <param name="on">The predicate relating the outer row to the joined or inner row, if supplied.</param>
     /// <param name="inclusivity">Whether the join includes matching rows or only unmatched rows.</param>
     /// <typeparam name="TJoined">The joined model type.</typeparam>
-    /// <returns>The current query builder.</returns>
-    ISelectQueryBuilder<T> Join<
+    /// <returns>A builder exposing the root as Left and the joined model as Right in filters.</returns>
+    IJoinedSelectQueryBuilder<T, T, TJoined> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
             JoinType joinType,
             Expression<Func<T, TJoined, bool>>? on = null,
@@ -806,8 +806,8 @@ public interface ISelectQueryBuilder<
     /// <param name="inclusivity">Whether the join includes matching rows or only unmatched rows.</param>
     /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
     /// <typeparam name="TJoined">The joined model type.</typeparam>
-    /// <returns>The current query builder.</returns>
-    ISelectQueryBuilder<T> Join<
+    /// <returns>A builder exposing the source as Left and the joined model as Right in filters.</returns>
+    IJoinedSelectQueryBuilder<T, TSource, TJoined> Join<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
             JoinType joinType,

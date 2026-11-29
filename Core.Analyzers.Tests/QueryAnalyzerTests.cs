@@ -13,6 +13,23 @@ using SqlQueryBuilderAot;
 /// </summary>
 public sealed class QueryAnalyzerTests
 {
+    /// <summary>Checks joined selectors accept direct properties but reject nested properties.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="expectedId">The expected diagnostic identifier.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => x.Right.Id, WhereOperator.Equal, 10)", "")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => x.Left.Name, WhereOperator.Equal, \"Ada\")", "")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => x.Left.Name.Length, WhereOperator.Equal, 3)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => x.Department.Id, WhereOperator.Equal, 1).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => x.User.Name.Length, WhereOperator.Equal, 3)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => x.User.Hidden, WhereOperator.Equal, 1)", "SQLAOT001")]
+    public async Task JoinedSelectorsRecognizeOnlyDirectSideProperties(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+    }
+
     /// <summary>
     /// Checks that statically invalid queries produce the expected diagnostic.
     /// </summary>

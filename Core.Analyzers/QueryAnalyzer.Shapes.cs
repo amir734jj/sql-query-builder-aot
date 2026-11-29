@@ -129,6 +129,8 @@ public sealed partial class QueryAnalyzer
                     if (selector is INamedTypeSymbol { Name: "Expression", TypeArguments.Length: 1 } expression
                         && expression.TypeArguments[0] is INamedTypeSymbol { TypeArguments.Length: > 1 } function
                         && function.TypeArguments[0] is INamedTypeSymbol model
+                        && !IsJoinedRow(model)
+                        && !(reference.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder" && model.IsAnonymousType)
                         && !SymbolEqualityComparer.Default.Equals(source, model)
                         && !calls.Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery"
                             && SymbolEqualityComparer.Default.Equals(model, call.TargetMethod.TypeArguments.LastOrDefault())))
