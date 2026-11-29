@@ -227,7 +227,8 @@ below after pushes to the default branch. Publishing requires Actions to have
 permission to push to that branch, including any branch protection rules.
 Newer pushes supersede in-progress runs. The results commit uses `[skip ci]`
 to avoid triggering another run. In the charts, AOT means
-SQL-Query-Builder-AOT.
+SQL-Query-Builder-AOT. Columns show time and the line shows managed allocation,
+each relative to AOT uncached (1x); lower is better.
 
 <!-- benchmark-results:start -->
 Results for [commit `ef4978021ace`](https://github.com/amir734jj/sql-query-builder-aot/commit/ef4978021acee245489ad79cb9f062820543e4bb):
@@ -247,20 +248,23 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 xychart-beta vertical
     title "Simple SELECT"
     x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Mean time (us)" 0 --> 8
-    bar [1.60710882489435, 1.93649991430555, 3.99004389762878, 0.165544070994412, 7.23862995437096]
+    y-axis "Relative to AOT uncached" 0 --> 5
+    bar [1, 1.205, 2.4827, 0.103, 4.5041]
+    line [1, 1.1754, 3.136, 0.2281, 1.7939]
 ```
 
 ```mermaid
 xychart-beta vertical
     title "Correlated EXISTS"
     x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Mean time (us)" 0 --> 21
-    bar [3.9472166826884, 4.22798889745077, 20.0940458129883, 0.245745649449031, 16.3020663004557]
+    y-axis "Relative to AOT uncached" 0 --> 6
+    bar [1, 1.0711, 5.0907, 0.0623, 4.13]
+    line [1, 0.9854, 5.7553, 0.1816, 1.6515]
 ```
 <!-- benchmark-results:end -->
 
-The graphs show mean query-generation time in microseconds (lower is better).
+The table shows mean query-generation time and managed allocation per operation
+(1 KB = 1024 bytes), not total RAM usage.
 These are warm, parameterized SQLite queries; no database execution is timed.
 Dapper.SqlBuilder uses handwritten SQL fragments and defers provider parameter
 creation, while EF Core creates and disposes a `DbCommand`. Their APIs do

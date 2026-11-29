@@ -112,10 +112,10 @@ internal static class BenchmarkReportUpdater
             table.AddRow(new MarkdownTableRow(label, FormatResult(simple), FormatResult(correlated)));
         }
 
-        var content = new MarkdownDocument().Append(new MarkdownParagraph(summary)).Append(table)
-            .Append(CreateTimeChart("Simple SELECT", "Simple", results))
-            .Append(CreateTimeChart("Correlated EXISTS", "Correlated", results))
-            .ToString().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');
+        var markdown = new MarkdownDocument().Append(new MarkdownParagraph(summary)).Append(table);
+        AppendChart(markdown, "Simple SELECT", "Simple", results);
+        AppendChart(markdown, "Correlated EXISTS", "Correlated", results);
+        var content = markdown.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');
         return string.Concat(readme.AsSpan(0, start + StartMarker.Length), "\n" + content + "\n", readme.AsSpan(end));
     }
 
@@ -124,23 +124,43 @@ internal static class BenchmarkReportUpdater
         return $"{(result.Mean / 1000).ToString("F2", CultureInfo.InvariantCulture)} us / {(result.Allocated / 1024).ToString("F2", CultureInfo.InvariantCulture)} KB";
     }
 
-    private static MarkdownCode CreateTimeChart(
+    private static void AppendChart(
+        IMarkdownDocument markdown,
         string title,
         string shape,
         Dictionary<string, (double Mean, double Allocated)> results)
     {
-        var values = Methods.Select(method => results[method.Method + shape].Mean / 1000).ToArray();
-        var max = Math.Ceiling(values.Max()).ToString("0.################", CultureInfo.InvariantCulture);
-        var bars = string.Join(", ", values.Select(value => value.ToString("0.################", CultureInfo.InvariantCulture)));
+        var baseline = results["BuilderUncached" + shape];
+        var times = Methods.Select(method => results[method.Method + shape].Mean / baseline.Mean).ToArray();
+        var allocations = baseline.Allocated == 0
+            ? []
+            : Methods.Select(method => results[method.Method + shape].Allocated / baseline.Allocated).ToArray();
+        if (times.Concat(allocations).Any(value => !double.IsFinite(value)))
+        {
+            throw new InvalidOperationException($"Benchmark ratios are too large to chart for {title}.");
+        }
+
+        var max = Math.Ceiling(times.Concat(allocations).Max()).ToString("0.################", CultureInfo.InvariantCulture);
+        var bars = string.Join(", ", times.Select(value => value.ToString("0.####", CultureInfo.InvariantCulture)));
         var labels = string.Join(", ", Methods.Select(method => $"\"{method.ChartLabel}\""));
         var chart = $"""
             xychart-beta vertical
                 title "{title}"
                 x-axis [{labels}]
-                y-axis "Mean time (us)" 0 --> {max}
+                y-axis "Relative to AOT uncached" 0 --> {max}
                 bar [{bars}]
             """;
-        return new MarkdownCode("mermaid", chart);
+        if (allocations.Length > 0)
+        {
+            var line = string.Join(", ", allocations.Select(value => value.ToString("0.####", CultureInfo.InvariantCulture)));
+            chart += $"\n    line [{line}]";
+        }
+
+        markdown.Append(new MarkdownCode("mermaid", chart));
+        if (baseline.Allocated == 0)
+        {
+            markdown.Append(new MarkdownParagraph($"{title}: allocation ratios are unavailable because AOT uncached allocated zero bytes."));
+        }
     }
 
     private static string EnvironmentField(JsonElement environment, string name)
