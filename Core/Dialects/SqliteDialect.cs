@@ -9,7 +9,7 @@ using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.Utilities;
 
 /// <summary>Gets or sets the SqliteDialect value.</summary>
-public sealed class SqliteDialect : IInsertReturningDialect
+public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect
 {
     /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "PRIMARY KEY AUTOINCREMENT";

@@ -75,7 +75,7 @@ public sealed class BuiltQueryTests
         }
 
         await Assert.That(preview).IsEqualTo(
-            "SELECT \"Id\" FROM \"Values\" WHERE \"Decimal\" = 12.5 AND \"Double\" = 0.125 AND \"Float\" = 0.5 AND \"Boolean\" = 1 AND \"Character\" = '''' AND \"Enum\" = 1 AND \"Guid\" = '01234567-89ab-cdef-0123-456789abcdef' AND \"DateTime\" = '2026-01-02T03:04:05.0000000Z' AND \"Offset\" = '2026-01-02T03:04:05.0000000-05:00' AND \"Date\" = '2026-01-02' AND \"Time\" = '03:04:05.0000000' AND \"Span\" = '01:02:03' AND \"Binary\" = X'00FF' AND \"DbNull\" = NULL");
+            "SELECT \"Id\" FROM \"Values\" WHERE \"Decimal\" = 12.5 AND \"Double\" = 0.125 AND \"Float\" = 0.5 AND \"Boolean\" = 1 AND \"Character\" = '''' AND \"Enum\" = 1 AND \"Guid\" = '01234567-89ab-cdef-0123-456789abcdef' AND \"DateTime\" = '2026-01-02T03:04:05.0000000Z' AND \"Offset\" = '2026-01-02T03:04:05.0000000-05:00' AND \"Date\" = '2026-01-02' AND \"Time\" = '03:04:05.0000000' AND \"Span\" = '01:02:03' AND \"Binary\" = X'00FF' AND \"DbNull\" IS NULL");
     }
 
     /// <summary>

@@ -109,6 +109,14 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder, IDeleteRea
     {
         return this.state.Context.BuildDelete(
             this.state.ValidateFilteredWrite(),
-            this.state.Conditions.Terms.ToArray());
+            this.state.Conditions.Terms.ToArray(),
+            this.state.Returning);
+    }
+
+    /// <inheritdoc />
+    public IDeleteReadyQueryBuilder Returning(params string[] columns)
+    {
+        this.state.AddReturning(columns);
+        return this;
     }
 }

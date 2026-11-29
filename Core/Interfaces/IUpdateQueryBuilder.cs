@@ -116,6 +116,11 @@ public interface IUpdateFilterQueryBuilder
 /// </summary>
 public interface IUpdateReadyQueryBuilder : IUpdateFilterQueryBuilder
 {
+    /// <summary>Appends columns to return from updated rows on a supported dialect.</summary>
+    /// <param name="columns">The mapped column names to return.</param>
+    /// <returns>The current query builder.</returns>
+    IUpdateReadyQueryBuilder Returning(params string[] columns);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
@@ -253,6 +258,11 @@ public interface IUpdateFilterQueryBuilder<
 public interface IUpdateReadyQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IUpdateFilterQueryBuilder<T>
 {
+    /// <summary>Appends properties to return from updated rows on a supported dialect.</summary>
+    /// <param name="properties">Direct mapped properties to return.</param>
+    /// <returns>The current query builder.</returns>
+    IUpdateReadyQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>

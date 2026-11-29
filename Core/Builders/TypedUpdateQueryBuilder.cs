@@ -102,4 +102,11 @@ internal sealed class TypedUpdateQueryBuilder<
     {
         return this.builder.Build();
     }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties)
+    {
+        this.state.AddReturning(properties);
+        return this;
+    }
 }

@@ -33,6 +33,15 @@ internal sealed class TypedWriteQueryState<
     /// </summary>
     internal WriteQueryState State { get; }
 
+    /// <summary>Appends mapped returning properties.</summary>
+    /// <param name="properties">The properties to return.</param>
+    internal void AddReturning(Expression<Func<T, object?>>[] properties)
+    {
+        Guard.NotNull(properties);
+        var columns = properties.Select(property => ModelMetadata<T>.GetColumnName(property, this.State.Context.Cache)).ToArray();
+        this.State.AddReturning(columns);
+    }
+
     /// <summary>
     /// Adds a condition on a mapped target property.
     /// </summary>

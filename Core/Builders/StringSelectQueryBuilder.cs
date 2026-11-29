@@ -486,6 +486,11 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             throw new ArgumentException("At least one column is required.", nameof(columns));
         }
 
+        foreach (var column in columns)
+        {
+            Guard.NotNullOrWhiteSpace(column.Name);
+        }
+
         this.columns.AddRange(columns.Select(column => new SqlExpression(column)));
     }
 

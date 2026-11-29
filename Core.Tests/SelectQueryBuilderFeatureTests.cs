@@ -12,6 +12,120 @@ using SqlQueryBuilderAot.Interfaces;
 
 public sealed partial class SelectQueryBuilderTests
 {
+    /// <summary>Checks correlated scalar projections cannot reference ungrouped outer columns.</summary>
+    /// <param name="cached">Whether to use SQL caching.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task GroupedScalarSubqueriesRequireGroupedCorrelationColumns(bool cached)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect() })
+        {
+            IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
+            var factory = new SelectQueryBuilder(dialect, cache);
+            var aggregate = factory.CreateSelect<UserRow>().Select(AggregateFunction.Count)
+                .SelectSubquery<DepartmentRow>(
+                    sub => sub.Select(AggregateFunction.Count),
+                    "Departments",
+                    (user, department) => user.DepartmentId == department.Id);
+            await Assert.That(() => aggregate.Build()).Throws<InvalidOperationException>()
+                .WithMessage("Every outer column referenced by a correlated scalar projection must appear in GROUP BY.");
+            var grouped = factory.CreateSelect<UserRow>().Select([user => user.Id]).GroupBy(user => user.Id)
+                .SelectSubquery<DepartmentRow>(
+                    sub => sub.Select(AggregateFunction.Count),
+                    "Departments",
+                    (user, department) => department.Id == user.DepartmentId);
+            await Assert.That(() => grouped.Build()).Throws<InvalidOperationException>();
+        }
+    }
+
+    /// <summary>Checks grouped correlated projections and uncorrelated aggregate projections execute correctly.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task GroupedScalarSubqueriesExecuteWhenCorrelationColumnsAreGrouped()
+    {
+        var query = Queries.CreateSelect<UserRow>().Select([user => user.DepartmentId])
+            .Select(AggregateFunction.Count)
+            .SelectSubquery<DepartmentRow>(
+                sub => sub.Select(AggregateFunction.Count)
+                    .Where(department => department.Name, WhereOperator.Equal, "Engineering"),
+                "Departments",
+                (user, department) => user.DepartmentId == department.Id)
+            .GroupBy(user => user.DepartmentId).OrderBy(user => user.DepartmentId).Build();
+        var uncorrelated = Queries.CreateSelect<UserRow>().Select(AggregateFunction.Count)
+            .SelectSubquery<DepartmentRow>(sub => sub.Select(AggregateFunction.Count), "Departments").Build();
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"department_id\", COUNT(*), (SELECT COUNT(*) FROM \"Departments\" AS \"t0e0\" WHERE \"t0\".\"department_id\" = \"t0e0\".\"department_key\" AND (\"t0e0\".\"label\" = @p0)) AS \"Departments\" FROM \"Users\" AS \"t0\" GROUP BY \"t0\".\"department_id\" ORDER BY \"t0\".\"department_id\" ASC");
+        await Assert.That(query.Parameters.Count).IsEqualTo(1);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo("Engineering");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            var rows = new List<string>();
+            while (reader.Read())
+            {
+                rows.Add($"{reader.GetInt32(0)}:{reader.GetInt32(1)}:{reader.GetInt32(2)}");
+            }
+
+            await Assert.That(string.Join(",", rows)).IsEqualTo("10:1:1,99:1:0");
+        }
+
+        SetQuery(command, uncorrelated);
+        await using var totals = await command.ExecuteReaderAsync();
+        await Assert.That(totals.Read()).IsTrue();
+        await Assert.That(totals.GetInt32(0)).IsEqualTo(2);
+        await Assert.That(totals.GetInt32(1)).IsEqualTo(2);
+        await Assert.That(totals.Read()).IsFalse();
+    }
+
+    /// <summary>Checks database-null HAVING predicates against null and non-null groups.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DatabaseNullHavingFiltersExecuteAgainstGroupedColumns(bool typed)
+    {
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'NullKey')";
+        command.ExecuteNonQuery();
+        foreach (var (op, keyword, expected) in new[]
+        {
+            (WhereOperator.Equal, "IS NULL", "null:1"),
+            (WhereOperator.NotEqual, "IS NOT NULL", "10:1,99:1"),
+        })
+        {
+            var query = typed
+                ? Queries.CreateSelect<NullableUserRow>().Select([user => user.DepartmentId])
+                    .Select(AggregateFunction.Count).GroupBy(user => user.DepartmentId)
+                    .Having(user => user.DepartmentId, op, DBNull.Value)
+                    .Having(AggregateFunction.Count, WhereOperator.GreaterThan, 0)
+                    .OrderBy(user => user.DepartmentId).Build()
+                : Queries.CreateSelect().Select("department_id").From("Users")
+                    .Select(AggregateFunction.Count).GroupBy("department_id")
+                    .Having("department_id", op, DBNull.Value)
+                    .Having(AggregateFunction.Count, WhereOperator.GreaterThan, 0)
+                    .OrderBy("department_id").Build();
+            await Assert.That(query.Sql).IsEqualTo(
+                $"SELECT \"department_id\", COUNT(*) FROM \"Users\" GROUP BY \"department_id\" HAVING \"department_id\" {keyword} AND COUNT(*) > @p0 ORDER BY \"department_id\" ASC");
+            await Assert.That(query.Parameters.Count).IsEqualTo(1);
+            await Assert.That(query.Parameters[0].Value).IsEqualTo(0);
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var rows = new List<string>();
+            while (reader.Read())
+            {
+                rows.Add($"{(reader.IsDBNull(0) ? "null" : reader.GetInt32(0).ToString())}:{reader.GetInt32(1)}");
+            }
+
+            await Assert.That(string.Join(",", rows)).IsEqualTo(expected);
+        }
+    }
+
     /// <summary>Gets or sets the CorrelatedColumnComparisonsSupportAllOperators value.</summary>
     /// <param name="op">The op value.</param>
     /// <param name="keyword">The keyword value.</param>

@@ -20,6 +20,35 @@ public sealed class QueryAnalyzerTests
     /// <param name="expectedId">The expected diagnostic identifier.</param>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.GreaterThan, DBNull.Value)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, 1, DBNull.Value)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, DBNull.Value, 2)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Equal, 1, DBNull.Value)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new object[] { 1, DBNull.Value })", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (object[])[])", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (object[])[1, null])", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (object[])[1, DBNull.Value])", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, System.Linq.Enumerable.Empty<int>())", "SQLAOT002")]
+    [Arguments("q.CreateInsert().Into(\"Users\").Value(\"Name\", \"Ada\").Returning()", "SQLAOT007")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").AllowAllRows().Returning(x => x.Id, x => x.Id)", "SQLAOT007")]
+    [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(x => x.Name.Length)", "SQLAOT007")]
+    [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(x => x.Id + 1)", "SQLAOT007")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\").Returning(\"Name\", \"Id\")", "SQLAOT007")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\", \" \")", "SQLAOT007")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(new string[0])", "SQLAOT007")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(Array.Empty<string>())", "SQLAOT007")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning((string[])null)", "SQLAOT007")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning([\"Id\", \"Id\"])", "SQLAOT007")]
+    [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(x => x.Name).Returning(x => x.Name)", "SQLAOT007")]
+    [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(x => x.Name, x => x.DisplayName)", "SQLAOT007")]
+    [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(x => x.Hidden)", "SQLAOT001")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Hidden, x => x.Id)", "SQLAOT001")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\", \"Id\").Returning(\"Name\")", "SQLAOT007")]
+    [Arguments("new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache()).CreateUpdate<User>().Set(x => x.Name, \"Ada\").AllowAllRows().Returning(x => x.Id)", "SQLAOT007")]
+    [Arguments("new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache()).CreateDelete<User>().AllowAllRows().Returning(x => x.Id)", "SQLAOT007")]
+    [Arguments("new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache()).CreateInsert<User>().Value(x => x.Name, \"Ada\").Returning(x => x.Id)", "SQLAOT007")]
+    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, (SortDirection)999)", "SQLAOT008")]
+    [Arguments("q.CreateSelect().OrderBy(\"Id\", (SortDirection)(-1))", "SQLAOT008")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Hidden])", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new int[0])", "SQLAOT002")]
@@ -81,6 +110,17 @@ public sealed class QueryAnalyzerTests
     /// <param name="query">The query expression to analyze.</param>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Equal, DBNull.Value)")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.NotEqual, DBNull.Value)")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNull, DBNull.Value)")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNotNull, DBNull.Value)")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (int[])[1, 2])")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").AllowAllRows().Returning(x => x.Id).Returning(x => x.Name)")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\", \"Name\")")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning([\"Id\", \"Name\"])")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\", \"id\")")]
+    [Arguments("new SelectQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache()).CreateDelete<User>().AllowAllRows().Returning(x => x.Id)")]
+    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, SortDirection.Descending)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new[] { 1, 2 })")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, 1, 2)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Equal, null)")]
@@ -139,6 +179,23 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostics.Length).IsEqualTo(0);
     }
 
+    /// <summary>Checks unknown returning lists, spread elements, and directions are left to runtime validation.</summary>
+    /// <param name="query">The expression to analyze.</param>
+    /// <param name="parameter">The unknown runtime input.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(columns)", "string[] columns")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(name, \"Id\")", "string name")]
+    [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning([..columns, \"Id\"])", "string[] columns")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (int[])[..values])", "int[] values")]
+    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, direction)", "SortDirection direction")]
+    [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(properties)", "System.Linq.Expressions.Expression<Func<User, object>>[] properties")]
+    public async Task UnknownReturningAndOrderingInputsDoNotProduceWarnings(string query, string parameter)
+    {
+        var diagnostics = await Analyze(query, parameter);
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+    }
+
     /// <summary>
     /// Checks diagnostic locations and actionable messages.
     /// </summary>
@@ -151,6 +208,23 @@ public sealed class QueryAnalyzerTests
         await Assert.That(unmapped.GetMessage()).IsEqualTo("Property 'Hidden' is marked NotMapped");
         var absolute = (await Analyze("q.CreateSelect<User>().Select(x => new { Value = Math.Abs(x.Id) })")).Single();
         await Assert.That(absolute.GetMessage().Contains("consider widening the operand")).IsTrue();
+    }
+
+    /// <summary>Checks write and ordering diagnostics point at the invalid fluent call or argument.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ReturningAndOrderingDiagnosticsExplainTheInvalidInput()
+    {
+        var query = "q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\").Returning(\"Id\")";
+        var returning = (await Analyze(query)).Single();
+        await Assert.That(returning.Id).IsEqualTo("SQLAOT007");
+        await Assert.That(returning.Location.SourceTree!.GetText().ToString(returning.Location.SourceSpan)).IsEqualTo(query);
+        await Assert.That(returning.GetMessage()).IsEqualTo("Duplicate RETURNING column 'Id'");
+        var direction = (await Analyze("q.CreateSelect<User>().OrderBy(x => x.Id, (SortDirection)999)")).Single();
+        await Assert.That(direction.Id).IsEqualTo("SQLAOT008");
+        await Assert.That(direction.Location.SourceTree!.GetText().ToString(direction.Location.SourceSpan))
+            .IsEqualTo("(SortDirection)999");
+        await Assert.That(direction.GetMessage()).IsEqualTo("Unknown sort direction; use Ascending or Descending");
     }
 
     /// <summary>Gets or sets the Analyze value.</summary>
@@ -177,6 +251,7 @@ public sealed class QueryAnalyzerTests
                 public int? Optional { get; set; }
                 public Guid Key { get; set; }
                 [Column("display_name")] public string Name { get; set; } = "";
+                [Column("display_name")] public string DisplayName { get; set; } = "";
                 [NotMapped] public int Hidden { get; set; }
             }
             public sealed class Department { public int Id { get; set; } public Guid Key { get; set; } }

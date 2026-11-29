@@ -118,6 +118,14 @@ internal sealed class TypedDeleteQueryBuilder<
     {
         return this.state.State.Context.BuildDelete(
             this.state.State.ValidateFilteredWrite(),
-            this.state.State.Conditions.Terms.ToArray());
+            this.state.State.Conditions.Terms.ToArray(),
+            this.state.State.Returning);
+    }
+
+    /// <inheritdoc />
+    public IDeleteReadyQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties)
+    {
+        this.state.AddReturning(properties);
+        return this;
     }
 }

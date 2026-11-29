@@ -27,9 +27,13 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor Join = Rule("SQLAOT006", "Invalid join or correlation", "{0}");
 
+    private static readonly DiagnosticDescriptor Returning = Rule("SQLAOT007", "Invalid RETURNING clause", "{0}");
+
+    private static readonly DiagnosticDescriptor Ordering = Rule("SQLAOT008", "Invalid sort direction", "Unknown sort direction; use Ascending or Descending");
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join);
+        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -63,6 +67,8 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         AnalyzeProjection(context, syntax, invocation.TargetMethod);
         AnalyzeSubquery(context, invocation);
         AnalyzeJoin(context, syntax, invocation);
+        AnalyzeReturning(context, invocation);
+        AnalyzeOrdering(context, invocation);
         if ((invocation.TargetMethod.Name == "Build" && invocation.TargetMethod.ContainingType.Name != "IProjectedSelectQueryBuilder")
             || (invocation.TargetMethod.Name == "Select"
                 && invocation.TargetMethod.Parameters.Any(parameter => parameter.Name == "projection")))
@@ -102,8 +108,14 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     {
         foreach (var argument in syntax.ArgumentList.Arguments)
         {
-            if (context.SemanticModel.GetOperation(argument, context.CancellationToken) is not IArgumentOperation { Parameter: { } parameter }
-                || !IsExpressionParameter(parameter.Type))
+            var parameter = (context.SemanticModel.GetOperation(argument, context.CancellationToken) as IArgumentOperation)?.Parameter;
+            if (parameter is null
+                && context.SemanticModel.GetSymbolInfo(syntax, context.CancellationToken).Symbol is IMethodSymbol method)
+            {
+                parameter = method.Parameters.LastOrDefault(candidate => candidate.IsParams && IsExpressionParameter(candidate.Type));
+            }
+
+            if (parameter is null || !IsExpressionParameter(parameter.Type))
             {
                 continue;
             }
@@ -207,7 +219,18 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     /// <param name="argument">The argument value.</param>
     /// <returns>The operation result.</returns>
     private static bool IsNull(IArgumentOperation? argument) =>
-        argument is null || Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: null };
+        argument is null || IsNullValue(argument.Value);
+
+    private static bool IsNullValue(IOperation value)
+    {
+        value = Unwrap(value);
+        return value.ConstantValue is { HasValue: true, Value: null }
+            || IsDatabaseNullValue(value);
+    }
+
+    private static bool IsDatabaseNullValue(IOperation value) =>
+        Unwrap(value) is IFieldReferenceOperation { Field.Name: "Value" } field
+        && field.Field.ContainingType.ToDisplayString() == "System.DBNull";
 
     /// <summary>Gets or sets the ConstantInt value.</summary>
     /// <param name="value">The value value.</param>

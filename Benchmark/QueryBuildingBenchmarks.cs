@@ -34,6 +34,13 @@ public class QueryBuildingBenchmarks
         .Select(index => $"Column{index}")
         .ToArray();
 
+    private static readonly int[][] InValues =
+    [
+        Enumerable.Range(1, 1).ToArray(),
+        Enumerable.Range(1, 16).ToArray(),
+        Enumerable.Range(1, 256).ToArray(),
+    ];
+
     private SelectQueryBuilder queries = null!;
 
     private int nextValue;
@@ -63,6 +70,13 @@ public class QueryBuildingBenchmarks
         this.queries = new SelectQueryBuilder(new SqliteDialect(), cache);
         this.SimpleSelect();
         this.CorrelatedSelect();
+        foreach (var values in InValues)
+        {
+            this.InSelect(values.Length);
+        }
+
+        this.UpdateReturning();
+        this.DeleteReturning();
         this.nextValue = 0;
         this.nextColumn = 0;
         this.nextColdColumn = 0;
@@ -94,6 +108,45 @@ public class QueryBuildingBenchmarks
             .OrderBy(user => user.Id)
             .Build();
     }
+
+    /// <summary>Builds an IN query with a preallocated input list to measure parameter-count scaling.</summary>
+    /// <param name="count">The number of values in the IN list.</param>
+    /// <returns>The built query.</returns>
+    [Benchmark]
+    [Arguments(1)]
+    [Arguments(16)]
+    [Arguments(256)]
+    public IBuiltQuery InSelect(int count)
+    {
+        var values = count switch
+        {
+            1 => InValues[0],
+            16 => InValues[1],
+            256 => InValues[2],
+            _ => throw new ArgumentOutOfRangeException(nameof(count)),
+        };
+        return this.queries.CreateSelect<User>()
+            .Select(user => user.Id, user => user.Name)
+            .Where(user => user.Id, WhereOperator.In, values)
+            .Build();
+    }
+
+    /// <summary>Builds a filtered UPDATE with returned columns and changing parameters.</summary>
+    /// <returns>The built query.</returns>
+    [Benchmark]
+    public IBuiltQuery UpdateReturning() => this.queries.CreateUpdate<User>()
+        .Set(user => user.Name, "Changed")
+        .Where(user => user.Id, WhereOperator.Equal, this.NextValue())
+        .Returning(user => user.Id, user => user.Name)
+        .Build();
+
+    /// <summary>Builds a filtered DELETE with returned columns and changing parameters.</summary>
+    /// <returns>The built query.</returns>
+    [Benchmark]
+    public IBuiltQuery DeleteReturning() => this.queries.CreateDelete<User>()
+        .Where(user => user.Id, WhereOperator.Equal, this.NextValue())
+        .Returning(user => user.Id, user => user.Name)
+        .Build();
 
     /// <summary>Cycles through more query shapes than a bounded cache can hold.</summary>
     /// <returns>The built query.</returns>

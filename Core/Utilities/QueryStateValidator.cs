@@ -58,6 +58,11 @@ internal static class QueryStateValidator
             {
                 ValidateGroupedArithmetic(arithmetic, query.GroupBy);
             }
+
+            if (grouped && expression is { SubqueryCorrelated: true, Subquery: { } subquery })
+            {
+                ValidateGroupedCorrelation(subquery.Conditions, query);
+            }
         }
 
         if (grouped && query.OrderBy.Any(order => !query.GroupBy.Contains(order.Column)))
@@ -69,6 +74,31 @@ internal static class QueryStateValidator
             { Expression: { Aggregate: null, Column: { } column } } && !query.GroupBy.Contains(column)))
         {
             throw new InvalidOperationException("Every non-aggregate HAVING column must appear in GROUP BY.");
+        }
+    }
+
+    private static void ValidateGroupedCorrelation(WhereTerm[] terms, QueryState outer)
+    {
+        foreach (var term in terms)
+        {
+            if (term.Predicate is WherePredicateGroup group)
+            {
+                ValidateGroupedCorrelation(group.Terms, outer);
+            }
+            else if (term.Predicate is WhereColumnsPredicate columns)
+            {
+                ValidateColumn(columns.Left);
+                ValidateColumn(columns.Right);
+            }
+        }
+
+        void ValidateColumn(ColumnReference column)
+        {
+            if (column.Alias == outer.Alias && !outer.GroupBy.Contains(column))
+            {
+                throw new InvalidOperationException(
+                    "Every outer column referenced by a correlated scalar projection must appear in GROUP BY.");
+            }
         }
     }
 

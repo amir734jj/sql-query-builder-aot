@@ -4,11 +4,262 @@ namespace Core.Tests;
 
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 
 public sealed partial class SelectQueryBuilderTests
 {
+    /// <summary>Checks returning lists and their order distinguish cached SQL while values stay per-query.</summary>
+    /// <param name="update">Whether to build UPDATE instead of DELETE.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task WriteReturningListsHaveDistinctCacheShapes(bool update)
+    {
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(100));
+        IBuiltQuery plain;
+        IBuiltQuery idOnly;
+        IBuiltQuery both;
+        IBuiltQuery reversed;
+        IBuiltQuery repeated;
+        if (update)
+        {
+            var builder = factory.CreateUpdate().Table("Users").Set("Name", "Changed")
+                .Where("Id", WhereOperator.Equal, 1);
+            plain = builder.Build();
+            idOnly = builder.Returning("Id").Build();
+            both = builder.Returning("Name").Build();
+            reversed = factory.CreateUpdate().Table("Users").Set("Name", "Other")
+                .Where("Id", WhereOperator.Equal, 2).Returning("Name", "Id").Build();
+            repeated = factory.CreateUpdate().Table("Users").Set("Name", "Again")
+                .Where("Id", WhereOperator.Equal, 3).Returning("Id", "Name").Build();
+        }
+        else
+        {
+            var builder = factory.CreateDelete().From("Users").Where("Id", WhereOperator.Equal, 1);
+            plain = builder.Build();
+            idOnly = builder.Returning("Id").Build();
+            both = builder.Returning("Name").Build();
+            reversed = factory.CreateDelete().From("Users").Where("Id", WhereOperator.Equal, 2)
+                .Returning("Name", "Id").Build();
+            repeated = factory.CreateDelete().From("Users").Where("Id", WhereOperator.Equal, 3)
+                .Returning("Id", "Name").Build();
+        }
+
+        await Assert.That(idOnly.Sql).IsEqualTo(plain.Sql + " RETURNING \"Id\"");
+        await Assert.That(both.Sql).IsEqualTo(plain.Sql + " RETURNING \"Id\", \"Name\"");
+        await Assert.That(reversed.Sql).IsEqualTo(plain.Sql + " RETURNING \"Name\", \"Id\"");
+        await Assert.That(repeated.Sql).IsEqualTo(both.Sql);
+        await Assert.That(ReferenceEquals(repeated.Sql, both.Sql)).IsTrue();
+        await Assert.That(both.Parameters[both.Parameters.Count - 1].Value).IsEqualTo(1);
+        await Assert.That(reversed.Parameters[reversed.Parameters.Count - 1].Value).IsEqualTo(2);
+        await Assert.That(repeated.Parameters[repeated.Parameters.Count - 1].Value).IsEqualTo(3);
+    }
+
+    /// <summary>Checks returned updated and deleted values, mapped identifiers, snapshots, and cache hits.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <param name="cached">Whether to reuse SQL through a cache.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task UpdateAndDeleteReturningExecuteMappedRows(bool typed, bool cached)
+    {
+        IQueryCache cache = cached ? new LruQueryCache(100) : new NoCacheQueryCache();
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        await using var connection = CreateMappedWriteDatabase();
+        await using var command = connection.CreateCommand();
+        foreach (var id in new[] { 7, 9 })
+        {
+            IBuiltQuery update;
+            IBuiltQuery snapshot;
+            IBuiltQuery delete;
+            if (typed)
+            {
+                var updating = factory.CreateUpdate<MappedRow>().Set(row => row.Name, $"Changed {id}")
+                    .Where(group => group.Where(row => row.Id, WhereOperator.Equal, id));
+                snapshot = updating.Build();
+                update = updating.Returning(row => row.Id).Returning(row => row.Name).Build();
+                delete = factory.CreateDelete<MappedRow>().Where(row => row.Id, WhereOperator.Equal, id)
+                    .Returning(row => row.Id, row => row.Name).Build();
+            }
+            else
+            {
+                var updating = factory.CreateUpdate().Table("mapped\"rows").Set("display\"name", $"Changed {id}")
+                    .Where(group => group.Where("row_id", WhereOperator.Equal, id));
+                snapshot = updating.Build();
+                update = updating.Returning("row_id").Returning("display\"name").Build();
+                delete = factory.CreateDelete().From("mapped\"rows").Where("row_id", WhereOperator.Equal, id)
+                    .Returning("row_id", "display\"name").Build();
+            }
+
+            await Assert.That(snapshot.Sql).IsEqualTo(
+                "UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = @p0 WHERE (\"row_id\" = @p1)");
+            await Assert.That(update.Sql).IsEqualTo(
+                snapshot.Sql + " RETURNING \"row_id\", \"display\"\"name\"");
+            await Assert.That(delete.Sql).IsEqualTo(
+                "DELETE FROM \"mapped\"\"rows\" WHERE \"row_id\" = @p0 RETURNING \"row_id\", \"display\"\"name\"");
+            await Assert.That(update.Parameters.Count).IsEqualTo(2);
+            await Assert.That(update.Parameters[0].Value).IsEqualTo($"Changed {id}");
+            await Assert.That(update.Parameters[1].Value).IsEqualTo(id);
+            await Assert.That(delete.Parameters.Count).IsEqualTo(1);
+            await Assert.That(delete.Parameters[0].Value).IsEqualTo(id);
+            await Assert.That(update.ToString()).IsEqualTo(
+                $"UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = 'Changed {id}' WHERE (\"row_id\" = {id}) RETURNING \"row_id\", \"display\"\"name\"");
+            foreach (var query in new[] { update, delete })
+            {
+                SetQuery(command, query);
+                await using var reader = await command.ExecuteReaderAsync();
+                await Assert.That(reader.Read()).IsTrue();
+                await Assert.That(reader.GetInt32(0)).IsEqualTo(id);
+                await Assert.That(reader.GetString(1)).IsEqualTo($"Changed {id}");
+                await Assert.That(reader.Read()).IsFalse();
+            }
+
+            SetQuery(command, delete);
+            await using var empty = await command.ExecuteReaderAsync();
+            await Assert.That(empty.Read()).IsFalse();
+        }
+
+        command.CommandText = "SELECT row_id FROM \"mapped\"\"rows\"";
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(8);
+    }
+
+    /// <summary>Checks returning-column validation is atomic and does not bypass write safeguards.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task WriteReturningValidatesColumnsAndPreservesSafety()
+    {
+        var update = Queries.CreateUpdate<MappedRow>().Set(row => row.Name, "Changed")
+            .Where(row => row.Id, WhereOperator.Equal, 7).Returning(row => row.Id);
+        var delete = Queries.CreateDelete<MappedRow>().Where(row => row.Id, WhereOperator.Equal, 7)
+            .Returning(row => row.Id);
+        var snapshot = update.Build();
+        await Assert.That(() => update.Returning(row => row.Name, row => row.Id)).Throws<ArgumentException>();
+        await Assert.That(() => delete.Returning(row => row.Name, row => row.Id)).Throws<ArgumentException>();
+        await Assert.That(() => update.Returning(row => row.Name, row => row.Ignored)).Throws<ArgumentException>();
+        await Assert.That(() => delete.Returning(row => row.Name, row => row.Ignored)).Throws<ArgumentException>();
+        await Assert.That(() => update.Returning()).Throws<ArgumentException>();
+        await Assert.That(() => delete.Returning(null!)).Throws<ArgumentNullException>();
+        await Assert.That(update.Build().Sql).IsEqualTo(snapshot.Sql);
+        await Assert.That(delete.Build().Sql).IsEqualTo(
+            "DELETE FROM \"mapped\"\"rows\" WHERE \"row_id\" = @p0 RETURNING \"row_id\"");
+        await Assert.That(update.Returning(row => row.Name).Build().Sql).IsEqualTo(
+            snapshot.Sql + ", \"display\"\"name\"");
+
+        var namedUpdate = Queries.CreateUpdate().Table("Users").Set("Name", "Changed")
+            .Where("Id", WhereOperator.Equal, 1).Returning("Id");
+        var namedDelete = Queries.CreateDelete().From("Users").Where("Id", WhereOperator.Equal, 1).Returning("Id");
+        foreach (var invalid in new[] { new[] { "Name", "Id" }, new[] { "Name", " " }, new string[] { null! }, Array.Empty<string>() })
+        {
+            await Assert.That(() => namedUpdate.Returning(invalid)).Throws<ArgumentException>();
+            await Assert.That(() => namedDelete.Returning(invalid)).Throws<ArgumentException>();
+        }
+
+        await Assert.That(namedUpdate.Build().Sql).IsEqualTo(
+            "UPDATE \"Users\" SET \"Name\" = @p0 WHERE \"Id\" = @p1 RETURNING \"Id\"");
+        await Assert.That(namedDelete.Build().Sql).IsEqualTo(
+            "DELETE FROM \"Users\" WHERE \"Id\" = @p0 RETURNING \"Id\"");
+        await Assert.That(typeof(IUpdateAssignmentsQueryBuilder<MappedRow>).GetMethod("Returning")).IsNull();
+        await Assert.That(typeof(IDeleteQueryBuilder<MappedRow>).GetMethod("Returning")).IsNull();
+        await Assert.That(() => ((IUpdateReadyQueryBuilder<MappedRow>)Queries.CreateUpdate<MappedRow>()
+            .Set(row => row.Name, "Changed")).Returning(row => row.Id)).Throws<InvalidOperationException>();
+        await Assert.That(() => ((IDeleteReadyQueryBuilder<MappedRow>)Queries.CreateDelete<MappedRow>())
+            .Returning(row => row.Id)).Throws<InvalidOperationException>();
+    }
+
+    /// <summary>Checks explicit all-row writes can return multiple rows without a WHERE clause.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AllRowWritesCanReturnMultipleRows(bool typed)
+    {
+        var update = typed
+            ? Queries.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").AllowAllRows()
+                .Returning(row => row.Id, row => row.Name).Build()
+            : Queries.CreateUpdate().Table("PlainRow").Set("Name", "Changed").AllowAllRows()
+                .Returning("Id", "Name").Build();
+        var delete = typed
+            ? Queries.CreateDelete<PlainRow>().AllowAllRows().Returning(row => row.Id, row => row.Name).Build()
+            : Queries.CreateDelete().From("PlainRow").AllowAllRows().Returning("Id", "Name").Build();
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE PlainRow (Id INTEGER, Name TEXT); INSERT INTO PlainRow VALUES (1, 'Ada'), (2, 'Grace')";
+        command.ExecuteNonQuery();
+        foreach (var query in new[] { update, delete })
+        {
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var ids = new List<int>();
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt32(0));
+                await Assert.That(reader.GetString(1)).IsEqualTo("Changed");
+            }
+
+            ids.Sort();
+            await Assert.That(string.Join(",", ids)).IsEqualTo("1,2");
+        }
+
+        command.CommandText = "SELECT COUNT(*) FROM PlainRow";
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(0);
+    }
+
+    /// <summary>Checks database-null write filters preserve assignments and affect only matching rows.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DatabaseNullWriteFiltersExecuteWithContiguousParameters(bool typed)
+    {
+        var update = typed
+            ? Queries.CreateUpdate<NullableUserRow>().Set(user => user.DepartmentId, 20)
+                .Where(group => group.Where(user => user.DepartmentId, WhereOperator.Equal, DBNull.Value)
+                    .AndWhere(user => user.Id, WhereOperator.GreaterThan, 2)).Build()
+            : Queries.CreateUpdate().Table("Users").Set("department_id", 20)
+                .Where(group => group.Where("department_id", WhereOperator.Equal, DBNull.Value)
+                    .AndWhere("Id", WhereOperator.GreaterThan, 2)).Build();
+        var delete = typed
+            ? Queries.CreateDelete<NullableUserRow>()
+                .Where(group => group.Where(user => user.DepartmentId, WhereOperator.NotEqual, DBNull.Value)
+                    .AndWhere(user => user.Id, WhereOperator.GreaterThan, 2)).Build()
+            : Queries.CreateDelete().From("Users")
+                .Where(group => group.Where("department_id", WhereOperator.NotEqual, DBNull.Value)
+                    .AndWhere("Id", WhereOperator.GreaterThan, 2)).Build();
+        await Assert.That(update.Sql).IsEqualTo(
+            "UPDATE \"Users\" SET \"department_id\" = @p0 WHERE (\"department_id\" IS NULL AND \"Id\" > @p1)");
+        await Assert.That(delete.Sql).IsEqualTo(
+            "DELETE FROM \"Users\" WHERE (\"department_id\" IS NOT NULL AND \"Id\" > @p0)");
+        await Assert.That(update.Parameters.Count).IsEqualTo(2);
+        await Assert.That(update.Parameters[0].Value).IsEqualTo(20);
+        await Assert.That(update.Parameters[1].Value).IsEqualTo(2);
+        await Assert.That(delete.Parameters.Count).IsEqualTo(1);
+        await Assert.That(delete.Parameters[0].Value).IsEqualTo(2);
+
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'NullKey')";
+        command.ExecuteNonQuery();
+        SetQuery(command, delete);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(0);
+        SetQuery(command, update);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
+        command.CommandText = "SELECT department_id FROM Users WHERE Id = 3";
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(20);
+        SetQuery(command, delete);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
+        command.CommandText = "SELECT COUNT(*) FROM Users";
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(2);
+    }
+
     /// <summary>Gets or sets the WritesCombineGroupedFiltersAndOrPredicates value.</summary>
     /// <param name="typed">The typed value.</param>
     /// <returns>The operation result.</returns>

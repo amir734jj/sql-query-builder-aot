@@ -149,6 +149,13 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder, IUpdateSet
             throw new InvalidOperationException("UPDATE requires at least one SET assignment.");
         }
 
-        return this.state.Context.BuildUpdate(table, this.assignments, this.state.Conditions.Terms.ToArray());
+        return this.state.Context.BuildUpdate(table, this.assignments, this.state.Conditions.Terms.ToArray(), this.state.Returning);
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder Returning(params string[] columns)
+    {
+        this.state.AddReturning(columns);
+        return this;
     }
 }

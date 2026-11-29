@@ -52,15 +52,7 @@ internal static class WriteQueryRenderer
             sql.Append(')');
         }
 
-        if (returning.Count > 0)
-        {
-            if (dialect is not IInsertReturningDialect)
-            {
-                throw new NotSupportedException("The SQL dialect does not support INSERT RETURNING.");
-            }
-
-            sql.Append(" RETURNING ").AppendJoin(", ", returning.Select(dialect.QuoteIdentifier));
-        }
+        AppendReturning(sql, returning, dialect, dialect is IInsertReturningDialect, "INSERT");
 
         return new BuiltQuery(sql.ToString(), parameters);
     }
@@ -72,11 +64,13 @@ internal static class WriteQueryRenderer
     /// <param name="table">The table value.</param>
     /// <param name="assignments">The assignments value.</param>
     /// <param name="conditions">The conditions value.</param>
+    /// <param name="returning">The returning columns.</param>
     /// <param name="dialect">The dialect value.</param>
     internal static BuiltQuery Update(
         string table,
         IReadOnlyList<(string Column, object? Value)> assignments,
         WhereTerm[] conditions,
+        IReadOnlyList<string> returning,
         ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
@@ -93,7 +87,7 @@ internal static class WriteQueryRenderer
             QueryRenderer.AppendParameter(sql, parameters, assignments[index].Value, dialect);
         }
 
-        return Finish(sql, parameters, table, conditions, dialect);
+        return Finish(sql, parameters, table, conditions, returning, dialect, dialect is IUpdateReturningDialect, "UPDATE");
     }
 
     /// <summary>
@@ -102,11 +96,20 @@ internal static class WriteQueryRenderer
     /// <returns>The operation result.</returns>
     /// <param name="table">The table value.</param>
     /// <param name="conditions">The conditions value.</param>
+    /// <param name="returning">The returning columns.</param>
     /// <param name="dialect">The dialect value.</param>
-    internal static BuiltQuery Delete(string table, WhereTerm[] conditions, ISqlDialect dialect)
+    internal static BuiltQuery Delete(string table, WhereTerm[] conditions, IReadOnlyList<string> returning, ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
-        return Finish(new StringBuilder("DELETE FROM ").Append(dialect.QuoteIdentifier(table)), [], table, conditions, dialect);
+        return Finish(
+            new StringBuilder("DELETE FROM ").Append(dialect.QuoteIdentifier(table)),
+            [],
+            table,
+            conditions,
+            returning,
+            dialect,
+            dialect is IDeleteReturningDialect,
+            "DELETE");
     }
 
     /// <summary>
@@ -116,17 +119,40 @@ internal static class WriteQueryRenderer
     /// <param name="parameters">The parameters value.</param>
     /// <param name="table">The table value.</param>
     /// <param name="conditions">The conditions value.</param>
+    /// <param name="returning">The returning columns.</param>
     /// <param name="dialect">The dialect value.</param>
+    /// <param name="supportsReturning">Whether the dialect supports this statement's RETURNING clause.</param>
+    /// <param name="statement">The statement kind.</param>
     /// <returns>The operation result.</returns>
     private static BuiltQuery Finish(
         StringBuilder sql,
         List<QueryParameter> parameters,
         string table,
         WhereTerm[] conditions,
-        ISqlDialect dialect)
+        IReadOnlyList<string> returning,
+        ISqlDialect dialect,
+        bool supportsReturning,
+        string statement)
     {
         var context = new QueryState(table, table, false, false, [], [], conditions, [], [], []);
         QueryRenderer.AppendClause(sql, parameters, context, " WHERE ", conditions, dialect);
+        AppendReturning(sql, returning, dialect, supportsReturning, statement);
         return new BuiltQuery(sql.ToString(), parameters);
+    }
+
+    private static void AppendReturning(
+        StringBuilder sql, IReadOnlyList<string> returning, ISqlDialect dialect, bool supported, string statement)
+    {
+        if (returning.Count == 0)
+        {
+            return;
+        }
+
+        if (!supported)
+        {
+            throw new NotSupportedException($"The SQL dialect does not support {statement} RETURNING.");
+        }
+
+        sql.Append(" RETURNING ").AppendJoin(", ", returning.Select(dialect.QuoteIdentifier));
     }
 }

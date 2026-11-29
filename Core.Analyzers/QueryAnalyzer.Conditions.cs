@@ -48,7 +48,9 @@ public sealed partial class QueryAnalyzer
         {
             error = "BETWEEN requires non-null lower and upper bounds";
         }
-        else if (op != 8 && upper is not null && Unwrap(upper.Value).ConstantValue is { HasValue: true, Value: not null })
+        else if (op != 8 && upper is not null
+            && (Unwrap(upper.Value).ConstantValue is { HasValue: true, Value: not null }
+                || IsDatabaseNullValue(upper.Value)))
         {
             error = "An upper bound is only allowed with BETWEEN";
         }
@@ -67,7 +69,7 @@ public sealed partial class QueryAnalyzer
         }
         else if (op == 7 && value is not null && IsInvalidInValue(value.Value))
         {
-            error = "IN requires a non-empty collection without null elements";
+            error = "IN requires a non-empty collection without null or DBNull.Value elements";
         }
 
         if (error is not null)
@@ -82,7 +84,7 @@ public sealed partial class QueryAnalyzer
     private static bool IsInvalidInValue(IOperation value)
     {
         value = Unwrap(value);
-        if (value.ConstantValue is { HasValue: true, Value: null } || value.Type?.SpecialType == SpecialType.System_String)
+        if (IsNullValue(value) || value.Type?.SpecialType == SpecialType.System_String)
         {
             return true;
         }
@@ -92,14 +94,19 @@ public sealed partial class QueryAnalyzer
             if (array.Initializer is { } initializer)
             {
                 return initializer.ElementValues.Length == 0
-                       || initializer.ElementValues.Any(element => Unwrap(element).ConstantValue is { HasValue: true, Value: null });
+                       || initializer.ElementValues.Any(IsNullValue);
             }
 
             return array.DimensionSizes.Length == 1 && ConstantInt(array.DimensionSizes[0]) == 0;
         }
 
+        if (value is ICollectionExpressionOperation collection)
+        {
+            return collection.Elements.Length == 0 || collection.Elements.Any(IsNullValue);
+        }
+
         if (value is IInvocationOperation { TargetMethod.Name: "Empty" } call
-            && call.TargetMethod.ContainingType.ToDisplayString() == "System.Array"
+            && call.TargetMethod.ContainingType.ToDisplayString() is "System.Array" or "System.Linq.Enumerable"
             && call.Arguments.Length == 0)
         {
             return true;
@@ -107,5 +114,15 @@ public sealed partial class QueryAnalyzer
 
         return value.Type is { IsSealed: true } type && type.SpecialType != SpecialType.System_Object
                                                      && !type.AllInterfaces.Any(item => item.ToDisplayString() == "System.Collections.IEnumerable");
+    }
+
+    private static void AnalyzeOrdering(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        if (invocation.TargetMethod.Name == "OrderBy"
+            && Argument(invocation, "direction") is { } direction
+            && ConstantInt(direction.Value) is < 0 or > 1)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Ordering, direction.Syntax.GetLocation()));
+        }
     }
 }

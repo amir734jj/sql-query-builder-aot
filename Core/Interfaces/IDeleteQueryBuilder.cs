@@ -88,6 +88,11 @@ public interface IDeleteFilterQueryBuilder
 /// </summary>
 public interface IDeleteReadyQueryBuilder : IDeleteFilterQueryBuilder
 {
+    /// <summary>Appends columns to return from deleted rows on a supported dialect.</summary>
+    /// <param name="columns">The mapped column names to return.</param>
+    /// <returns>The current query builder.</returns>
+    IDeleteReadyQueryBuilder Returning(params string[] columns);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>
@@ -192,6 +197,11 @@ public interface IDeleteFilterQueryBuilder<
 public interface IDeleteReadyQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDeleteFilterQueryBuilder<T>
 {
+    /// <summary>Appends properties to return from deleted rows on a supported dialect.</summary>
+    /// <param name="properties">Direct mapped properties to return.</param>
+    /// <returns>The current query builder.</returns>
+    IDeleteReadyQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>

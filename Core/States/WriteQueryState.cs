@@ -36,10 +36,21 @@ internal sealed class WriteQueryState
     /// </summary>
     internal WhereGroup Conditions { get; }
 
+    /// <summary>Gets the columns returned by the write.</summary>
+    internal List<string> Returning { get; } = [];
+
     /// <summary>
     /// Gets a value indicating whether a filter or explicit all-rows permission is present.
     /// </summary>
     internal bool HasFilterOrAllRows => this.Conditions.Terms.Count > 0 || this.allowAllRows;
+
+    /// <summary>Appends validated returning columns after a filter or all-rows permission.</summary>
+    /// <param name="columns">The columns to return.</param>
+    internal void AddReturning(string[] columns)
+    {
+        this.ValidateFilteredWrite();
+        ReturningColumns.Add(this.Returning, columns);
+    }
 
     /// <summary>
     /// Sets the target table for the write.

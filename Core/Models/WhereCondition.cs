@@ -41,6 +41,7 @@ internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Op
             Guard.NotNullOrWhiteSpace(expression.Column.Name);
         }
 
+        value = value is DBNull ? null : value;
         var keyword = @operator switch
         {
             WhereOperator.Equal => value is null ? "IS NULL" : "=",
@@ -81,7 +82,7 @@ internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Op
             var items = new List<object>();
             foreach (var item in sequence)
             {
-                if (item is null)
+                if (item is null or DBNull)
                 {
                     throw new ArgumentException("In does not accept null elements.", nameof(value));
                 }
@@ -98,6 +99,7 @@ internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Op
         }
         else if (@operator == WhereOperator.Between)
         {
+            upperBound = upperBound is DBNull ? null : upperBound;
             Guard.NotNull(value);
             Guard.NotNull(upperBound);
             values = [value, upperBound];

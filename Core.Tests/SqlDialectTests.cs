@@ -13,6 +13,50 @@ using SqlQueryBuilderAot.Interfaces;
 /// <summary>Gets or sets the SqlDialectTests value.</summary>
 public sealed class SqlDialectTests
 {
+    /// <summary>Checks PostgreSQL renders write RETURNING with both public APIs.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PostgreSqlSupportsUpdateAndDeleteReturning(bool typed)
+    {
+        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var update = typed
+            ? factory.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").Where(row => row.Id, WhereOperator.Equal, 1)
+                .Returning(row => row.Id, row => row.Name).Build()
+            : factory.CreateUpdate().Table("PlainRow").Set("Name", "Changed").Where("Id", WhereOperator.Equal, 1)
+                .Returning("Id", "Name").Build();
+        var delete = typed
+            ? factory.CreateDelete<PlainRow>().Where(row => row.Id, WhereOperator.Equal, 1).Returning(row => row.Id).Build()
+            : factory.CreateDelete().From("PlainRow").Where("Id", WhereOperator.Equal, 1).Returning("Id").Build();
+        await Assert.That(update.Sql).IsEqualTo(
+            "UPDATE \"PlainRow\" SET \"Name\" = @p0 WHERE \"Id\" = @p1 RETURNING \"Id\", \"Name\"");
+        await Assert.That(delete.Sql).IsEqualTo("DELETE FROM \"PlainRow\" WHERE \"Id\" = @p0 RETURNING \"Id\"");
+    }
+
+    /// <summary>Checks unsupported dialects reject write RETURNING without breaking ordinary writes.</summary>
+    /// <param name="mysql">Whether to use MySQL instead of a custom dialect.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task UnsupportedDialectsRejectUpdateAndDeleteReturning(bool mysql)
+    {
+        ISqlDialect dialect = mysql ? new MySqlDialect() : new CustomDialect();
+        var factory = new SelectQueryBuilder(dialect, new LruQueryCache());
+        var update = factory.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").AllowAllRows();
+        var delete = factory.CreateDelete().From("PlainRow").AllowAllRows();
+        await Assert.That(update.Build().Parameters.Count).IsEqualTo(1);
+        await Assert.That(delete.Build().Parameters.Count).IsEqualTo(0);
+        update.Returning(row => row.Id);
+        delete.Returning("Id");
+        await Assert.That(() => update.Build()).Throws<NotSupportedException>()
+            .WithMessage("The SQL dialect does not support UPDATE RETURNING.");
+        await Assert.That(() => delete.Build()).Throws<NotSupportedException>()
+            .WithMessage("The SQL dialect does not support DELETE RETURNING.");
+    }
+
     /// <summary>Gets or sets the MySqlMapsPortableColumnTypes value.</summary>
     /// <param name="type">The type value.</param>
     /// <param name="expected">The expected value.</param>

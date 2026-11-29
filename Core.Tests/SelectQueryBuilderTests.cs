@@ -65,6 +65,128 @@ public sealed partial class SelectQueryBuilderTests
         await Assert.That(query.Parameters[0].Name).IsEqualTo("@p0");
     }
 
+    /// <summary>Checks database-null comparisons against real SQLite rows.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <param name="cached">Whether to reuse cached SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task DatabaseNullComparisonsUseNullPredicates(bool typed, bool cached)
+    {
+        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
+        var queries = new SelectQueryBuilder(new SqliteDialect(), cache);
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO Users VALUES (3, NULL, 'NullKey')";
+        command.ExecuteNonQuery();
+        foreach (var (op, keyword, expected) in new[]
+        {
+            (WhereOperator.Equal, "IS NULL", "3"),
+            (WhereOperator.NotEqual, "IS NOT NULL", "1,2"),
+        })
+        {
+            foreach (var value in new object?[] { null, DBNull.Value })
+            {
+                var query = typed
+                    ? queries.CreateSelect<NullableUserRow>().Select([user => user.Id])
+                        .Where(user => user.DepartmentId, op, value).OrderBy(user => user.Id).Build()
+                    : queries.CreateSelect().Select("Id").From("Users")
+                        .Where("department_id", op, value).OrderBy("Id").Build();
+                await Assert.That(query.Sql).IsEqualTo(
+                    $"SELECT \"Id\" FROM \"Users\" WHERE \"department_id\" {keyword} ORDER BY \"Id\" ASC");
+                await Assert.That(query.Parameters.Count).IsEqualTo(0);
+                SetQuery(command, query);
+                await using var reader = await command.ExecuteReaderAsync();
+                var ids = new List<int>();
+                while (reader.Read())
+                {
+                    ids.Add(reader.GetInt32(0));
+                }
+
+                await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
+            }
+        }
+    }
+
+    /// <summary>Checks invalid database-null filters do not modify the builder.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task DatabaseNullValuesAreRejectedWhereNonNullValuesAreRequired()
+    {
+        var builder = Queries.CreateSelect().Select("Id").From("Users");
+        await Assert.That(() => builder.Where("Id", WhereOperator.In, new object[] { 1, DBNull.Value }))
+            .Throws<ArgumentException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.GreaterThan, DBNull.Value))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.Between, 1, DBNull.Value))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => builder.Where("Id", WhereOperator.Between, DBNull.Value, 2))
+            .Throws<ArgumentNullException>();
+        await Assert.That(builder.Where("Id", WhereOperator.Equal, 1).Build().Sql)
+            .IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
+    }
+
+    /// <summary>Checks a failed nested filter callback leaves no partial predicates behind.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RejectedNestedNullFiltersLeaveExistingConditionsUnchanged(bool typed)
+    {
+        IBuiltQuery query;
+        if (typed)
+        {
+            var builder = Queries.CreateSelect<NullableUserRow>().Select([user => user.Id])
+                .Where(user => user.Id, WhereOperator.Equal, 1);
+            await Assert.That(() => builder.OrWhere(group => group
+                .Where(user => user.Id, WhereOperator.Equal, 2)
+                .AndWhere(nested => nested.Where(user => user.Id, WhereOperator.In, new object[] { 3, DBNull.Value }))))
+                .Throws<ArgumentException>();
+            query = builder.AndWhere(user => user.DepartmentId, WhereOperator.IsNotNull, DBNull.Value).Build();
+        }
+        else
+        {
+            var builder = Queries.CreateSelect().Select("Id").From("Users")
+                .Where("Id", WhereOperator.Equal, 1);
+            await Assert.That(() => builder.OrWhere(group => group
+                .Where("Id", WhereOperator.Equal, 2)
+                .AndWhere(nested => nested.Where("Id", WhereOperator.In, new object[] { 3, DBNull.Value }))))
+                .Throws<ArgumentException>();
+            query = builder.AndWhere("department_id", WhereOperator.IsNotNull, DBNull.Value).Build();
+        }
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0 AND \"department_id\" IS NOT NULL");
+        await Assert.That(query.Parameters.Count).IsEqualTo(1);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(1);
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    /// <summary>Checks a rejected column list leaves existing selections unchanged.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task InvalidStringSelectionsDoNotModifyTheBuilder()
+    {
+        var builder = Queries.CreateSelect().Select("Id").From("Users");
+        foreach (var invalid in new string[] { null!, string.Empty, " " })
+        {
+            await Assert.That(() => builder.Select("Name", invalid)).Throws<ArgumentException>();
+        }
+
+        await Assert.That(builder.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
+        await Assert.That(builder.Select("Name").Build().Sql).IsEqualTo("SELECT \"Id\", \"Name\" FROM \"Users\"");
+    }
+
     /// <summary>Gets or sets the InvalidSelectionsAreRejected value.</summary>
     /// <returns>The operation result.</returns>
     [Test]

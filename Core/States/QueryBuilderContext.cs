@@ -68,33 +68,36 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <param name="table">The table value.</param>
     /// <param name="assignments">The assignments value.</param>
     /// <param name="conditions">The conditions value.</param>
+    /// <param name="returning">The returning columns.</param>
     /// <returns>The operation result.</returns>
-    internal IBuiltQuery BuildUpdate(string table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions)
+    internal IBuiltQuery BuildUpdate(
+        string table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         var shape = this.CreateKey("update");
         if (shape is null)
         {
-            return WriteQueryRenderer.Update(table, assignments, conditions, this.Dialect);
+            return WriteQueryRenderer.Update(table, assignments, conditions, returning, this.Dialect);
         }
 
-        shape.Update(table, assignments, conditions);
-        return this.Build(shape, () => WriteQueryRenderer.Update(table, assignments, conditions, this.Dialect));
+        shape.Update(table, assignments, conditions, returning);
+        return this.Build(shape, () => WriteQueryRenderer.Update(table, assignments, conditions, returning, this.Dialect));
     }
 
     /// <summary>Gets or sets the BuildDelete value.</summary>
     /// <param name="table">The table value.</param>
     /// <param name="conditions">The conditions value.</param>
+    /// <param name="returning">The returning columns.</param>
     /// <returns>The operation result.</returns>
-    internal IBuiltQuery BuildDelete(string table, WhereTerm[] conditions)
+    internal IBuiltQuery BuildDelete(string table, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         var shape = this.CreateKey("delete");
         if (shape is null)
         {
-            return WriteQueryRenderer.Delete(table, conditions, this.Dialect);
+            return WriteQueryRenderer.Delete(table, conditions, returning, this.Dialect);
         }
 
-        shape.Delete(table, conditions);
-        return this.Build(shape, () => WriteQueryRenderer.Delete(table, conditions, this.Dialect));
+        shape.Delete(table, conditions, returning);
+        return this.Build(shape, () => WriteQueryRenderer.Delete(table, conditions, returning, this.Dialect));
     }
 
     /// <summary>Gets or sets the BuildCreateTable value.</summary>

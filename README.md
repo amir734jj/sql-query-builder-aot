@@ -33,7 +33,7 @@ A .NET Standard 2.1 SQL builder with Native AOT support.
 
 - Core targets **netstandard2.1**: .NET Core 3.0+ and .NET 5+,
   **not legacy .NET Framework**.
-- Native AOT compatibility is verified in a .NET 10 consumer.
+- Native AOT sample and test consumers target .NET 11.
 - Additional scalar types are supported when available in the runtime:
   - `DateOnly`
   - `TimeOnly`
@@ -323,8 +323,13 @@ xychart-beta vertical
 
 </details>
 
-To compare this library's cache strategies, including rotating and mixed
-hot/cold query shapes:
+Cache-strategy benchmarks cover:
+
+- Repeated SELECT and correlated EXISTS shapes.
+- IN lists with 1, 16, or 256 parameters; inputs are preallocated outside the timed work.
+- UPDATE and DELETE with RETURNING.
+- Rotating shapes and mixed hot/cold shapes.
+- Repeated shapes are warmed before measurement; these are not cold-start benchmarks.
 
 ```bash
 dotnet run -c Release --project Benchmark/Benchmark.csproj -- --filter '*QueryBuildingBenchmarks*'
@@ -383,11 +388,14 @@ Supported SELECT features:
 - `IsNotNull`
 
 - `Where` / `AndWhere` combine with AND; `OrWhere` adds OR.
-- Null equality becomes `IS NULL`; null inequality becomes `IS NOT NULL`.
-- `In` requires a non-empty collection without null elements.
+- Equality with `null` or `DBNull.Value` becomes `IS NULL`; inequality becomes `IS NOT NULL`.
+- `In` requires a non-empty collection without `null` or `DBNull.Value` elements.
+- Comparisons and `Between` bounds that require non-null values reject `DBNull.Value` too.
 - `Between` is inclusive; `Like` requires a string.
 - Repeated `OrderBy` calls append keys; ascending is the default.
 - `Distinct()` applies to the complete projection.
+- String-based `Select` rejects null, empty, or whitespace column names without
+  changing the existing selection.
 
 </details>
 
@@ -400,15 +408,24 @@ identifiable query errors:
 | ID | Checks |
 | --- | --- |
 | `SQLAOT001` | Properties marked `[NotMapped]` in model selectors. |
-| `SQLAOT002` | Invalid constant operators and condition values, such as an empty `IN` list or missing `BETWEEN` bound. |
+| `SQLAOT002` | Invalid operators and known condition values, including empty `IN` lists, null/`DBNull.Value` elements, and missing or database-null `BETWEEN` bounds. |
 | `SQLAOT003` | Unsupported projection expressions and duplicate projection aliases. |
 | `SQLAOT004` | Inline scalar and `IN` subqueries with an incorrect number of selected columns. |
 | `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queries. |
 | `SQLAOT006` | Invalid joins, correlations, and inline MySQL `FULL JOIN` calls. |
+| `SQLAOT007` | Empty/invalid RETURNING columns, duplicate mapped columns in a fluent chain, and inline MySQL RETURNING calls. |
+| `SQLAOT008` | Invalid constant sort directions. |
 
 For example, `Math.Abs(user.Id)` warns because it can overflow. Consider
 `Math.Abs((long)user.Id)` instead. Configure severity using standard
 `.editorconfig` settings, for example `dotnet_diagnostic.SQLAOT003.severity = error`.
+
+Examples caught before execution:
+
+- `.Returning("Id").Returning("Id")`: duplicate returning column.
+- `.Returning(user => user.Name.Length)`: not a direct mapped property.
+- `.Where(user => user.Id, WhereOperator.In, (object[])[1, DBNull.Value])`: null IN element.
+- `.OrderBy(user => user.Id, (SortDirection)999)`: invalid direction.
 
 - Checks directly visible expressions and simple fluent chains.
 - Does not execute callbacks, follow mutable builders, or validate the live database schema.
@@ -646,6 +663,7 @@ var totals = queries.CreateSelect<User>()
   the column must appear in `GroupBy`.
 - Counting a column excludes nulls.
 - Non-aggregate selected/ordered columns must appear in GROUP BY.
+- Outer columns used to correlate a scalar selection must also appear in GROUP BY.
 - Repeated HAVING conditions use AND.
 
 </details>
@@ -680,23 +698,25 @@ var multiRowInsert = queries.CreateInsert<User>()
 // VALUES (@p0, @p1), (@p2, @p3)
 ```
 
-- **UPDATE with WHERE**
+- **UPDATE with WHERE and RETURNING**
 
 ```csharp
 var update = queries.CreateUpdate<User>()
     .Set(user => user.Name, "Ada Lovelace")
     .Where(user => user.Id, WhereOperator.Equal, 1)
+    .Returning(user => user.Id, user => user.Name)
     .Build();
-// UPDATE "Users" SET "Name" = @p0 WHERE "Id" = @p1
+// UPDATE "Users" SET "Name" = @p0 WHERE "Id" = @p1 RETURNING "Id", "Name"
 ```
 
-- **DELETE with WHERE**
+- **DELETE with WHERE and RETURNING**
 
 ```csharp
 var delete = queries.CreateDelete<User>()
     .Where(user => user.Id, WhereOperator.Equal, 2)
+    .Returning(user => user.Id, user => user.Name)
     .Build();
-// DELETE FROM "Users" WHERE "Id" = @p0
+// DELETE FROM "Users" WHERE "Id" = @p0 RETURNING "Id", "Name"
 ```
 
 - **String targets:**
@@ -710,11 +730,20 @@ var delete = queries.CreateDelete<User>()
   Each row must match the insert columns.
 - **Fluent stages:** single-row and multi-row styles are separate. Columns precede
   rows; `Build` is exposed only after values are supplied.
-- **RETURNING:** comes after values. Retained earlier stages cannot mix styles or
+- **INSERT RETURNING:** comes after values. Retained earlier stages cannot mix styles or
   alter rows after `Returning`.
   - Supported by SQLite 3.35.0+ and PostgreSQL; execute as a query to read returned rows.
   - Not supported by MySQL.
   - Custom dialects can implement `IInsertReturningDialect` for the same syntax.
+- **UPDATE/DELETE RETURNING:** available after a filter or `AllowAllRows()`.
+  - UPDATE returns updated values; DELETE returns deleted values.
+  - SQLite 3.35.0+ and PostgreSQL are supported; MySQL throws `NotSupportedException`.
+  - Execute `Sql` with `Parameters` as a query to read the returned rows.
+  - String builders use `.Returning("Id", "Name")`; typed builders use mapped selectors.
+  - Repeated calls append columns; empty, invalid, and duplicate columns are rejected.
+  - Filters can still be added after `Returning`; write safety remains unchanged.
+  - Custom dialects opt in separately with `IUpdateReturningDialect` and
+    `IDeleteReturningDialect`.
 - **UPDATE/DELETE safety:** `Build` requires a filter or `AllowAllRows()`.
   `AllowAllRows()` preserves existing filters; callers remain responsible for
   predicates and transactions.
@@ -800,7 +829,7 @@ Use `new MySqlDialect()` for MySQL 8.0.13 or later.
 
 - Unsupported:
   - `FULL JOIN`
-  - `INSERT ... RETURNING`
+  - INSERT/UPDATE/DELETE `RETURNING`
   - Timezone-aware timestamps
   - Intervals
   - Keys on unbounded `TEXT` or `BLOB` (index prefixes are not supported)
@@ -848,5 +877,4 @@ Unsupported features:
 - Self/repeated joins
 - Schema-qualified identifiers
 - Upserts
-- UPDATE/DELETE RETURNING
 - OUTPUT

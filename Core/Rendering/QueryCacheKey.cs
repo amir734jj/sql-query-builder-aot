@@ -103,7 +103,9 @@ internal sealed class QueryCacheKey
     /// <param name="table">The target table.</param>
     /// <param name="assignments">The column assignments.</param>
     /// <param name="conditions">The filter conditions.</param>
-    internal void Update(string table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions)
+    /// <param name="returning">The returning columns.</param>
+    internal void Update(
+        string table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         this.Add(table);
         this.Add(assignments.Count);
@@ -114,15 +116,18 @@ internal sealed class QueryCacheKey
         }
 
         this.Terms(conditions);
+        this.Strings(returning);
     }
 
     /// <summary>Appends a DELETE shape and its parameter values.</summary>
     /// <param name="table">The target table.</param>
     /// <param name="conditions">The filter conditions.</param>
-    internal void Delete(string table, WhereTerm[] conditions)
+    /// <param name="returning">The returning columns.</param>
+    internal void Delete(string table, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         this.Add(table);
         this.Terms(conditions);
+        this.Strings(returning);
     }
 
     /// <summary>Appends a CREATE TABLE shape, including literal defaults.</summary>
