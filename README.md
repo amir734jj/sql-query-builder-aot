@@ -80,7 +80,9 @@ public class User
 </details>
 
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
-  database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
+  database provider; see the [SQLite/Dapper.AOT sample](Playground/Program.cs).
+- There is no automatic `Include` or deep-loading option. The sample fetches users,
+  tokens, and many-to-many badges in batches and explicitly assembles the object graph.
 - Examples reuse `queryBuilder` and `User`; SQL is SQLite unless labeled otherwise.
 - Names default to class/property names; `[Table]` and `[Column]` override them.
 - `[Table("Users", Schema = "sales")]` explicitly targets `"sales"."Users"` (or

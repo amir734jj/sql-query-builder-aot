@@ -23,7 +23,7 @@ services.AddSingleton<SqlQueryBuilder>(provider =>
 await using var serviceProvider = services.BuildServiceProvider();
 
 var queryBuilder = serviceProvider.GetRequiredService<SqlQueryBuilder>();
-await using var connection = new SqliteConnection($"Data Source={Guid.NewGuid()}.db");
+await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
 await connection.OpenAsync();
 
 // CREATE TABLE with typed columns, keys, defaults, and a foreign key.
@@ -37,15 +37,32 @@ await ExecuteAsync(createUsers);
 
 var createBadges = queryBuilder.CreateTable<Badge>()
     .Column(badge => badge.Id, ColumnType.Integer)
-    .Column(badge => badge.UserId, ColumnType.Integer, nullable: false)
     .Column(badge => badge.Label, ColumnType.Text, nullable: false)
     .PrimaryKey(badge => badge.Id)
     .AutoIncrement(badge => badge.Id)
     .Default(badge => badge.Label, "Member")
-    .ForeignKey<User>([badge => badge.UserId], user => user.Id)
     .IfNotExists()
     .Build();
 await ExecuteAsync(createBadges);
+
+var createTokens = queryBuilder.CreateTable<Token>()
+    .Column(token => token.Id, ColumnType.Integer)
+    .Column(token => token.UserId, ColumnType.Integer, nullable: false)
+    .Column(token => token.Value, ColumnType.Text, nullable: false)
+    .PrimaryKey(token => token.Id)
+    .AutoIncrement(token => token.Id)
+    .ForeignKey<User>([token => token.UserId], user => user.Id)
+    .Build();
+await ExecuteAsync(createTokens);
+
+var createUserBadges = queryBuilder.CreateTable<UserBadge>()
+    .Column(link => link.UserId, ColumnType.Integer, nullable: false)
+    .Column(link => link.BadgeId, ColumnType.Integer, nullable: false)
+    .PrimaryKey(link => link.UserId, link => link.BadgeId)
+    .ForeignKey<User>([link => link.UserId], user => user.Id)
+    .ForeignKey<Badge>([link => link.BadgeId], badge => badge.Id)
+    .Build();
+await ExecuteAsync(createUserBadges);
 
 // INSERT one row and retrieve the generated key with RETURNING.
 var insertAda = queryBuilder.CreateInsert<User>()
@@ -70,10 +87,85 @@ Console.WriteLine($"Inserted {others.Length} more users.");
 // String-based builders can be mixed with typed builders.
 var insertBadge = queryBuilder.CreateInsert()
     .Into("SampleBadges")
-    .Value("UserId", ada.Id)
     .Value("Label", "Pioneer")
+    .Returning("Id")
     .Build();
-await ExecuteAsync(insertBadge);
+var pioneerId = await connection.QuerySingleAsync<int>(insertBadge.Sql, Parameters(insertBadge));
+var insertSecondBadge = queryBuilder.CreateInsert<Badge>()
+    .Value(badge => badge.Label, "Mathematician")
+    .Returning(badge => badge.Id)
+    .Build();
+var mathematicianId = await connection.QuerySingleAsync<int>(insertSecondBadge.Sql, Parameters(insertSecondBadge));
+
+var insertLinks = queryBuilder.CreateInsert<UserBadge>()
+    .Columns(link => link.UserId, link => link.BadgeId)
+    .Values([
+        new UserBadge { UserId = ada.Id, BadgeId = pioneerId },
+        new UserBadge { UserId = ada.Id, BadgeId = mathematicianId },
+        new UserBadge { UserId = grace.Id, BadgeId = pioneerId },
+    ])
+    .Build();
+await ExecuteAsync(insertLinks);
+
+var insertTokens = queryBuilder.CreateInsert<Token>()
+    .Columns(token => token.UserId, token => token.Value)
+    .Values([
+        new Token { UserId = ada.Id, Value = "ada-token-1" },
+        new Token { UserId = ada.Id, Value = "ada-token-2" },
+        new Token { UserId = grace.Id, Value = "grace-token" },
+    ])
+    .Build();
+await ExecuteAsync(insertTokens);
+
+// There is no automatic Include/deep loading: fetch each relation in batches and
+// assemble the graph explicitly. Separate queries avoid multiplying collection rows.
+var usersQuery = queryBuilder.CreateSelect<User>()
+    .Select(user => user.Id, user => user.Name)
+    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .Build();
+var users = (await connection.QueryAsync<User>(usersQuery.Sql, Parameters(usersQuery)))
+    .ToDictionary(user => user.Id);
+
+var tokensQuery = queryBuilder.CreateSelect<Token>()
+    .Select(token => token.Id, token => token.UserId, token => token.Value)
+    .Where(token => token.UserId, WhereOperator.In, sampleIds)
+    .Build();
+foreach (var token in await connection.QueryAsync<Token>(tokensQuery.Sql, Parameters(tokensQuery)))
+{
+    var user = users[token.UserId];
+    token.User = user;
+    user.Tokens.Add(token);
+}
+
+var linksQuery = queryBuilder.CreateSelect<UserBadge>()
+    .Select(link => link.UserId, link => link.BadgeId)
+    .Where(link => link.UserId, WhereOperator.In, sampleIds)
+    .Build();
+var links = (await connection.QueryAsync<UserBadge>(linksQuery.Sql, Parameters(linksQuery))).ToArray();
+var badgeIds = links.Select(link => link.BadgeId).Distinct().ToArray();
+if (badgeIds.Length > 0)
+{
+    var badgesQuery = queryBuilder.CreateSelect<Badge>()
+        .Select(badge => badge.Id, badge => badge.Label)
+        .Where(badge => badge.Id, WhereOperator.In, badgeIds)
+        .Build();
+    var badges = (await connection.QueryAsync<Badge>(badgesQuery.Sql, Parameters(badgesQuery)))
+        .ToDictionary(badge => badge.Id);
+    foreach (var link in links)
+    {
+        var user = users[link.UserId];
+        var badge = badges[link.BadgeId];
+        user.Badges.Add(badge);
+        badge.Users.Add(user);
+    }
+}
+
+Console.WriteLine("\nUsers with tokens and badges:");
+foreach (var user in users.Values.OrderBy(user => user.Id))
+{
+    Console.WriteLine($"{user.Name}: tokens [{string.Join(", ", user.Tokens.Select(token => token.Value))}]; " +
+                      $"badges [{string.Join(", ", user.Badges.Select(badge => badge.Label))}]");
+}
 
 // UPDATE and DELETE require a filter unless AllowAllRows is explicitly used.
 var update = queryBuilder.CreateUpdate<User>()
@@ -118,9 +210,11 @@ await ShowRowsAsync("Projected models", dtoProjection);
 var joined = queryBuilder.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
     .Select<Badge>(badge => badge.Label)
-    .Join<Badge>(JoinType.Left, (user, badge) => user.Id == badge.UserId)
-    .As((user, badge) => new { User = user, Badge = badge })
+    .Join<UserBadge>(JoinType.Left, (user, link) => user.Id == link.UserId)
+    .As((user, link) => new { User = user, Link = link })
     .Where(x => x.User.Id, WhereOperator.In, sampleIds)
+    .Join<UserBadge, Badge>(JoinType.Left, (link, badge) => link.BadgeId == badge.Id)
+    .As((link, badge) => new { Link = link, Badge = badge })
     .OrderBy(user => user.Id)
     .Build();
 await ShowRowsAsync("Users and badges", joined);
@@ -128,16 +222,18 @@ await ShowRowsAsync("Users and badges", joined);
 var withBadge = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name])
     .Where(user => user.Id, WhereOperator.In, sampleIds)
-    .WhereExists<Badge>(
-        badge => badge.Where(item => item.Label, WhereOperator.Equal, "Pioneer"),
-        (user, badge) => user.Id == badge.UserId)
+    .WhereExists<UserBadge>(
+        links => links.WhereInSubquery<Badge>(
+            link => link.BadgeId,
+            badges => badges.Select([badge => badge.Id]).Where(badge => badge.Label, WhereOperator.Equal, "Pioneer")),
+        (user, link) => user.Id == link.UserId)
     .Build();
 await ShowRowsAsync("Users with a pioneer badge", withBadge);
 
 var withoutBadge = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name])
     .Where(user => user.Id, WhereOperator.In, sampleIds)
-    .WhereNotExists<Badge>(_ => { }, (user, badge) => user.Id == badge.UserId)
+    .WhereNotExists<UserBadge>(_ => { }, (user, link) => user.Id == link.UserId)
     .Build();
 await ShowRowsAsync("Users without a badge", withoutBadge);
 
@@ -145,17 +241,17 @@ var subqueries = queryBuilder.CreateSelect<User>()
     .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.In, sampleIds))
     .Select([user => user.Name])
-    .SelectSubquery<Badge>(
+    .SelectSubquery<UserBadge>(
         sub => sub.Select(AggregateFunction.Count),
         "BadgeCount",
-        (user, badge) => user.Id == badge.UserId)
-    .JoinSubquery<Badge, Badge>(
+        (user, link) => user.Id == link.UserId)
+    .JoinSubquery<UserBadge, UserBadge>(
         JoinType.Left,
-        sub => sub.Select(badge => badge.UserId, badge => badge.Label),
-        (user, badge) => user.Id == badge.UserId)
-    .WhereInSubquery<Badge>(
+        sub => sub.Select(link => link.UserId, link => link.BadgeId),
+        (user, link) => user.Id == link.UserId)
+    .WhereInSubquery<UserBadge>(
         user => user.Id,
-        sub => sub.Select([badge => badge.UserId]).Where(badge => badge.Label, WhereOperator.Equal, "Pioneer"))
+        sub => sub.Select([link => link.UserId]).Where(link => link.BadgeId, WhereOperator.Equal, pioneerId))
     .WhereSubquery<User>(
         user => user.Id,
         WhereOperator.LessThanOrEqual,
