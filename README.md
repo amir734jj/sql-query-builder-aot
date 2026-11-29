@@ -22,6 +22,7 @@ A .NET Standard 2.1 SQL builder with Native AOT support.
 
 - **Native AOT:** model property metadata is preserved explicitly; expressions
   are inspected, never compiled. No runtime code generation.
+  -  This was a big motivation for me since Entity Framework doesn't (cannot) property support AOT
 - **Safer composition:** query values are parameterized and identifiers are escaped.
 - **Typed or string-based:** use mapped model properties or explicit column names.
 - **Extensible dialects:** customize SQL details through `ISqlDialect`, without
