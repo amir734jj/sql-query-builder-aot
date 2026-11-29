@@ -10,7 +10,7 @@ using System.Globalization;
 internal static class PlatformScalarTypes
 {
     /// <summary>
-    /// Checks whether a type is the runtime&apos;s DateOnly type.
+    /// Checks whether a type is the runtime's DateOnly type.
     /// </summary>
     /// <param name="type">The runtime type to inspect.</param>
     /// <returns>Whether the type is the runtime's DateOnly type.</returns>
@@ -20,7 +20,7 @@ internal static class PlatformScalarTypes
     }
 
     /// <summary>
-    /// Checks whether a type is the runtime&apos;s TimeOnly type.
+    /// Checks whether a type is the runtime's TimeOnly type.
     /// </summary>
     /// <param name="type">The runtime type to inspect.</param>
     /// <returns>Whether the type is the runtime's TimeOnly type.</returns>
@@ -30,7 +30,7 @@ internal static class PlatformScalarTypes
     }
 
     /// <summary>
-    /// Checks whether a type is the runtime&apos;s Half type.
+    /// Checks whether a type is the runtime's Half type.
     /// </summary>
     /// <param name="type">The runtime type to inspect.</param>
     /// <returns>Whether the type is the runtime's Half type.</returns>
@@ -56,7 +56,7 @@ internal static class PlatformScalarTypes
     }
 
     /// <summary>
-    /// Checks a type&apos;s full name and core assembly.
+    /// Checks a type's full name and core assembly.
     /// </summary>
     /// <param name="type">The type value.</param>
     /// <param name="name">The name value.</param>

@@ -9,4 +9,4 @@ using SqlQueryBuilderAot.Enums;
 /// <param name="Columns">The columns value.</param>
 /// <param name="PrimaryKey">The primary key value.</param>
 /// <param name="GeneratedKey">The generated key value.</param>
-internal sealed record InferredTableSchema(string Table, ColumnDefinition[] Columns, string[] PrimaryKey, string? GeneratedKey);
+internal sealed record InferredTableSchema(TableName Table, ColumnDefinition[] Columns, string[] PrimaryKey, string? GeneratedKey);

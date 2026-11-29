@@ -141,7 +141,7 @@ public interface ISelectQueryBuilder
     ISelectQueryBuilder Select(AggregateFunction function, string? column = null, string? alias = null);
 
     /// <summary>
-    /// Adds an aggregate filter, for example <c>HAVING COUNT(*) &gt; @p0</c>.
+    /// Adds an aggregate filter, for example <c>HAVING COUNT(*) > @p0</c>.
     /// </summary>
     /// <param name="function">The SQL aggregate function.</param>
     /// <param name="operator">The comparison operator.</param>
@@ -217,6 +217,16 @@ public interface ISelectQueryBuilder
     /// <param name="direction">The sort direction.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder OrderBy(string column, SortDirection direction = SortDirection.Ascending);
+
+    /// <summary>Sets the maximum number of returned rows.</summary>
+    /// <param name="count">A non-negative row count.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder Limit(int count);
+
+    /// <summary>Sets the number of rows to skip. Requires a limit before building.</summary>
+    /// <param name="count">A non-negative row count.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder Offset(int count);
 
     /// <summary>
     /// Adds a parameterized column condition using AND, for example <c>WHERE "Id" = @p0</c>.
@@ -436,8 +446,8 @@ public interface ISelectQueryBuilder<
     /// <example>
     /// <code>
     /// var query = queries.CreateSelect&lt;User&gt;()
-    ///     .Select(user =&gt; new { Taha = user.Name })
-    ///     .Select(result =&gt; result.Taha)
+    ///     .Select(user => new { Taha = user.Name })
+    ///     .Select(result => result.Taha)
     ///     .Build();
     /// // SELECT "projection"."Taha" FROM (SELECT "Name" AS "Taha" FROM "Users") AS "projection"
     /// </code>
@@ -450,7 +460,7 @@ public interface ISelectQueryBuilder<
         Expression<Func<T, TResult>> projection);
 
     /// <summary>
-    /// Adds an aggregate filter on a property, for example <c>HAVING SUM("Id") &gt; @p0</c>.
+    /// Adds an aggregate filter on a property, for example <c>HAVING SUM("Id") > @p0</c>.
     /// </summary>
     /// <param name="function">The SQL aggregate function.</param>
     /// <param name="property">An expression selecting the mapped property to use.</param>
@@ -486,7 +496,7 @@ public interface ISelectQueryBuilder<
             object? upperBound = null);
 
     /// <summary>
-    /// Adds a columnless aggregate filter, for example <c>HAVING COUNT(*) &gt; @p0</c>.
+    /// Adds a columnless aggregate filter, for example <c>HAVING COUNT(*) > @p0</c>.
     /// </summary>
     /// <param name="function">The SQL aggregate function.</param>
     /// <param name="operator">The comparison operator.</param>
@@ -652,6 +662,16 @@ public interface ISelectQueryBuilder<
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderBy<TValue>(
         Expression<Func<T, TValue>> property, SortDirection direction = SortDirection.Ascending);
+
+    /// <summary>Sets the maximum number of returned rows.</summary>
+    /// <param name="count">A non-negative row count.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Limit(int count);
+
+    /// <summary>Sets the number of rows to skip. Requires a limit before building.</summary>
+    /// <param name="count">A non-negative row count.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Offset(int count);
 
     /// <summary>
     /// Adds an ordering on a property of a mapped source or joined type.

@@ -72,6 +72,13 @@ public class User
   database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
 - Examples reuse `queries` and `User`; SQL is SQLite unless labeled otherwise.
 - Names default to class/property names; `[Table]` and `[Column]` override them.
+- `[Table("Users", Schema = "sales")]` explicitly targets `"sales"."Users"` (or
+  `` `sales`.`Users` `` for MySQL/MariaDB). Each part is quoted separately.
+  The mapping applies to typed SELECTs, joins, subqueries, writes, CREATE TABLE,
+  ALTER TABLE, and foreign-key references. Omit `Schema` to keep names unqualified.
+  In SQLite, `Schema` names `main`, `temp`, or an attached database; foreign keys
+  must stay within the same database. Name-based APIs still treat dotted strings
+  as literal identifiers, not schema-qualified names.
 - Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
 
 String-based equivalent:
@@ -82,6 +89,25 @@ var byName = queries.CreateSelect().Select("Id", "Name").From("Users")
 // SELECT "Id", "Name" FROM "Users" WHERE "Id" = @p0
 // @p0 = 7
 ```
+
+### Pagination
+
+Use `Limit` and `Offset` on string-based, typed, or projected SELECT builders:
+
+```csharp
+var page = queries.CreateSelect<User>()
+    .Select(user => user.Id, user => user.Name)
+    .OrderBy(user => user.Id)
+    .Limit(10).Offset(20).Build();
+// SELECT "Id", "Name" FROM "Users" ORDER BY "Id" ASC LIMIT @p0 OFFSET @p1
+// @p0 = 10, @p1 = 20
+```
+
+- Counts must be non-negative; `Limit(0)` returns no rows.
+- `Offset` requires `Limit` before building, for portability across all supported dialects.
+- Repeated calls replace the previous count. Use `OrderBy` for predictable pages.
+- Pagination in a subquery applies to that subquery; pagination after a typed projection
+  applies to the outer query.
 
 <details>
 <summary>Arithmetic and typed projections</summary>
@@ -1161,6 +1187,5 @@ Unsupported features:
 - UNION
 - Arbitrary SQL expressions
 - Self/repeated joins
-- Schema-qualified identifiers
 - Upserts
 - OUTPUT

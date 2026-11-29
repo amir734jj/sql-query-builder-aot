@@ -27,6 +27,10 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
 
     private readonly List<(ColumnReference Column, string Direction)> orderBy = [];
 
+    private int? limit;
+
+    private int? offset;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ProjectedSelectQueryBuilder{T}"/> class.
     /// Initializes an outer SELECT over the supplied typed projection.
@@ -96,13 +100,29 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     }
 
     /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> Limit(int count)
+    {
+        Guard.NotNegative(count);
+        this.limit = count;
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> Offset(int count)
+    {
+        Guard.NotNegative(count);
+        this.offset = count;
+        return this;
+    }
+
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         var columns = this.columns.Count == 0
             ? this.source.Columns.Select(expression => new SqlExpression(new ColumnReference(expression.Alias!))).ToArray()
             : this.columns.ToArray();
         var query = new QueryState(
-            string.Empty,
+            new TableName("projection"),
             "projection",
             true,
             false,
@@ -112,7 +132,10 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
             [],
             [],
             this.orderBy.ToArray(),
-            this.source);
+            this.source,
+            this.limit,
+            this.offset);
+        QueryStateValidator.Validate(query, forExists: false);
         return this.context.BuildSelect(query);
     }
 

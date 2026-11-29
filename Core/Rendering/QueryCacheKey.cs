@@ -78,6 +78,18 @@ internal sealed class QueryCacheKey
             this.Column(column);
             this.Add(direction);
         }
+
+        this.Add(query.Limit is not null);
+        if (query.Limit is { } limit)
+        {
+            this.Values.Add(limit);
+        }
+
+        this.Add(query.Offset is not null);
+        if (query.Offset is { } offset)
+        {
+            this.Values.Add(offset);
+        }
     }
 
     /// <summary>Appends an INSERT shape and its parameter values.</summary>
@@ -85,7 +97,7 @@ internal sealed class QueryCacheKey
     /// <param name="columns">The target columns.</param>
     /// <param name="rows">The parameter rows.</param>
     /// <param name="returning">The returning columns.</param>
-    internal void Insert(string table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning)
+    internal void Insert(TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning)
     {
         this.Add(table);
         this.Strings(columns);
@@ -108,7 +120,7 @@ internal sealed class QueryCacheKey
     /// <param name="conditions">The filter conditions.</param>
     /// <param name="returning">The returning columns.</param>
     internal void Update(
-        string table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning)
+        TableName table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         this.Add(table);
         this.Add(assignments.Count);
@@ -126,7 +138,7 @@ internal sealed class QueryCacheKey
     /// <param name="table">The target table.</param>
     /// <param name="conditions">The filter conditions.</param>
     /// <param name="returning">The returning columns.</param>
-    internal void Delete(string table, WhereTerm[] conditions, IReadOnlyList<string> returning)
+    internal void Delete(TableName table, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         this.Add(table);
         this.Terms(conditions);
@@ -227,6 +239,12 @@ internal sealed class QueryCacheKey
             default:
                 throw new NotSupportedException("Unknown ALTER TABLE operation.");
         }
+    }
+
+    private void Add(TableName? table)
+    {
+        this.Add(table?.Name);
+        this.Add(table?.Schema);
     }
 
     private void Definition(ColumnDefinition column, ISqlDialect dialect)

@@ -12,6 +12,147 @@ using SqlQueryBuilderAot.Interfaces;
 
 public sealed partial class SelectQueryBuilderTests
 {
+    /// <summary>Checks pagination SQL, parameter order, and changing cached page values across dialects.</summary>
+    /// <param name="cached">Whether to use SQL caching.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PaginationPreservesSqlShapeAndCurrentValues(bool cached)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
+            var factory = new SelectQueryBuilder(dialect, cache);
+            var id = dialect.QuoteIdentifier("Id");
+            var table = dialect.QuoteIdentifier("Users");
+            foreach (var (limit, offset) in new[] { (10, 20), (5, 30), (0, 0) })
+            {
+                var query = factory.CreateSelect<UserRow>().Select([row => row.Id])
+                    .Where(row => row.Id, WhereOperator.GreaterThan, 0)
+                    .OrderBy(row => row.Id).Offset(offset).Limit(limit).Build();
+                await Assert.That(query.Sql).IsEqualTo(
+                    $"SELECT {id} FROM {table} WHERE {id} > @p0 ORDER BY {id} ASC LIMIT @p1 OFFSET @p2");
+                await Assert.That(query.Parameters.Count).IsEqualTo(3);
+                await Assert.That(query.Parameters[0].Value).IsEqualTo(0);
+                await Assert.That(query.Parameters[1].Value).IsEqualTo(limit);
+                await Assert.That(query.Parameters[2].Value).IsEqualTo(offset);
+                await Assert.That(query.ToString()).IsEqualTo(
+                    $"SELECT {id} FROM {table} WHERE {id} > 0 ORDER BY {id} ASC LIMIT {limit} OFFSET {offset}");
+                await Assert.That(query.ToString(true)).IsEqualTo(
+                    $"""
+                    SELECT
+                        {id}
+                    FROM {table}
+                    WHERE
+                        {id} > 0
+                    ORDER BY
+                        {id} ASC
+                    LIMIT
+                        {limit}
+                    OFFSET
+                        {offset}
+                    """.ReplaceLineEndings(Environment.NewLine));
+            }
+
+            var limitOnly = factory.CreateSelect().Select("Id").From("Users").Limit(10).Limit(5).Build();
+            await Assert.That(limitOnly.Sql).IsEqualTo($"SELECT {id} FROM {table} LIMIT @p0");
+            await Assert.That(limitOnly.Parameters.Count).IsEqualTo(1);
+            await Assert.That(limitOnly.Parameters[0].Value).IsEqualTo(5);
+            var unlimited = factory.CreateSelect().Select("Id").From("Users").Build();
+            await Assert.That(unlimited.Sql).IsEqualTo($"SELECT {id} FROM {table}");
+            await Assert.That(unlimited.Parameters.Count).IsEqualTo(0);
+        }
+    }
+
+    /// <summary>Checks all SELECT builder variants return exactly the requested SQLite page.</summary>
+    /// <param name="limit">The maximum row count.</param>
+    /// <param name="offset">The number of rows to skip.</param>
+    /// <param name="expected">The expected result identifiers.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(10, 20, "21,22,23,24,25,26,27,28,29,30")]
+    [Arguments(0, 0, "")]
+    [Arguments(10, 40, "")]
+    public async Task PaginationExecutesAcrossSelectBuilders(int limit, int offset, string expected)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Users (Id INTEGER);
+            WITH RECURSIVE ids(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM ids WHERE Id < 40)
+            INSERT INTO Users SELECT Id FROM ids;
+            """;
+        command.ExecuteNonQuery();
+        var queries = new IBuiltQuery[]
+        {
+            Queries.CreateSelect().Select("Id").From("Users").OrderBy("Id").Limit(limit).Offset(offset).Build(),
+            Queries.CreateSelect<UserRow>().Select([row => row.Id]).OrderBy(row => row.Id).Limit(limit).Offset(offset).Build(),
+            Queries.CreateSelect<UserRow>().Select(row => new { row.Id })
+                .OrderBy(row => row.Id).Limit(limit).Offset(offset).Build(),
+        };
+        foreach (var query in queries)
+        {
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var ids = new List<int>();
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt32(0));
+            }
+
+            await Assert.That(string.Join(",", ids)).IsEqualTo(expected);
+        }
+    }
+
+    /// <summary>Checks nested pagination and cached parameters preserve rendering order.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task PaginationInSubqueriesPreservesParameterOrder()
+    {
+        foreach (var offset in new[] { 20, 30 })
+        {
+            var query = Queries.CreateSelect().Select("Id")
+                .FromSubquery(sub => sub.Select("Id").From("Users").OrderBy("Id").Limit(10).Offset(offset), "page")
+                .Where("Id", WhereOperator.GreaterThan, 25).OrderBy("Id").Limit(2).Build();
+            await Assert.That(query.Sql).IsEqualTo(
+                "SELECT \"page\".\"Id\" FROM (SELECT \"Id\" FROM \"Users\" ORDER BY \"Id\" ASC LIMIT @p0 OFFSET @p1) AS \"page\" WHERE \"page\".\"Id\" > @p2 ORDER BY \"page\".\"Id\" ASC LIMIT @p3");
+            await Assert.That(query.Parameters.Count).IsEqualTo(4);
+            await Assert.That(query.Parameters[0].Value).IsEqualTo(10);
+            await Assert.That(query.Parameters[1].Value).IsEqualTo(offset);
+            await Assert.That(query.Parameters[2].Value).IsEqualTo(25);
+            await Assert.That(query.Parameters[3].Value).IsEqualTo(2);
+        }
+    }
+
+    /// <summary>Checks invalid pagination is rejected before rendering or using cached SQL.</summary>
+    /// <param name="cached">Whether to use SQL caching.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PaginationRejectsNegativeCountsAndOffsetWithoutLimit(bool cached)
+    {
+        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cache);
+        var untyped = factory.CreateSelect().Select("Id").From("Users");
+        var typed = factory.CreateSelect<UserRow>().Select([row => row.Id]);
+        var projected = factory.CreateSelect<UserRow>().Select(row => new { row.Id });
+        await Assert.That(() => untyped.Limit(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => untyped.Offset(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => typed.Limit(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => typed.Offset(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => projected.Limit(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => projected.Offset(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => untyped.Offset(20).Build()).Throws<InvalidOperationException>().WithMessage("OFFSET requires LIMIT.");
+        await Assert.That(() => typed.Offset(20).Build()).Throws<InvalidOperationException>().WithMessage("OFFSET requires LIMIT.");
+        await Assert.That(() => projected.Offset(20).Build()).Throws<InvalidOperationException>().WithMessage("OFFSET requires LIMIT.");
+        await Assert.That(() => factory.CreateSelect().Select("Id")
+            .FromSubquery(sub => sub.Select("Id").From("Users").Offset(20), "page"))
+            .Throws<InvalidOperationException>().WithMessage("OFFSET requires LIMIT.");
+    }
+
     /// <summary>Checks correlated scalar projections cannot reference ungrouped outer columns.</summary>
     /// <param name="cached">Whether to use SQL caching.</param>
     /// <returns>A task representing the asynchronous test.</returns>

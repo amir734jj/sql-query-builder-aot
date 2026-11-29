@@ -21,14 +21,14 @@ internal static class WriteQueryRenderer
     /// <param name="returning">The returning value.</param>
     /// <param name="dialect">The dialect value.</param>
     internal static BuiltQuery Insert(
-        string table,
+        TableName table,
         IReadOnlyList<string> columns,
         IReadOnlyList<object?[]> rows,
         IReadOnlyList<string> returning,
         ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
-        var sql = new StringBuilder("INSERT INTO ").Append(dialect.QuoteIdentifier(table))
+        var sql = new StringBuilder("INSERT INTO ").Append(table.Quote(dialect))
             .Append(" (").AppendJoin(", ", columns.Select(dialect.QuoteIdentifier)).Append(") VALUES ");
         var parameters = new List<QueryParameter>();
         for (var index = 0; index < rows.Count; index++)
@@ -67,14 +67,14 @@ internal static class WriteQueryRenderer
     /// <param name="returning">The returning columns.</param>
     /// <param name="dialect">The dialect value.</param>
     internal static BuiltQuery Update(
-        string table,
+        TableName table,
         IReadOnlyList<(string Column, object? Value)> assignments,
         WhereTerm[] conditions,
         IReadOnlyList<string> returning,
         ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
-        var sql = new StringBuilder("UPDATE ").Append(dialect.QuoteIdentifier(table)).Append(" SET ");
+        var sql = new StringBuilder("UPDATE ").Append(table.Quote(dialect)).Append(" SET ");
         var parameters = new List<QueryParameter>();
         for (var index = 0; index < assignments.Count; index++)
         {
@@ -98,11 +98,11 @@ internal static class WriteQueryRenderer
     /// <param name="conditions">The conditions value.</param>
     /// <param name="returning">The returning columns.</param>
     /// <param name="dialect">The dialect value.</param>
-    internal static BuiltQuery Delete(string table, WhereTerm[] conditions, IReadOnlyList<string> returning, ISqlDialect dialect)
+    internal static BuiltQuery Delete(TableName table, WhereTerm[] conditions, IReadOnlyList<string> returning, ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
         return Finish(
-            new StringBuilder("DELETE FROM ").Append(dialect.QuoteIdentifier(table)),
+            new StringBuilder("DELETE FROM ").Append(table.Quote(dialect)),
             [],
             table,
             conditions,
@@ -127,14 +127,14 @@ internal static class WriteQueryRenderer
     private static BuiltQuery Finish(
         StringBuilder sql,
         List<QueryParameter> parameters,
-        string table,
+        TableName table,
         WhereTerm[] conditions,
         IReadOnlyList<string> returning,
         ISqlDialect dialect,
         bool supportsReturning,
         string statement)
     {
-        var context = new QueryState(table, table, false, false, [], [], conditions, [], [], []);
+        var context = new QueryState(table, table.Name, false, false, [], [], conditions, [], [], []);
         QueryRenderer.AppendClause(sql, parameters, context, " WHERE ", conditions, dialect);
         AppendReturning(sql, returning, dialect, supportsReturning, statement);
         return new BuiltQuery(sql.ToString(), parameters);

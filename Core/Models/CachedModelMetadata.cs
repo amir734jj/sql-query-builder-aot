@@ -7,14 +7,14 @@ using System.Collections.Concurrent;
 /// <summary>Gets or sets the CachedModelMetadata value.</summary>
 /// <param name="tableFactory">The factory used to read the table name.</param>
 /// <param name="columnFactory">The factory used to read mapped column metadata.</param>
-internal sealed class CachedModelMetadata(Func<string> tableFactory, Func<string, ModelColumnMetadata> columnFactory)
+internal sealed class CachedModelMetadata(Func<TableName> tableFactory, Func<string, ModelColumnMetadata> columnFactory)
 {
-    private readonly Lazy<string> tableName = new(tableFactory);
+    private readonly Lazy<TableName> tableName = new(tableFactory);
 
     private readonly ConcurrentDictionary<string, Lazy<ModelColumnMetadata>> columns = new(StringComparer.Ordinal);
 
     /// <summary>Gets the TableName value.</summary>
-    internal string TableName => this.tableName.Value;
+    internal TableName TableName => this.tableName.Value;
 
     /// <summary>
     /// Returns the mapped column name for a model property.

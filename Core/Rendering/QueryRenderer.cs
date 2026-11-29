@@ -121,7 +121,7 @@ internal static class QueryRenderer
         }
         else
         {
-            sql.Append(dialect.QuoteIdentifier(query.Table));
+            sql.Append(query.Table.Quote(dialect));
         }
 
         if (query is { Qualify: true, Alias: not null })
@@ -140,7 +140,7 @@ internal static class QueryRenderer
             }
             else
             {
-                sql.Append(dialect.QuoteIdentifier(join.Table));
+                sql.Append(join.Table.Quote(dialect));
             }
 
             sql.Append(" AS ").Append(dialect.QuoteIdentifier(join.Alias));
@@ -162,6 +162,18 @@ internal static class QueryRenderer
         {
             sql.Append(" ORDER BY ").AppendJoin(", ", query.OrderBy.Select(order =>
                 $"{FormatColumn(query, order.Column, dialect)} {order.Direction}"));
+        }
+
+        if (query.Limit is { } limit)
+        {
+            sql.Append(" LIMIT ");
+            AppendParameter(sql, parameters, limit, dialect);
+        }
+
+        if (query.Offset is { } offset)
+        {
+            sql.Append(" OFFSET ");
+            AppendParameter(sql, parameters, offset, dialect);
         }
     }
 

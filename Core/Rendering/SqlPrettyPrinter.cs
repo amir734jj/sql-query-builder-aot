@@ -110,7 +110,7 @@ internal static class SqlPrettyPrinter
                 clause = "SELECT";
                 NewLine(BodyIndent(level, clause));
             }
-            else if (text is "WHERE" or "HAVING" or "SET" or "VALUES" or "RETURNING"
+            else if (text is "WHERE" or "HAVING" or "SET" or "VALUES" or "RETURNING" or "LIMIT" or "OFFSET"
                 || (text is "GROUP" or "ORDER" && next == "BY"))
             {
                 NewLine(level);
@@ -204,7 +204,7 @@ internal static class SqlPrettyPrinter
     }
 
     private static int BodyIndent(int level, string? clause) =>
-        level + (clause is "SELECT" or "WHERE" or "HAVING" or "SET" or "GROUP BY" or "ORDER BY" or "VALUES" or "RETURNING" or "ON" or "ALTER ACTION" ? 1 : 0);
+        level + (clause is "SELECT" or "WHERE" or "HAVING" or "SET" or "GROUP BY" or "ORDER BY" or "VALUES" or "RETURNING" or "LIMIT" or "OFFSET" or "ON" or "ALTER ACTION" ? 1 : 0);
 
     private static bool IsCondition(string? clause) => clause is "WHERE" or "HAVING" or "ON" or "CONDITION";
 

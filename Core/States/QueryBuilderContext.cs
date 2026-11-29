@@ -52,7 +52,7 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <param name="rows">The rows value.</param>
     /// <param name="returning">The returning value.</param>
     /// <returns>The operation result.</returns>
-    internal IBuiltQuery BuildInsert(string table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning)
+    internal IBuiltQuery BuildInsert(TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning)
     {
         var shape = this.CreateKey("insert");
         if (shape is null)
@@ -71,7 +71,7 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <param name="returning">The returning columns.</param>
     /// <returns>The operation result.</returns>
     internal IBuiltQuery BuildUpdate(
-        string table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning)
+        TableName table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         var shape = this.CreateKey("update");
         if (shape is null)
@@ -88,7 +88,7 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <param name="conditions">The conditions value.</param>
     /// <param name="returning">The returning columns.</param>
     /// <returns>The operation result.</returns>
-    internal IBuiltQuery BuildDelete(string table, WhereTerm[] conditions, IReadOnlyList<string> returning)
+    internal IBuiltQuery BuildDelete(TableName table, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
         var shape = this.CreateKey("delete");
         if (shape is null)

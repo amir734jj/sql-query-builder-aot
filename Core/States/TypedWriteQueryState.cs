@@ -58,7 +58,7 @@ internal sealed class TypedWriteQueryState<
         object? upperBound,
         bool isOr)
     {
-        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, this.State.Context.Cache), this.State.RequireTable());
+        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, this.State.Context.Cache), this.State.RequireTable().Name);
         this.State.Conditions.AddCondition(column, @operator, value, upperBound, isOr);
     }
 
@@ -72,7 +72,7 @@ internal sealed class TypedWriteQueryState<
     internal void WhereJsonText(
         Expression<Func<T, object?>> property, string path, WhereOperator @operator, object? value, object? upperBound, bool isOr)
     {
-        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, this.State.Context.Cache), this.State.RequireTable());
+        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, this.State.Context.Cache), this.State.RequireTable().Name);
         this.State.Conditions.AddJsonCondition(column, path, @operator, value, upperBound, isOr);
     }
 
@@ -97,7 +97,7 @@ internal sealed class TypedWriteQueryState<
     private string GetAlias(Type model)
     {
         return model == typeof(T)
-            ? this.State.RequireTable()
+            ? this.State.RequireTable().Name
             : throw new InvalidOperationException(
                 "Write filters can only reference the target model directly; use EXISTS for other models.");
     }

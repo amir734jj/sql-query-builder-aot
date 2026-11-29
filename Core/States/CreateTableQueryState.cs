@@ -14,7 +14,7 @@ internal sealed class CreateTableQueryState
     /// <summary>
     /// Gets or sets the table name.
     /// </summary>
-    internal string? Table { get; set; }
+    internal TableName? Table { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether creation should be conditional on the table not existing.

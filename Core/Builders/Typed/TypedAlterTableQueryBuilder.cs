@@ -15,7 +15,7 @@ internal sealed class TypedAlterTableQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IAlterTableQueryBuilder<T>
 {
     private readonly QueryBuilderContext context;
-    private readonly IAlterTableOperationsQueryBuilder builder;
+    private readonly StringAlterTableQueryBuilder builder;
 
     /// <summary>Initializes a new instance of the <see cref="TypedAlterTableQueryBuilder{T}"/> class.</summary>
     /// <param name="context">The shared dialect and caches.</param>

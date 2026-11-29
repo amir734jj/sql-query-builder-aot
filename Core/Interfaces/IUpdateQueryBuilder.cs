@@ -171,8 +171,8 @@ public interface IUpdateReadyQueryBuilder : IUpdateFilterQueryBuilder
 /// <example>
 /// <code>
 /// var update = queries.CreateUpdate&lt;User&gt;()
-///     .Set(user =&gt; user.Name, "Ada")
-///     .Where(user =&gt; user.Id, WhereOperator.Equal, 1)
+///     .Set(user => user.Name, "Ada")
+///     .Where(user => user.Id, WhereOperator.Equal, 1)
 ///     .Build();
 /// // UPDATE "Users" SET "Name" = @p0 WHERE "Id" = @p1
 /// </code>

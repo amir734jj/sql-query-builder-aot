@@ -15,7 +15,7 @@ using SqlQueryBuilderAot.States;
 /// <param name="Source">The source value.</param>
 internal sealed record JoinClause(
     string Keyword,
-    string Table,
+    TableName Table,
     string Alias,
     ColumnReference? Left,
     ColumnReference? Right,

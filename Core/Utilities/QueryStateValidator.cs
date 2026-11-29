@@ -31,6 +31,11 @@ internal static class QueryStateValidator
     /// <param name="forExists">The for exists value.</param>
     internal static void Validate(QueryState query, bool forExists)
     {
+        if (query.Offset is not null && query.Limit is null)
+        {
+            throw new InvalidOperationException("OFFSET requires LIMIT.");
+        }
+
         if (query.Columns.Length == 0 && !forExists)
         {
             throw new InvalidOperationException("At least one column must be specified.");

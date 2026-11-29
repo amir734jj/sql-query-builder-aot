@@ -18,11 +18,11 @@ internal static class ModelMetadata<
     private static readonly string CacheKey = "SqlQueryBuilderAot.ModelMetadata:" + Guid.NewGuid().ToString("N");
 
     /// <summary>
-    /// Returns the model&apos;s mapped table name.
+    /// Returns the model's mapped table name.
     /// </summary>
     /// <returns>The operation result.</returns>
     /// <param name="cache">The cache value.</param>
-    internal static string GetTableName(IMetadataCache cache)
+    internal static TableName GetTableName(IMetadataCache cache)
     {
         return Get(cache).TableName;
     }
@@ -95,15 +95,10 @@ internal static class ModelMetadata<
     /// Reads the table mapping or uses the model type name.
     /// </summary>
     /// <returns>The operation result.</returns>
-    private static string ReadTableName()
+    private static TableName ReadTableName()
     {
         var table = typeof(T).GetCustomAttribute<TableAttribute>();
-        if (!string.IsNullOrEmpty(table?.Schema))
-        {
-            throw new NotSupportedException("Table schemas are not supported by this builder.");
-        }
-
-        return table?.Name ?? typeof(T).Name;
+        return new TableName(table?.Name ?? typeof(T).Name, string.IsNullOrEmpty(table?.Schema) ? null : table.Schema);
     }
 
     /// <summary>
@@ -133,7 +128,7 @@ internal static class ModelMetadata<
     }
 
     /// <summary>
-    /// Reads a model property&apos;s column mapping and exclusion metadata.
+    /// Reads a model property's column mapping and exclusion metadata.
     /// </summary>
     /// <param name="name">The name value.</param>
     /// <returns>The operation result.</returns>

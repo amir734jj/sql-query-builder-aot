@@ -324,6 +324,20 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder<T> Limit(int count)
+    {
+        this.builder.Limit(count);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> Offset(int count)
+    {
+        this.builder.Offset(count);
+        return this;
+    }
+
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.builder.Snapshot(resolveProjectionAlias: this.GetAlias));

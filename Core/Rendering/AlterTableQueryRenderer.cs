@@ -55,7 +55,7 @@ internal static class AlterTableQueryRenderer
     /// <returns>The rendered statement.</returns>
     internal static BuiltQuery Build(AlterTableQueryState state, ISqlDialect dialect)
     {
-        return new BuiltQuery("ALTER TABLE " + dialect.QuoteIdentifier(state.Table) + " " + RenderAction(state.Action, dialect), []);
+        return new BuiltQuery("ALTER TABLE " + state.Table.Quote(dialect) + " " + RenderAction(state.Action, dialect), []);
     }
 
     private static string RenderAction(AlterTableAction action, ISqlDialect dialect)
@@ -80,7 +80,7 @@ internal static class AlterTableQueryRenderer
                     (key.Type == TableConstraintType.PrimaryKey ? " PRIMARY KEY (" : " UNIQUE (") + Columns(key.Columns, dialect) + ")";
             case AlterTableAction.ForeignKeyConstraint foreign:
                 return "ADD CONSTRAINT " + dialect.QuoteIdentifier(foreign.Name) + " FOREIGN KEY (" +
-                    Columns(foreign.Key.Columns, dialect) + ") REFERENCES " + dialect.QuoteIdentifier(foreign.Key.Table) +
+                    Columns(foreign.Key.Columns, dialect) + ") REFERENCES " + foreign.Key.Table.Quote(dialect) +
                     " (" + Columns(foreign.Key.ReferencedColumns, dialect) + ")";
             case AlterTableAction.CheckConstraint check:
                 return "ADD CONSTRAINT " + dialect.QuoteIdentifier(check.Name) + " CHECK (" + RenderCheck(check.Condition, dialect) + ")";

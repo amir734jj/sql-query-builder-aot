@@ -75,6 +75,16 @@ public interface IProjectedSelectQueryBuilder<T>
         Expression<Func<T, TValue>> property,
         SortDirection direction = SortDirection.Ascending);
 
+    /// <summary>Sets the maximum number of returned projected rows.</summary>
+    /// <param name="count">A non-negative row count.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> Limit(int count);
+
+    /// <summary>Sets the number of projected rows to skip. Requires a limit before building.</summary>
+    /// <param name="count">A non-negative row count.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> Offset(int count);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>

@@ -11,17 +11,17 @@ public enum WhereOperator
     Equal,
 
     /// <summary>
-    /// Compares for inequality using <c>&lt;&gt;</c>, or <c>IS NOT NULL</c> for a null value.
+    /// Compares for inequality using <c>&lt;></c>, or <c>IS NOT NULL</c> for a null value.
     /// </summary>
     NotEqual,
 
     /// <summary>
-    /// Tests whether a value is greater using <c>&gt;</c>.
+    /// Tests whether a value is greater using <c>></c>.
     /// </summary>
     GreaterThan,
 
     /// <summary>
-    /// Tests whether a value is greater than or equal using <c>&gt;=</c>.
+    /// Tests whether a value is greater than or equal using <c>>=</c>.
     /// </summary>
     GreaterThanOrEqual,
 

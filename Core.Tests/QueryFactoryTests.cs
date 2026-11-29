@@ -5,6 +5,7 @@ namespace Core.Tests;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching;
 using SqlQueryBuilderAot.Dialects;
@@ -14,6 +15,140 @@ using SqlQueryBuilderAot.Interfaces;
 /// <summary>Gets or sets the QueryFactoryTests value.</summary>
 public sealed class QueryFactoryTests
 {
+    /// <summary>Checks explicit schemas, escaped identifier parts, and every typed table target.</summary>
+    /// <param name="database">The dialect to test.</param>
+    /// <param name="cached">Whether to cache rendered SQL.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments("sqlite", false)]
+    [Arguments("sqlite", true)]
+    [Arguments("postgres", false)]
+    [Arguments("postgres", true)]
+    [Arguments("mysql", false)]
+    [Arguments("mysql", true)]
+    [Arguments("mariadb", false)]
+    [Arguments("mariadb", true)]
+    public async Task ExplicitSchemasAreQuotedAcrossTypedBuilders(string database, bool cached)
+    {
+        ISqlDialect dialect = database switch
+        {
+            "sqlite" => new SqliteDialect(),
+            "postgres" => new PostgreSqlDialect(),
+            "mysql" => new MySqlDialect(),
+            "mariadb" => new MariaDbDialect(),
+            _ => throw new ArgumentOutOfRangeException(nameof(database)),
+        };
+        var factory = new SelectQueryBuilder(dialect, cached ? new LruQueryCache(100) : new NoCacheQueryCache());
+        var table = database is "mysql" or "mariadb"
+            ? "`sales\".``archive`.`Rows\".``part`"
+            : "\"sales\"\".`archive\".\"Rows\"\".`part\"";
+        var id = dialect.QuoteIdentifier("Id");
+        var t0 = dialect.QuoteIdentifier("t0");
+        var t1 = dialect.QuoteIdentifier("t1");
+        var main = dialect.QuoteIdentifier("main") + "." + dialect.QuoteIdentifier("Rows");
+        var first = factory.CreateSelect<EscapedSchemaRow>().Select([row => row.Id])
+            .Where(row => row.Id, WhereOperator.Equal, 1).Build();
+        var repeated = factory.CreateSelect<EscapedSchemaRow>().Select([row => row.Id])
+            .Where(row => row.Id, WhereOperator.Equal, 2).Build();
+        await Assert.That(first.Sql).IsEqualTo($"SELECT {id} FROM {table} WHERE {id} = @p0");
+        await Assert.That(repeated.Sql).IsEqualTo(first.Sql);
+        await Assert.That(repeated.Parameters[0].Value).IsEqualTo(2);
+        await Assert.That(factory.CreateInsert<EscapedSchemaRow>().Value(row => row.Id, 1).Build().Sql)
+            .IsEqualTo($"INSERT INTO {table} ({id}) VALUES (@p0)");
+        await Assert.That(factory.CreateUpdate<EscapedSchemaRow>().Set(row => row.Id, 2)
+            .Where(row => row.Id, WhereOperator.Equal, 1).Build().Sql)
+            .IsEqualTo($"UPDATE {table} SET {id} = @p0 WHERE {id} = @p1");
+        await Assert.That(factory.CreateDelete<EscapedSchemaRow>().Where(row => row.Id, WhereOperator.Equal, 1).Build().Sql)
+            .IsEqualTo($"DELETE FROM {table} WHERE {id} = @p0");
+        await Assert.That(factory.CreateTable<EscapedSchemaRow>().Build().Sql)
+            .IsEqualTo($"CREATE TABLE {table} ({id} INTEGER NOT NULL)");
+        await Assert.That(factory.CreateAlterTable<EscapedSchemaRow>().RenameTable("Renamed").Build().Sql)
+            .IsEqualTo($"ALTER TABLE {table} RENAME TO {dialect.QuoteIdentifier("Renamed")}");
+        await Assert.That(factory.CreateSelect<EscapedSchemaRow>().Select([row => row.Id])
+            .Join<SchemaRow>(JoinType.Inner, (row, other) => row.Id == other.Id).Build().Sql)
+            .IsEqualTo($"SELECT {t0}.{id} FROM {table} AS {t0} INNER JOIN {main} AS {t1} ON {t0}.{id} = {t1}.{id}");
+        await Assert.That(factory.CreateSelect<SchemaRow>().Select([row => row.Id])
+            .WhereInSubquery<EscapedSchemaRow>(row => row.Id, sub => sub.Select([row => row.Id])).Build().Sql)
+            .IsEqualTo($"SELECT {id} FROM {main} WHERE {id} IN (SELECT {id} FROM {table})");
+
+        if (database != "sqlite")
+        {
+            await Assert.That(factory.CreateTable<SchemaRow>().ForeignKey<EscapedSchemaRow>([row => row.Id], row => row.Id).Build().Sql)
+                .IsEqualTo($"CREATE TABLE {main} ({id} INTEGER NOT NULL, FOREIGN KEY ({id}) REFERENCES {table} ({id}))");
+            await Assert.That(factory.CreateAlterTable<SchemaRow>().AddForeignKey<EscapedSchemaRow>("fk", [row => row.Id], row => row.Id).Build().Sql)
+                .IsEqualTo($"ALTER TABLE {main} ADD CONSTRAINT {dialect.QuoteIdentifier("fk")} FOREIGN KEY ({id}) REFERENCES {table} ({id})");
+        }
+    }
+
+    /// <summary>Checks that literal dotted names and identical names in different schemas never share SQL.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task SchemaMappingsHaveDistinctCacheKeys()
+    {
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache(100));
+        var main = factory.CreateSelect<SchemaRow>().Select([row => row.Id]).Build();
+        var archive = factory.CreateSelect<ArchiveSchemaRow>().Select([row => row.Id]).Build();
+        var literal = factory.CreateSelect().From("main.Rows").Select("Id").Build();
+        var unqualified = factory.CreateSelect().From("Rows").Select("Id").Build();
+        await Assert.That(main.Sql).IsEqualTo("SELECT \"Id\" FROM \"main\".\"Rows\"");
+        await Assert.That(archive.Sql).IsEqualTo("SELECT \"Id\" FROM \"archive\".\"Rows\"");
+        await Assert.That(literal.Sql).IsEqualTo("SELECT \"Id\" FROM \"main.Rows\"");
+        await Assert.That(unqualified.Sql).IsEqualTo("SELECT \"Id\" FROM \"Rows\"");
+        await Assert.That(factory.CreateSelect<SchemaRow>().Select([row => row.Id]).Build().Sql).IsEqualTo(main.Sql);
+    }
+
+    /// <summary>Executes mapped queries against SQLite main and attached databases.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ExplicitSchemasExecuteInSqlite(bool cached)
+    {
+        var factory = new SelectQueryBuilder(new SqliteDialect(), cached ? new LruQueryCache(100) : new NoCacheQueryCache());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "ATTACH DATABASE ':memory:' AS archive; PRAGMA foreign_keys = ON;";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = factory.CreateTable<SchemaRow>().PrimaryKey(row => row.Id).Build().Sql + "; "
+            + factory.CreateTable<ArchiveSchemaRow>().Build().Sql;
+        await command.ExecuteNonQueryAsync();
+
+        async Task<int> Execute(IBuiltQuery query)
+        {
+            command.CommandText = query.Sql;
+            command.Parameters.Clear();
+            foreach (var parameter in query.Parameters)
+            {
+                command.Parameters.AddWithValue(parameter.Name, parameter.Value);
+            }
+
+            return await command.ExecuteNonQueryAsync();
+        }
+
+        await Execute(factory.CreateInsert<SchemaRow>().Value(row => row.Id, 1).Build());
+        await Execute(factory.CreateInsert<ArchiveSchemaRow>().Value(row => row.Id, 1).Build());
+        command.CommandText = factory.CreateSelect<SchemaRow>().Select([row => row.Id])
+            .Join<ArchiveSchemaRow>(JoinType.Inner, (row, archive) => row.Id == archive.Id).Build().Sql;
+        command.Parameters.Clear();
+        await Assert.That(await command.ExecuteScalarAsync()).IsEqualTo(1L);
+        await Assert.That(await Execute(factory.CreateUpdate<SchemaRow>().Set(row => row.Id, 2)
+            .Where(group => group.WhereExists<ArchiveSchemaRow>(sub => { }, (row, archive) => row.Id == archive.Id)).Build()))
+            .IsEqualTo(1);
+        await Assert.That(await Execute(factory.CreateDelete<SchemaRow>().Where(row => row.Id, WhereOperator.Equal, 2).Build()))
+            .IsEqualTo(1);
+        await Execute(factory.CreateAlterTable<ArchiveSchemaRow>().RenameColumn(row => row.Id, "NewId").Build());
+
+        command.Parameters.Clear();
+        command.CommandText = factory.CreateTable<MainChildRow>().ForeignKey<SchemaRow>([row => row.Id], row => row.Id).Build().Sql;
+        await command.ExecuteNonQueryAsync();
+        await Assert.That(() => Execute(factory.CreateInsert<MainChildRow>().Value(row => row.Id, 99).Build()))
+            .Throws<SqliteException>();
+        await Assert.That(() => factory.CreateTable<MainChildRow>().ForeignKey<ArchiveSchemaRow>([row => row.Id], row => row.Id).Build())
+            .Throws<NotSupportedException>();
+    }
+
     /// <summary>Gets or sets the MetadataCacheRejectsNullFactoriesAndIncompatibleKeyTypes value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
@@ -396,8 +531,10 @@ public sealed class QueryFactoryTests
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select(row => row.Id + 1)).Throws<ArgumentException>();
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select([row => row.Ignored])).Throws<ArgumentException>();
         await Assert.That(() => factory.CreateSelect<CachedRow>().Select([row => row.Ignored])).Throws<ArgumentException>();
-        await Assert.That(() => factory.CreateSelect<SchemaRow>()).Throws<NotSupportedException>();
-        await Assert.That(() => factory.CreateSelect<SchemaRow>()).Throws<NotSupportedException>();
+        await Assert.That(factory.CreateSelect<SchemaRow>().Select([row => row.Id]).Build().Sql)
+            .IsEqualTo("SELECT \"Id\" FROM \"main\".\"Rows\"");
+        await Assert.That(factory.CreateSelect<SchemaRow>().Select([row => row.Id]).Build().Sql)
+            .IsEqualTo("SELECT \"Id\" FROM \"main\".\"Rows\"");
         await Assert.That(() => factory.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
         await Assert.That(() => factory.CreateTable<UnsupportedRow>()).Throws<NotSupportedException>();
     }
@@ -645,10 +782,34 @@ public sealed class QueryFactoryTests
     }
 
     /// <summary>Gets or sets the SchemaRow value.</summary>
-    [Table("Rows", Schema = "unsupported")]
+    [Table("Rows", Schema = "main")]
     private sealed class SchemaRow
     {
         /// <summary>Gets or sets the Id value.</summary>
+        public int Id { get; set; }
+    }
+
+    /// <summary>A model with dots and both dialect quote characters in its mapping.</summary>
+    [Table("Rows\".`part", Schema = "sales\".`archive")]
+    private sealed class EscapedSchemaRow
+    {
+        /// <summary>Gets or sets the identifier.</summary>
+        public int Id { get; set; }
+    }
+
+    /// <summary>A model in an attached database with the same table name.</summary>
+    [Table("Rows", Schema = "archive")]
+    private sealed class ArchiveSchemaRow
+    {
+        /// <summary>Gets or sets the identifier.</summary>
+        public int Id { get; set; }
+    }
+
+    /// <summary>A model referencing another table in the main database.</summary>
+    [Table("Children", Schema = "main")]
+    private sealed class MainChildRow
+    {
+        /// <summary>Gets or sets the parent identifier.</summary>
         public int Id { get; set; }
     }
 

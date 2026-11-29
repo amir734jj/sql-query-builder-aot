@@ -31,7 +31,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     private readonly List<string> returning = [];
 
     /// <summary>Gets or sets the field value.</summary>
-    private string? table;
+    private TableName? table;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StringInsertQueryBuilder"/> class.
@@ -48,14 +48,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     /// <returns>The operation result.</returns>
     public IInsertTargetQueryBuilder Into(string table)
     {
-        Guard.NotNullOrWhiteSpace(table);
-        if (this.table is not null)
-        {
-            throw new InvalidOperationException("The insert table has already been specified.");
-        }
-
-        this.table = table;
-        return this;
+        return this.Into(new TableName(table));
     }
 
     /// <inheritdoc />
@@ -199,5 +192,19 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
         }
 
         return this.context.BuildInsert(this.table, this.columns, this.rows, this.returning);
+    }
+
+    /// <summary>Sets an explicitly mapped insert target.</summary>
+    /// <param name="table">The table mapping.</param>
+    /// <returns>The insert target builder.</returns>
+    internal IInsertTargetQueryBuilder Into(TableName table)
+    {
+        if (this.table is not null)
+        {
+            throw new InvalidOperationException("The insert table has already been specified.");
+        }
+
+        this.table = table;
+        return this;
     }
 }

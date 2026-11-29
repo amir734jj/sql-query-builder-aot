@@ -34,7 +34,7 @@ internal static class CreateTableQueryRenderer
             sql.Append("IF NOT EXISTS ");
         }
 
-        sql.Append(dialect.QuoteIdentifier(table.Table!)).Append(" (");
+        sql.Append(table.Table!.Quote(dialect)).Append(" (");
         for (var index = 0; index < table.Columns.Count; index++)
         {
             if (index > 0)
@@ -75,7 +75,7 @@ internal static class CreateTableQueryRenderer
         foreach (var key in table.ForeignKeys)
         {
             sql.Append(", FOREIGN KEY (").AppendJoin(", ", key.Columns.Select(dialect.QuoteIdentifier))
-                .Append(") REFERENCES ").Append(dialect.QuoteIdentifier(key.Table)).Append(" (")
+                .Append(") REFERENCES ").Append(key.Table.QuoteReference(dialect, table.Table!)).Append(" (")
                 .AppendJoin(", ", key.ReferencedColumns.Select(dialect.QuoteIdentifier)).Append(')');
         }
 

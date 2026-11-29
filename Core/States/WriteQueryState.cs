@@ -4,6 +4,7 @@ namespace SqlQueryBuilderAot.States;
 
 using SqlQueryBuilderAot.Builders;
 using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.Utilities;
 
 /// <summary>
@@ -11,7 +12,7 @@ using SqlQueryBuilderAot.Utilities;
 /// </summary>
 internal sealed class WriteQueryState
 {
-    private string? table;
+    private TableName? table;
 
     private bool allowAllRows;
 
@@ -58,7 +59,13 @@ internal sealed class WriteQueryState
     /// <param name="table">The target table name.</param>
     internal void SetTable(string table)
     {
-        Guard.NotNullOrWhiteSpace(table);
+        this.SetTable(new TableName(table));
+    }
+
+    /// <summary>Sets an explicitly mapped target table.</summary>
+    /// <param name="table">The table mapping.</param>
+    internal void SetTable(TableName table)
+    {
         this.table = table;
     }
 
@@ -74,7 +81,7 @@ internal sealed class WriteQueryState
     /// Returns the target table or throws if none was specified.
     /// </summary>
     /// <returns>The target table name.</returns>
-    internal string RequireTable()
+    internal TableName RequireTable()
     {
         return this.table ?? throw new InvalidOperationException("A table must be specified.");
     }
@@ -83,7 +90,7 @@ internal sealed class WriteQueryState
     /// Requires a target table and either a filter or explicit all-rows permission.
     /// </summary>
     /// <returns>The validated target table name.</returns>
-    internal string ValidateFilteredWrite()
+    internal TableName ValidateFilteredWrite()
     {
         var table = this.RequireTable();
         if (this.Conditions.Terms.Count == 0 && !this.allowAllRows)

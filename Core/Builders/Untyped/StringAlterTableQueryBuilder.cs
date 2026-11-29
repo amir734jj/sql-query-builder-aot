@@ -13,13 +13,12 @@ using SqlQueryBuilderAot.Utilities;
 internal sealed class StringAlterTableQueryBuilder(QueryBuilderContext context) :
     IAlterTableQueryBuilder, IAlterTableOperationsQueryBuilder
 {
-    private string? table;
+    private TableName? table;
 
     /// <inheritdoc />
     public IAlterTableOperationsQueryBuilder Table(string table)
     {
-        Guard.NotNullOrWhiteSpace(table);
-        return new StringAlterTableQueryBuilder(context) { table = table };
+        return this.Table(new TableName(table));
     }
 
     /// <inheritdoc />
@@ -86,16 +85,7 @@ internal sealed class StringAlterTableQueryBuilder(QueryBuilderContext context) 
     /// <inheritdoc />
     public IAlterTableReadyQueryBuilder AddForeignKey(string name, string[] columns, string referencedTable, params string[] referencedColumns)
     {
-        Guard.NotNullOrWhiteSpace(name);
-        Guard.NotNullOrWhiteSpace(referencedTable);
-        var local = ConstraintColumns.Validate(columns);
-        var references = ConstraintColumns.Validate(referencedColumns);
-        if (local.Length != references.Length)
-        {
-            throw new ArgumentException("Foreign key and referenced column counts must match.", nameof(referencedColumns));
-        }
-
-        return this.Ready(new AlterTableAction.ForeignKeyConstraint(name, new ForeignKeyDefinition(local, referencedTable, references)));
+        return this.AddForeignKey(name, columns, new TableName(referencedTable), referencedColumns);
     }
 
     /// <inheritdoc />
@@ -117,6 +107,33 @@ internal sealed class StringAlterTableQueryBuilder(QueryBuilderContext context) 
         }
 
         return this.Ready(new AlterTableAction.DropConstraint(name, type));
+    }
+
+    /// <summary>Sets an explicitly mapped table for immutable operations.</summary>
+    /// <param name="table">The table mapping.</param>
+    /// <returns>The operations builder.</returns>
+    internal StringAlterTableQueryBuilder Table(TableName table)
+    {
+        return new StringAlterTableQueryBuilder(context) { table = table };
+    }
+
+    /// <summary>Adds a foreign key to an explicitly mapped table.</summary>
+    /// <param name="name">The constraint name.</param>
+    /// <param name="columns">The local columns.</param>
+    /// <param name="referencedTable">The referenced table mapping.</param>
+    /// <param name="referencedColumns">The referenced columns.</param>
+    /// <returns>The ready builder.</returns>
+    internal IAlterTableReadyQueryBuilder AddForeignKey(string name, string[] columns, TableName referencedTable, params string[] referencedColumns)
+    {
+        Guard.NotNullOrWhiteSpace(name);
+        var local = ConstraintColumns.Validate(columns);
+        var references = ConstraintColumns.Validate(referencedColumns);
+        if (local.Length != references.Length)
+        {
+            throw new ArgumentException("Foreign key and referenced column counts must match.", nameof(referencedColumns));
+        }
+
+        return this.Ready(new AlterTableAction.ForeignKeyConstraint(name, new ForeignKeyDefinition(local, referencedTable, references)));
     }
 
     private AlterTableReadyQueryBuilder Column(string name, ColumnType type, bool nullable, int? length, int? precision, int? scale, bool add)

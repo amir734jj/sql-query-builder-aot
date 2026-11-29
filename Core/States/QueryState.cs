@@ -18,8 +18,10 @@ using SqlQueryBuilderAot.Models;
 /// <param name="Having">The HAVING conditions.</param>
 /// <param name="OrderBy">The ordering columns and directions.</param>
 /// <param name="Source">The optional derived source query.</param>
+/// <param name="Limit">The optional maximum row count.</param>
+/// <param name="Offset">The optional number of rows to skip.</param>
 internal sealed record QueryState(
-    string Table,
+    TableName Table,
     string? Alias,
     bool Qualify,
     bool Distinct,
@@ -29,4 +31,6 @@ internal sealed record QueryState(
     ColumnReference[] GroupBy,
     WhereTerm[] Having,
     (ColumnReference Column, string Direction)[] OrderBy,
-    QueryState? Source = null);
+    QueryState? Source = null,
+    int? Limit = null,
+    int? Offset = null);

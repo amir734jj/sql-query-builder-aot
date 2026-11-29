@@ -36,9 +36,7 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     /// <returns>The operation result.</returns>
     public ICreateTableColumnsQueryBuilder Table(string table)
     {
-        Guard.NotNullOrWhiteSpace(table);
-        this.state.Table = table;
-        return this;
+        return this.Table(new TableName(table));
     }
 
     /// <inheritdoc />
@@ -141,7 +139,33 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     /// <returns>The operation result.</returns>
     public ICreateTableReadyQueryBuilder ForeignKey(string[] columns, string referencedTable, params string[] referencedColumns)
     {
-        Guard.NotNullOrWhiteSpace(referencedTable);
+        return this.ForeignKey(columns, new TableName(referencedTable), referencedColumns);
+    }
+
+    /// <inheritdoc />
+    /// <returns>The operation result.</returns>
+    public IBuiltQuery Build()
+    {
+        this.state.Validate();
+        return this.context.BuildCreateTable(this.state);
+    }
+
+    /// <summary>Sets an explicitly mapped table.</summary>
+    /// <param name="table">The table mapping.</param>
+    /// <returns>The columns builder.</returns>
+    internal ICreateTableColumnsQueryBuilder Table(TableName table)
+    {
+        this.state.Table = table;
+        return this;
+    }
+
+    /// <summary>Adds a foreign key to an explicitly mapped table.</summary>
+    /// <param name="columns">The local columns.</param>
+    /// <param name="referencedTable">The referenced table mapping.</param>
+    /// <param name="referencedColumns">The referenced columns.</param>
+    /// <returns>The ready builder.</returns>
+    internal ICreateTableReadyQueryBuilder ForeignKey(string[] columns, TableName referencedTable, params string[] referencedColumns)
+    {
         var names = ConstraintColumns.Validate(columns);
         var references = ConstraintColumns.Validate(referencedColumns);
         if (names.Length != references.Length)
@@ -151,14 +175,6 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
 
         this.state.ForeignKeys.Add(new ForeignKeyDefinition(names, referencedTable, references));
         return this;
-    }
-
-    /// <inheritdoc />
-    /// <returns>The operation result.</returns>
-    public IBuiltQuery Build()
-    {
-        this.state.Validate();
-        return this.context.BuildCreateTable(this.state);
     }
 
     /// <summary>

@@ -26,7 +26,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
     private readonly WhereGroup having;
 
-    private string? table;
+    private TableName? table;
 
     private string? alias;
 
@@ -37,6 +37,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     private WhereColumnsPredicate? correlation;
 
     private QueryState? source;
+
+    private int? limit;
+
+    private int? offset;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StringSelectQueryBuilder"/> class.
@@ -103,7 +107,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             throw new InvalidOperationException("The source cannot be changed after adding joins.");
         }
 
-        this.SetTable(table, alias);
+        this.SetTable(new TableName(table), alias);
         this.forceAlias = alias is not null;
         return this;
     }
@@ -165,7 +169,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             throw new InvalidOperationException("A source table must be specified before joining.");
         }
 
-        var rootAlias = this.alias ?? this.table;
+        var rootAlias = this.alias ?? this.table.Name;
         if (string.Equals(alias, rootAlias, StringComparison.OrdinalIgnoreCase)
             || this.joins.Any(join => string.Equals(join.Alias, alias, StringComparison.OrdinalIgnoreCase)))
         {
@@ -197,7 +201,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         var source = SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, this.context));
         this.alias = rootAlias;
         this.forceAlias = true;
-        this.AddJoin(new JoinClause(keyword, string.Empty, alias, left, right, Source: source));
+        this.AddJoin(new JoinClause(keyword, new TableName(alias), alias, left, right, Source: source));
         return this;
     }
 
@@ -326,6 +330,22 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder Limit(int count)
+    {
+        Guard.NotNegative(count);
+        this.limit = count;
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder Offset(int count)
+    {
+        Guard.NotNegative(count);
+        this.offset = count;
+        return this;
+    }
+
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.Snapshot());
@@ -431,7 +451,9 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             this.groupBy.ToArray(),
             this.having.Terms.ToArray(),
             this.orderBy.ToArray(),
-            this.source);
+            this.source,
+            this.limit,
+            this.offset);
         QueryStateValidator.Validate(query, forExists);
         return query;
     }
@@ -441,9 +463,8 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     /// </summary>
     /// <param name="table">The name of the source table.</param>
     /// <param name="alias">The SQL alias, if any.</param>
-    internal void SetTable(string table, string? alias)
+    internal void SetTable(TableName table, string? alias)
     {
-        Guard.NotNullOrWhiteSpace(table);
         if (alias is not null)
         {
             Guard.NotNullOrWhiteSpace(alias);
@@ -461,7 +482,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     /// <param name="alias">The SQL alias, if any.</param>
     internal void SetSource(QueryState source, string alias)
     {
-        this.table = alias;
+        this.table = new TableName(alias);
         this.alias = alias;
         this.source = source;
         this.forceAlias = true;
