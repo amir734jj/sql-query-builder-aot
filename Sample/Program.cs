@@ -3,6 +3,7 @@
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Sample;
+using Spectre.Console;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching;
 using SqlQueryBuilderAot.Dialects;
@@ -75,6 +76,7 @@ var filtered = queries.CreateSelect<User>()
         .Where(user => user.Name, WhereOperator.Like, "Ada%")
         .OrWhere(user => user.Name, WhereOperator.Like, "%Grace%"))
     .OrderBy(user => user.Id, SortDirection.Descending)
+    .Limit(20)
     .Build();
 await ShowRowsAsync("Filtered users", filtered);
 
@@ -177,24 +179,27 @@ var postgresInsert = postgres.CreateInsert<User>()
     .Value(user => user.Name, "Katherine Johnson")
     .Returning(user => user.Id, user => user.Name)
     .Build();
-Console.WriteLine($"PostgreSQL: {postgresInsert.Sql}");
+Console.Write("PostgreSQL: ");
+WriteSql(postgresInsert.Sql);
 var mysql = new SelectQueryBuilder(new MySqlDialect(), cache);
 var mysqlInsert = mysql.CreateInsert<User>()
     .Value(user => user.Name, "Katherine Johnson")
     .Build();
-Console.WriteLine($"MySQL: {mysqlInsert.Sql}");
+Console.Write("MySQL: ");
+WriteSql(mysqlInsert.Sql);
 return;
 
 async Task<int> ExecuteAsync(IBuiltQuery query)
 {
-    Console.WriteLine(query.ToString());
+    WriteSql(query.ToString(formatted: true));
 
     return await connection.ExecuteAsync(query.Sql, Parameters(query));
 }
 
 async Task ShowRowsAsync(string title, IBuiltQuery query)
 {
-    Console.WriteLine($"\n{title}: {query.Sql}");
+    Console.WriteLine($"\n{title}:");
+    WriteSql(query.ToString(formatted: true));
     await using var command = connection.CreateCommand();
     command.CommandText = query.Sql;
     foreach (var parameter in query.Parameters)
@@ -220,4 +225,10 @@ static DynamicParameters Parameters(IBuiltQuery query)
     }
 
     return parameters;
+}
+
+static void WriteSql(string sql)
+{
+    AnsiConsole.Write(new Text(sql, new Style(Color.Aqua)));
+    AnsiConsole.WriteLine();
 }
