@@ -516,7 +516,7 @@ The package rejects provably invalid queries with these compiler errors by defau
 | `SQLAOT007` | Empty/invalid RETURNING columns, duplicate mapped columns in a fluent chain, and inline MySQL RETURNING calls. |
 | `SQLAOT008` | Invalid constant sort directions. |
 | `SQLAOT009` | Invalid identifiers, direct-property selectors, null/empty column lists and callbacks, negative pagination, enum values, and unsupported JSON paths. |
-| `SQLAOT010` | Duplicate write/index/constraint columns, INSERT row arity, incoming upsert columns, incomplete queries, OFFSET without LIMIT, and invalid DISTINCT ordering. |
+| `SQLAOT010` | Duplicate write/index/constraint columns, INSERT row arity, incoming upsert columns, references to models not joined (including typed and derived-table joins), incomplete queries, OFFSET without LIMIT, and invalid DISTINCT ordering. |
 | `SQLAOT011` | Known dialect mismatches for upserts, schema operations, partial indexes, and LIMIT inside MySQL/MariaDB membership subqueries. |
 | `SQLAOT012` | Invalid column type options, defaults, local constraint references, foreign-key arity, and auto-increment definitions. |
 
@@ -1090,6 +1090,8 @@ var upsert = mysql.CreateInsert().Into("Users")
   columns must appear in the INSERT list. `Set` supplies independent, parameterized
   update values; its destination need not appear in that list.
 - Update values apply only to conflicting rows, not newly inserted rows.
+- PostgreSQL and SQLite targets named `excluded` are automatically aliased when
+  copying incoming values, so the target cannot shadow the incoming row.
 - PostgreSQL/SQLite `OnConflict(...).DoNothing()` skips conflicts with that target.
   `OnConflict().DoNothing()` skips any primary/unique-key conflict. It does not
   suppress NOT NULL, CHECK, or foreign-key errors.

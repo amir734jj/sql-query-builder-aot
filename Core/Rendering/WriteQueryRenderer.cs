@@ -32,7 +32,7 @@ internal static class WriteQueryRenderer
     {
         Guard.NotNull(dialect);
         var sql = new StringBuilder("INSERT INTO ").Append(table.Quote(dialect));
-        if (dialect is PostgreSqlDialect && table.Name == "excluded"
+        if (dialect is PostgreSqlDialect or SqliteDialect && SqlIdentifier.ColumnComparer(dialect).Equals(table.Name, "excluded")
             && conflict is { Action: InsertConflictAction.Update }
             && conflict.Assignments.Any(assignment => assignment.FromInserted))
         {

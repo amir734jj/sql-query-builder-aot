@@ -130,8 +130,8 @@ public sealed partial class QueryAnalyzer
                         && expression.TypeArguments[0] is INamedTypeSymbol { TypeArguments.Length: > 1 } function
                         && function.TypeArguments[0] is INamedTypeSymbol model
                         && !SymbolEqualityComparer.Default.Equals(source, model)
-                        && !calls.Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery" && call.TargetMethod.TypeArguments.Length == 1
-                            && SymbolEqualityComparer.Default.Equals(model, call.TargetMethod.TypeArguments[0])))
+                        && !calls.Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery"
+                            && SymbolEqualityComparer.Default.Equals(model, call.TargetMethod.TypeArguments.LastOrDefault())))
                     {
                         error = $"Model '{model.Name}' must be joined before it can be referenced";
                         break;

@@ -147,6 +147,33 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(() => command.ExecuteNonQuery()).Throws<SqliteException>();
     }
 
+    /// <summary>Checks incoming values are not shadowed by a table named excluded.</summary>
+    /// <param name="table">The target table name.</param>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("excluded", false)]
+    [Arguments("excluded", true)]
+    [Arguments("EXCLUDED", false)]
+    [Arguments("EXCLUDED", true)]
+    public async Task SqliteUpsertsHandleExcludedTableNames(string table, bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"CREATE TABLE \"{table}\" (Id INTEGER PRIMARY KEY, Name TEXT); INSERT INTO \"{table}\" VALUES (1, 'Original')";
+        command.ExecuteNonQuery();
+        foreach (var name in new[] { "Updated", "Rebound" })
+        {
+            var query = factory.CreateInsert().Into(table).Value("Id", 1).Value("Name", name)
+                .OnConflict("Id").DoUpdate().SetFromInserted("Name").Returning("Name").Build();
+            SetQuery(command, query);
+            await Assert.That(command.ExecuteScalar()).IsEqualTo(name);
+        }
+    }
+
     /// <summary>Checks conflict actions and assignment kinds have distinct cached SQL shapes.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
