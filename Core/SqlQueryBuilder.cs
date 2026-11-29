@@ -6,6 +6,7 @@ using SqlQueryBuilderAot.Builders;
 using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
 
@@ -38,6 +39,70 @@ public sealed class SqlQueryBuilder
     public ICreateTableQueryBuilder CreateTable()
     {
         return new StringCreateTableQueryBuilder(this.context);
+    }
+
+    /// <summary>Creates a name-based CREATE INDEX builder.</summary>
+    /// <param name="name">The literal index name.</param>
+    /// <returns>An index builder.</returns>
+    public ICreateIndexQueryBuilder CreateIndex(string name)
+    {
+        return new StringCreateIndexQueryBuilder(this.context, name);
+    }
+
+    /// <summary>Creates a CREATE INDEX builder for a mapped model.</summary>
+    /// <typeparam name="T">The indexed model.</typeparam>
+    /// <param name="name">The literal index name.</param>
+    /// <param name="table">An optional table name override.</param>
+    /// <param name="schema">An optional schema name override.</param>
+    /// <returns>A typed index builder.</returns>
+    public ICreateIndexQueryBuilder<T> CreateIndex<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(
+        string name, string? table = null, string? schema = null)
+    {
+        return new TypedCreateIndexQueryBuilder<T>(this.context, name, table, schema);
+    }
+
+    /// <summary>Creates a name-based DROP TABLE builder.</summary>
+    /// <returns>A DROP TABLE builder.</returns>
+    public IDropTableQueryBuilder CreateDropTable()
+    {
+        return new DropTableQueryBuilder(this.context);
+    }
+
+    /// <summary>Creates a DROP TABLE builder for a mapped model.</summary>
+    /// <typeparam name="T">The model identifying the table.</typeparam>
+    /// <param name="table">An optional table name override.</param>
+    /// <param name="schema">An optional schema name override.</param>
+    /// <returns>A DROP TABLE builder.</returns>
+    public IDropTableReadyQueryBuilder CreateDropTable<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(
+        string? table = null, string? schema = null)
+    {
+        var mapping = ModelMetadata<T>.GetTableName(this.context.Cache);
+        return new DropTableQueryBuilder(this.context).Table(new TableName(table ?? mapping.Name, schema ?? mapping.Schema));
+    }
+
+    /// <summary>Creates a name-based DROP INDEX builder.</summary>
+    /// <param name="name">The literal index name.</param>
+    /// <param name="schema">The optional literal index schema.</param>
+    /// <returns>A DROP INDEX builder.</returns>
+    public IDropIndexQueryBuilder CreateDropIndex(string name, string? schema = null)
+    {
+        return new DropIndexQueryBuilder(this.context, name, schema);
+    }
+
+    /// <summary>Creates a DROP INDEX builder for a mapped table.</summary>
+    /// <typeparam name="T">The model identifying the indexed table.</typeparam>
+    /// <param name="name">The literal index name.</param>
+    /// <param name="table">An optional table name override.</param>
+    /// <param name="schema">An optional schema name override.</param>
+    /// <returns>A DROP INDEX builder.</returns>
+    public IDropIndexQueryBuilder CreateDropIndex<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(
+        string name, string? table = null, string? schema = null)
+    {
+        var mapping = ModelMetadata<T>.GetTableName(this.context.Cache);
+        return new DropIndexQueryBuilder(this.context, name).Table(new TableName(table ?? mapping.Name, schema ?? mapping.Schema));
     }
 
     /// <summary>Creates a name-based builder for one ALTER TABLE operation.</summary>

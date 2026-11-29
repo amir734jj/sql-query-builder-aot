@@ -56,6 +56,17 @@ public sealed class DatabaseIntegrationTests
             new MemoryQueryCache(),
             new DictionaryMetadataCache());
 
+        var dropTable = "integration_drop_" + Guid.NewGuid().ToString("N");
+        var dropIndex = "ix_" + dropTable;
+        await ExecuteAsync(connection, factory.CreateTable().Table(dropTable).Column("id", ColumnType.Integer).Build());
+        await ExecuteAsync(connection, factory.CreateIndex(dropIndex).Table(dropTable).Column("id").Build());
+        var dropIndexQuery = factory.CreateDropIndex(dropIndex).Table(dropTable).IfExists().Build();
+        await ExecuteAsync(connection, dropIndexQuery);
+        await ExecuteAsync(connection, dropIndexQuery);
+        var dropTableQuery = factory.CreateDropTable().Table(dropTable).IfExists().Build();
+        await ExecuteAsync(connection, dropTableQuery);
+        await ExecuteAsync(connection, dropTableQuery);
+
         await ExecuteAsync(
             connection,
             factory.CreateTable()
@@ -65,6 +76,17 @@ public sealed class DatabaseIntegrationTests
                 .Column("name", ColumnType.Text, nullable: false)
                 .PrimaryKey("id")
                 .Build());
+        var index = factory.CreateIndex("ix_integration_rows_id")
+            .Table("integration_rows")
+            .IfNotExists()
+            .Column("id", SortDirection.Descending);
+        if (dialect is SqliteDialect or PostgreSqlDialect)
+        {
+            index.Where("id", WhereOperator.GreaterThan, 0);
+        }
+
+        await ExecuteAsync(connection, index.Build());
+        await ExecuteAsync(connection, index.Build());
         await ExecuteAsync(
             connection,
             factory.CreateDelete()

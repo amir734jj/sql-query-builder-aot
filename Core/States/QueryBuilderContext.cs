@@ -136,6 +136,57 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
         return this.Build(shape, () => AlterTableQueryRenderer.Build(table, this.Dialect));
     }
 
+    /// <summary>Validates and renders an index definition.</summary>
+    /// <param name="index">The index definition.</param>
+    /// <returns>The rendered statement.</returns>
+    internal IBuiltQuery BuildCreateIndex(CreateIndexQueryState index)
+    {
+        CreateIndexQueryRenderer.Validate(index, this.Dialect);
+        var shape = this.CreateKey("create-index");
+        if (shape is null)
+        {
+            return CreateIndexQueryRenderer.Build(index, this.Dialect);
+        }
+
+        shape.CreateIndex(index, this.Dialect);
+        return this.Build(shape, () => CreateIndexQueryRenderer.Build(index, this.Dialect));
+    }
+
+    /// <summary>Validates and renders a DROP TABLE statement.</summary>
+    /// <param name="table">The target table.</param>
+    /// <param name="ifExists">Whether the table may be absent.</param>
+    /// <returns>The rendered statement.</returns>
+    internal IBuiltQuery BuildDropTable(TableName table, bool ifExists)
+    {
+        DropQueryRenderer.ValidateTable(this.Dialect);
+        var shape = this.CreateKey("drop-table");
+        if (shape is null)
+        {
+            return DropQueryRenderer.Table(table, ifExists, this.Dialect);
+        }
+
+        shape.DropObject(table, null, ifExists);
+        return this.Build(shape, () => DropQueryRenderer.Table(table, ifExists, this.Dialect));
+    }
+
+    /// <summary>Validates and renders a DROP INDEX statement.</summary>
+    /// <param name="index">The target index.</param>
+    /// <param name="table">The optional index owner.</param>
+    /// <param name="ifExists">Whether the index may be absent.</param>
+    /// <returns>The rendered statement.</returns>
+    internal IBuiltQuery BuildDropIndex(TableName index, TableName? table, bool ifExists)
+    {
+        DropQueryRenderer.ValidateIndex(table, ifExists, this.Dialect);
+        var shape = this.CreateKey("drop-index");
+        if (shape is null)
+        {
+            return DropQueryRenderer.Index(index, table, ifExists, this.Dialect);
+        }
+
+        shape.DropObject(index, table, ifExists);
+        return this.Build(shape, () => DropQueryRenderer.Index(index, table, ifExists, this.Dialect));
+    }
+
     private static CachedQueryPlan CreatePlan(BuiltQuery rendered)
     {
         var names = new string[rendered.QueryParameters.Count];

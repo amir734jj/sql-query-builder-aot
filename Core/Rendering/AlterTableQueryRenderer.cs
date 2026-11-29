@@ -83,7 +83,7 @@ internal static class AlterTableQueryRenderer
                     Columns(foreign.Key.Columns, dialect) + ") REFERENCES " + foreign.Key.Table.Quote(dialect) +
                     " (" + Columns(foreign.Key.ReferencedColumns, dialect) + ")";
             case AlterTableAction.CheckConstraint check:
-                return "ADD CONSTRAINT " + dialect.QuoteIdentifier(check.Name) + " CHECK (" + RenderCheck(check.Condition, dialect) + ")";
+                return "ADD CONSTRAINT " + dialect.QuoteIdentifier(check.Name) + " CHECK (" + LiteralConditionRenderer.Render(check.Condition, dialect) + ")";
             case AlterTableAction.DropConstraint drop:
                 if (dialect is not (MySqlDialect or MariaDbDialect))
                 {
@@ -124,22 +124,6 @@ internal static class AlterTableQueryRenderer
         }
 
         return definition;
-    }
-
-    private static string RenderCheck(WhereCondition condition, ISqlDialect dialect)
-    {
-        var sql = dialect.QuoteIdentifier(condition.Expression.Column!.Name) + " " + condition.Keyword;
-        if (condition.Values.Length == 0)
-        {
-            return sql;
-        }
-
-        return condition.Operator switch
-        {
-            WhereOperator.In => sql + " (" + string.Join(", ", condition.Values.Select(dialect.FormatLiteral)) + ")",
-            WhereOperator.Between => sql + " " + dialect.FormatLiteral(condition.Values[0]) + " AND " + dialect.FormatLiteral(condition.Values[1]),
-            _ => sql + " " + dialect.FormatLiteral(condition.Values[0]),
-        };
     }
 
     private static string Columns(string[] columns, ISqlDialect dialect)

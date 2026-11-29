@@ -14,7 +14,10 @@ A .NET Standard 2.1 SQL builder with Native AOT support.
   - UPDATE
   - DELETE
   - CREATE TABLE
+  - CREATE INDEX
   - ALTER TABLE
+  - DROP TABLE
+  - DROP INDEX
 - **Output:** SQL and parameters; execution stays with
   [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database provider.
 
@@ -1170,6 +1173,49 @@ model attributes and property initializers do not define the table schema.
 Columns are nullable by default unless they are primary keys.
 
 </details>
+
+## CREATE INDEX
+
+Define columns explicitly, with optional uniqueness and sort directions:
+
+```csharp
+var index = queryBuilder.CreateIndex<User>("ix_users_name")
+    .Column(user => user.Name, SortDirection.Descending)
+    .Column(user => user.Id)
+    .Unique()
+    .IfNotExists()
+    .Where(user => user.Name, WhereOperator.IsNotNull)
+    .Build();
+```
+
+For literal names, use `CreateIndex("ix_users_name").Table("Users").Column("Name")`.
+The typed builder uses `[Table]` and `[Column]` mappings; its optional `table` and
+`schema` arguments override the mapped parts. SQLite creates the index in the
+table's schema; PostgreSQL, MySQL and MariaDB use the table's schema.
+
+Partial-index predicates use literal values, not SQL parameters. Repeated `Where`
+and `OrWhere` calls use SQL's normal AND-before-OR precedence. Partial indexes
+are supported for SQLite and PostgreSQL only. MySQL does not support `IfNotExists`;
+unsupported combinations throw `NotSupportedException`. Custom dialects are not
+supported for CREATE INDEX.
+
+## DROP TABLE and DROP INDEX
+
+```csharp
+var dropIndex = queryBuilder.CreateDropIndex<User>("ix_users_name").IfExists().Build();
+var dropTable = queryBuilder.CreateDropTable<User>().IfExists().Build();
+
+var namedIndex = queryBuilder.CreateDropIndex("ix_users_name", schema: "archive").Build();
+var namedTable = queryBuilder.CreateDropTable().Table("Users", schema: "archive").Build();
+```
+
+Typed builders use the model's `[Table]` mapping or class name; `table` and
+`schema` can override it. MySQL and MariaDB require the indexed table: use
+`CreateDropIndex("ix_users_name").Table("Users")`, or the typed builder. MySQL does
+not support `IfExists()` for indexes. SQLite and PostgreSQL use the supplied
+table only to select its schema; they do not check index ownership. Indexes
+backing constraints may need to be removed through `ALTER TABLE` instead.
+The builders do not add `CASCADE`; dependency handling follows the database.
 
 ## ALTER TABLE
 

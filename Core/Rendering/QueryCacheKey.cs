@@ -29,6 +29,43 @@ internal sealed class QueryCacheKey
     /// <summary>Gets the current parameter values in SQL order.</summary>
     internal List<object?> Values { get; } = [];
 
+    /// <summary>Appends a DROP statement's identifiers and options.</summary>
+    /// <param name="target">The table or index being dropped.</param>
+    /// <param name="table">The optional index owner.</param>
+    /// <param name="ifExists">Whether the object may be absent.</param>
+    internal void DropObject(TableName target, TableName? table, bool ifExists)
+    {
+        this.Add(target);
+        this.Add(table);
+        this.Add(ifExists);
+    }
+
+    /// <summary>Appends an index definition, including its literal predicate.</summary>
+    /// <param name="index">The validated index definition.</param>
+    /// <param name="dialect">The literal-formatting dialect.</param>
+    internal void CreateIndex(CreateIndexQueryState index, ISqlDialect dialect)
+    {
+        this.Add(index.Name);
+        this.Add(index.Table);
+        this.Add(index.Unique);
+        this.Add(index.IfNotExists);
+        this.Add(index.Columns.Count);
+        foreach (var column in index.Columns)
+        {
+            this.Add(column.Name);
+            this.Add((int)column.Direction);
+        }
+
+        this.Add(index.Conditions.Count);
+        foreach (var (or, condition) in index.Conditions)
+        {
+            this.Add(or);
+            this.Add(condition.Expression.Column!.Name);
+            this.Add(condition.Keyword);
+            this.Strings(condition.Values.Select(dialect.FormatLiteral).ToArray());
+        }
+    }
+
     /// <summary>Appends a SELECT shape and its parameter values.</summary>
     /// <param name="query">The query snapshot.</param>
     internal void Select(QueryState query)
