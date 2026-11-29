@@ -10,6 +10,6 @@
     <ProjectReference Include="../Core/Core.csproj" />
     <ProjectReference Include="../Core.Analyzers/Core.Analyzers.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
-    <PackageReference Include="TUnit" Version="1.87.12" />
+    <PackageReference Include="TUnit" Version="1.88.0" />
   </ItemGroup>
 </Project>
