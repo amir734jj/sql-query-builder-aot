@@ -13,7 +13,7 @@
         <Version>1.0.16</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
-        <PackageReleaseNotes>Fixed false-positive analyzer errors for typed and derived-table joins.</PackageReleaseNotes>
+        <PackageReleaseNotes>Renamed AddCheck to AddConstraint for CHECK constraints.</PackageReleaseNotes>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageTags>sql;query;builder;aot</PackageTags>
         <RepositoryUrl>https://github.com/amir734jj/sql-query-builder-aot</RepositoryUrl>

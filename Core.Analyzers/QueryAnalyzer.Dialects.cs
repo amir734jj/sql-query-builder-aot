@@ -97,7 +97,7 @@ public sealed partial class QueryAnalyzer
         }
         else if (family.StartsWith("IAlterTable", StringComparison.Ordinal))
         {
-            if (database == "SQLite" && name is "ChangeColumn" or "ChangeColumnType" or "AddPrimaryKey" or "AddUnique" or "AddForeignKey" or "AddCheck" or "DropConstraint")
+            if (database == "SQLite" && name is "ChangeColumn" or "ChangeColumnType" or "AddPrimaryKey" or "AddUnique" or "AddForeignKey" or "AddConstraint" or "DropConstraint")
             {
                 error = $"SQLite does not support {name} without rebuilding the table";
             }

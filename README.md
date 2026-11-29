@@ -1651,6 +1651,9 @@ var renameTable = queryBuilder.CreateAlterTable<User>()
 - `SetNullable`: nullability only on PostgreSQL / SQLite 3.53.0+.
 - Add / drop primary-key, unique, foreign-key, and CHECK constraints on PostgreSQL / MySQL / MariaDB.
 
+`AddConstraint` adds a single-column CHECK constraint; use `AddPrimaryKey`,
+`AddUnique`, or `AddForeignKey` for other constraint kinds. The former
+
 <details>
 <summary>Column changes, constraints, and dialect limitations</summary>
 
@@ -1713,7 +1716,7 @@ var foreignKey = postgres.CreateAlterTable().Table("Users")
 // FOREIGN KEY ("DepartmentId") REFERENCES "Departments" ("Id")
 
 var check = postgres.CreateAlterTable().Table("Users")
-    .AddCheck("ck_users_age", "Age", WhereOperator.Between, 0, 150)
+    .AddConstraint("ck_users_age", "Age", WhereOperator.Between, 0, 150)
     .Build();
 // ALTER TABLE "Users" ADD CONSTRAINT "ck_users_age" CHECK ("Age" BETWEEN 0 AND 150)
 
@@ -1792,9 +1795,9 @@ mysql.CreateAlterTable().Table("Users")
 
 // CHECK accepts literal comparisons only; upper bounds require BETWEEN.
 postgres.CreateAlterTable().Table("Users")
-    .AddCheck("ck_users_age", "Age", WhereOperator.Equal, 18, 65); // ArgumentException
+    .AddConstraint("ck_users_age", "Age", WhereOperator.Equal, 18, 65); // ArgumentException
 postgres.CreateAlterTable().Table("Users")
-    .AddCheck("ck_users_age", "Age", WhereOperator.In, Array.Empty<int>()); // ArgumentException
+    .AddConstraint("ck_users_age", "Age", WhereOperator.In, Array.Empty<int>()); // ArgumentException
 
 // Default returns a new column builder. Retain and build that returned value.
 var withoutDefault = postgres.CreateAlterTable().Table("Users")

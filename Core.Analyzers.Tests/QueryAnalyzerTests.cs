@@ -187,7 +187,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("var factory = new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()); factory.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id)", "SQLAOT011")]
     [Arguments("q.CreateTable<User>().Build()", "SQLAOT010")]
     [Arguments("q.CreateAlterTable().Table(\"Rows\").DropConstraint(\"ck\", (TableConstraintType)999)", "SQLAOT009")]
-    [Arguments("q.CreateAlterTable().Table(\"Rows\").AddCheck(\"ck\", \"Id\", WhereOperator.Between, 1)", "SQLAOT002")]
+    [Arguments("q.CreateAlterTable().Table(\"Rows\").AddConstraint(\"ck\", \"Id\", WhereOperator.Between, 1)", "SQLAOT002")]
     public async Task ReportsExpandedCompileTimeErrors(string query, string expectedId)
     {
         var diagnostics = await Analyze(query);
@@ -210,6 +210,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("MySql", "CreateDropIndex(\"ix\").Build()", "SQLAOT010")]
     [Arguments("MariaDb", "CreateDropIndex(\"ix\").Build()", "SQLAOT010")]
     [Arguments("Sqlite", "CreateAlterTable().Table(\"Rows\").ChangeColumnType(\"Id\", ColumnType.BigInt)", "SQLAOT011")]
+    [Arguments("Sqlite", "CreateAlterTable().Table(\"Rows\").AddConstraint(\"ck\", \"Id\", WhereOperator.GreaterThan, 0)", "SQLAOT011")]
     [Arguments("MySql", "CreateAlterTable().Table(\"Rows\").SetNullable(\"Id\", true)", "SQLAOT011")]
     [Arguments("Sqlite", "CreateAlterTable().Table(\"Rows\").AddColumn(\"Id\", ColumnType.Integer, nullable: false).Build()", "SQLAOT012")]
     [Arguments("Sqlite", "CreateTable<User>().Column(x => x.Id, ColumnType.Integer).ForeignKey<OtherDatabase>(new System.Linq.Expressions.Expression<Func<User, object>>[] { x => x.Id }, x => x.Id).Build()", "SQLAOT012")]
@@ -238,6 +239,8 @@ public sealed class QueryAnalyzerTests
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Equal, DBNull.Value)")]
+    [Arguments("q.CreateAlterTable().Table(\"Rows\").AddConstraint(\"ck\", \"Id\", WhereOperator.Between, 1, 10).Build()")]
+    [Arguments("q.CreateAlterTable<User>().AddConstraint(\"ck\", x => x.Id, WhereOperator.GreaterThan, 0).Build()")]
     [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.name\", WhereOperator.In, new[] { \"Ada\", \"Grace\" })")]
     [Arguments("q.CreateUpdate<User>().SetJson(x => x.Name, \"{}\").SetJsonPath(x => x.Name, \"$.active\", \"true\").WhereJsonText(x => x.Name, \"$.name\", WhereOperator.Equal, \"Ada\").Build()")]
     [Arguments("q.CreateInsert<User>().ValueJson(x => x.Name, \"{}\").Build()")]

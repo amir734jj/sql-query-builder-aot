@@ -97,7 +97,7 @@ public interface IAlterTableOperationsQueryBuilder
     /// <param name="value">The comparison value or IN collection.</param>
     /// <param name="upperBound">The upper bound for BETWEEN.</param>
     /// <returns>A builder for the statement.</returns>
-    IAlterTableReadyQueryBuilder AddCheck(string name, string column, WhereOperator @operator, object? value = null, object? upperBound = null);
+    IAlterTableReadyQueryBuilder AddConstraint(string name, string column, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>Drops a named constraint on PostgreSQL or MySQL.</summary>
     /// <remarks>MySQL uses DROP PRIMARY KEY regardless of the supplied primary-key name.</remarks>
@@ -216,7 +216,7 @@ public interface IAlterTableQueryBuilder<
     /// <param name="value">The comparison value or IN collection.</param>
     /// <param name="upperBound">The upper bound for BETWEEN.</param>
     /// <returns>A builder for the statement.</returns>
-    IAlterTableReadyQueryBuilder AddCheck<TValue>(string name, Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
+    IAlterTableReadyQueryBuilder AddConstraint<TValue>(string name, Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>Drops a constraint by name and kind.</summary>
     /// <param name="name">The constraint name.</param>

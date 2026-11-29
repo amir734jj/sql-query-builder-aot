@@ -93,9 +93,9 @@ internal sealed class TypedAlterTableQueryBuilder<
     }
 
     /// <inheritdoc />
-    public IAlterTableReadyQueryBuilder AddCheck<TValue>(string name, Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IAlterTableReadyQueryBuilder AddConstraint<TValue>(string name, Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
-        return this.builder.AddCheck(name, this.Name(property), @operator, value, upperBound);
+        return this.builder.AddConstraint(name, this.Name(property), @operator, value, upperBound);
     }
 
     /// <inheritdoc />

@@ -145,7 +145,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(table.AddUnique("uq", "Name").Build().Sql).IsEqualTo("ALTER TABLE `Rows` ADD CONSTRAINT `uq` UNIQUE (`Name`)");
         await Assert.That(table.AddForeignKey("fk", ["Id"], "Parents", "Id").Build().Sql)
             .IsEqualTo("ALTER TABLE `Rows` ADD CONSTRAINT `fk` FOREIGN KEY (`Id`) REFERENCES `Parents` (`Id`)");
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.GreaterThan, 0).Build().Sql)
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.GreaterThan, 0).Build().Sql)
             .IsEqualTo("ALTER TABLE `Rows` ADD CONSTRAINT `ck` CHECK (`Id` > 0)");
         await Assert.That(table.DropConstraint("pk", TableConstraintType.PrimaryKey).Build().Sql).IsEqualTo("ALTER TABLE `Rows` DROP PRIMARY KEY");
         await Assert.That(table.DropConstraint("uq", TableConstraintType.Unique).Build().Sql).IsEqualTo("ALTER TABLE `Rows` DROP INDEX `uq`");
@@ -219,7 +219,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(() => table.AddPrimaryKey("pk", "Id").Build()).Throws<NotSupportedException>();
         await Assert.That(() => table.AddUnique("uq", "Id").Build()).Throws<NotSupportedException>();
         await Assert.That(() => table.AddForeignKey("fk", ["Id"], "Parents", "Id").Build()).Throws<NotSupportedException>();
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.GreaterThan, 0).Build()).Throws<NotSupportedException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.GreaterThan, 0).Build()).Throws<NotSupportedException>();
         await Assert.That(() => table.DropConstraint("ck", TableConstraintType.Check).Build()).Throws<NotSupportedException>();
         var column = table.AddColumn("Id", ColumnType.Integer, nullable: false);
         await Assert.That(() => column.Build()).Throws<InvalidOperationException>();
@@ -241,16 +241,16 @@ public sealed class AlterTableQueryBuilderTests
         ISqlDialect dialect = mysql ? new MySqlDialect() : new PostgreSqlDialect();
         var table = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
         var prefix = "ALTER TABLE " + dialect.QuoteIdentifier("Rows") + " ADD CONSTRAINT " + dialect.QuoteIdentifier("ck") + " CHECK (" + dialect.QuoteIdentifier("Id");
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.In, new[] { 1, 2 }).Build().Sql)
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.In, new[] { 1, 2 }).Build().Sql)
             .IsEqualTo(prefix + " IN (1, 2))");
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.Between, 1, 10).Build().Sql)
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.Between, 1, 10).Build().Sql)
             .IsEqualTo(prefix + " BETWEEN 1 AND 10)");
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.Equal, DBNull.Value).Build().Sql)
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.Equal, DBNull.Value).Build().Sql)
             .IsEqualTo(prefix + " IS NULL)");
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.IsNotNull).Build().Sql)
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.IsNotNull).Build().Sql)
             .IsEqualTo(prefix + " IS NOT NULL)");
         var value = "O'Brien\\files @p0; --";
-        var literal = table.AddCheck("ck", "Id", WhereOperator.Equal, value).Build();
+        var literal = table.AddConstraint("ck", "Id", WhereOperator.Equal, value).Build();
         var expectedLiteral = mysql
             ? "CONVERT(X'4F27427269656E5C66696C6573204070303B202D2D' USING utf8mb4)"
             : "E'O''Brien\\\\files @p0; --'";
@@ -260,11 +260,11 @@ public sealed class AlterTableQueryBuilderTests
             "ALTER TABLE " + dialect.QuoteIdentifier("Rows") + Environment.NewLine
             + "    ADD CONSTRAINT " + dialect.QuoteIdentifier("ck") + " CHECK (" + dialect.QuoteIdentifier("Id")
             + " = " + expectedLiteral + ")");
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.In, Array.Empty<int>())).Throws<ArgumentException>();
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.In, new object[] { DBNull.Value })).Throws<ArgumentException>();
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.Between, 1)).Throws<ArgumentNullException>();
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.Like, 1)).Throws<ArgumentException>();
-        await Assert.That(() => table.AddCheck("ck", "Id", (WhereOperator)999, 1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.In, Array.Empty<int>())).Throws<ArgumentException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.In, new object[] { DBNull.Value })).Throws<ArgumentException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.Between, 1)).Throws<ArgumentNullException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.Like, 1)).Throws<ArgumentException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", (WhereOperator)999, 1)).Throws<ArgumentOutOfRangeException>();
     }
 
     /// <summary>Checks typed ALTER operations resolve mapped columns without inferring new names from CLR properties.</summary>
@@ -286,7 +286,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(table.AddUnique("uq", row => row.Name).Build().Sql).IsEqualTo(prefix + "ADD CONSTRAINT \"uq\" UNIQUE (\"display\"\"name\")");
         await Assert.That(table.AddForeignKey<ParentRow>("fk", [row => row.Id], parent => parent.Id).Build().Sql)
             .IsEqualTo(prefix + "ADD CONSTRAINT \"fk\" FOREIGN KEY (\"row_id\") REFERENCES \"parent\"\"rows\" (\"parent_id\")");
-        await Assert.That(table.AddCheck("ck", row => row.Id, WhereOperator.GreaterThan, 0).Build().Sql)
+        await Assert.That(table.AddConstraint("ck", row => row.Id, WhereOperator.GreaterThan, 0).Build().Sql)
             .IsEqualTo(prefix + "ADD CONSTRAINT \"ck\" CHECK (\"row_id\" > 0)");
         await Assert.That(table.DropConstraint("ck", TableConstraintType.Check).Build().Sql).IsEqualTo(prefix + "DROP CONSTRAINT \"ck\"");
         await Assert.That(() => table.DropColumn(row => row.Ignored)).Throws<ArgumentException>();
@@ -336,11 +336,11 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(table.AddForeignKey("fk", ["Id", "Part"], "Parents", "B", "A").Build().Sql).IsNotEqualTo(foreign.Build().Sql);
         await Assert.That(table.AddUnique("uq", "Part", "Id").Build().Sql).IsNotEqualTo(unique.Build().Sql);
         var values = new[] { 1, 2 };
-        var check = table.AddCheck("ck", "Id", WhereOperator.In, values);
+        var check = table.AddConstraint("ck", "Id", WhereOperator.In, values);
         values[0] = 42;
         await Assert.That(check.Build().Sql).IsEqualTo("ALTER TABLE \"Rows\" ADD CONSTRAINT \"ck\" CHECK (\"Id\" IN (1, 2))");
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.In, new[] { 1, 3 }).Build().Sql).IsNotEqualTo(check.Build().Sql);
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.Between, 1, 3).Build().Sql).IsNotEqualTo(check.Build().Sql);
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.In, new[] { 1, 3 }).Build().Sql).IsNotEqualTo(check.Build().Sql);
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.Between, 1, 3).Build().Sql).IsNotEqualTo(check.Build().Sql);
         var mysql = new SqlQueryBuilder(new MySqlDialect(), cache, new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
         await Assert.That(mysql.AddColumn("Data", ColumnType.Binary).Build().Sql).IsEqualTo("ALTER TABLE `Rows` ADD COLUMN `Data` BLOB");
         await Assert.That(mysql.DropConstraint("key", TableConstraintType.Unique).Build().Sql)
@@ -464,16 +464,16 @@ public sealed class AlterTableQueryBuilderTests
         ];
         foreach (var (comparison, sql) in comparisons)
         {
-            await Assert.That(table.AddCheck("ck", "Id", comparison, 5).Build().Sql).IsEqualTo(prefix + sql + ")");
+            await Assert.That(table.AddConstraint("ck", "Id", comparison, 5).Build().Sql).IsEqualTo(prefix + sql + ")");
         }
 
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.NotEqual, DBNull.Value).Build().Sql).IsEqualTo(prefix + "IS NOT NULL)");
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.IsNull).Build().Sql).IsEqualTo(prefix + "IS NULL)");
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.NotEqual, DBNull.Value).Build().Sql).IsEqualTo(prefix + "IS NOT NULL)");
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.IsNull).Build().Sql).IsEqualTo(prefix + "IS NULL)");
         var pattern = mysql ? "CONVERT(X'41646125' USING utf8mb4)" : "'Ada%'";
-        await Assert.That(table.AddCheck("ck", "Id", WhereOperator.Like, "Ada%").Build().Sql).IsEqualTo(prefix + "LIKE " + pattern + ")");
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.Equal, 5, 10)).Throws<ArgumentException>();
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.GreaterThan, DBNull.Value)).Throws<ArgumentNullException>();
-        await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.IsNull, 5)).Throws<ArgumentException>();
+        await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.Like, "Ada%").Build().Sql).IsEqualTo(prefix + "LIKE " + pattern + ")");
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.Equal, 5, 10)).Throws<ArgumentException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.GreaterThan, DBNull.Value)).Throws<ArgumentNullException>();
+        await Assert.That(() => table.AddConstraint("ck", "Id", WhereOperator.IsNull, 5)).Throws<ArgumentException>();
     }
 
     /// <summary>Checks binary IN elements and BETWEEN bounds are copied before callers mutate them.</summary>
@@ -488,9 +488,9 @@ public sealed class AlterTableQueryBuilderTests
         var table = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
         var lower = new byte[] { 1 };
         var upper = new byte[] { 255 };
-        var between = table.AddCheck("ck", "Data", WhereOperator.Between, lower, upper);
+        var between = table.AddConstraint("ck", "Data", WhereOperator.Between, lower, upper);
         object[] values = [lower, upper];
-        var included = table.AddCheck("ck", "Data", WhereOperator.In, values);
+        var included = table.AddConstraint("ck", "Data", WhereOperator.In, values);
         lower[0] = 42;
         upper[0] = 42;
         values[0] = new byte[] { 42 };
@@ -501,7 +501,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(snapshot.Sql).IsEqualTo(prefix + " BETWEEN " + low + " AND " + high + ")");
         await Assert.That(included.Build().Sql).IsEqualTo(prefix + " IN (" + low + ", " + high + "))");
         await Assert.That(ReferenceEquals(between.Build().Sql, snapshot.Sql)).IsTrue();
-        await Assert.That(table.AddCheck("ck", "Data", WhereOperator.Between, lower, upper).Build().Sql).IsNotEqualTo(snapshot.Sql);
+        await Assert.That(table.AddConstraint("ck", "Data", WhereOperator.Between, lower, upper).Build().Sql).IsNotEqualTo(snapshot.Sql);
     }
 
     /// <summary>Checks omitted/default NULL, replacement defaults, key kinds, and referenced tables have independent SQL shapes.</summary>

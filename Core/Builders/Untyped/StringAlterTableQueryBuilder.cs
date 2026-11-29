@@ -89,7 +89,7 @@ internal sealed class StringAlterTableQueryBuilder(QueryBuilderContext context) 
     }
 
     /// <inheritdoc />
-    public IAlterTableReadyQueryBuilder AddCheck(string name, string column, WhereOperator @operator, object? value = null, object? upperBound = null)
+    public IAlterTableReadyQueryBuilder AddConstraint(string name, string column, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         Guard.NotNullOrWhiteSpace(name);
         var condition = WhereCondition.Create(new ColumnReference(column), @operator, value, upperBound);

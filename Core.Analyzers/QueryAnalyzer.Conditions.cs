@@ -32,7 +32,7 @@ public sealed partial class QueryAnalyzer
             return;
         }
 
-        if (name is not ("Where" or "AndWhere" or "OrWhere" or "Having" or "WhereJsonText" or "AddCheck"))
+        if (name is not ("Where" or "AndWhere" or "OrWhere" or "Having" or "WhereJsonText" or "AddConstraint"))
         {
             return;
         }
