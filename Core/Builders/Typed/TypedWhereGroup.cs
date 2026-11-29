@@ -36,6 +36,23 @@ internal sealed class TypedWhereGroup<
     internal WhereGroup Conditions { get; }
 
     /// <inheritdoc />
+    public IWhereGroup<T> WhereJsonText(
+        Expression<Func<T, object?>> property, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        return this.WhereJsonText<T>(property, path, @operator, value, upperBound, or);
+    }
+
+    /// <inheritdoc />
+    public IWhereGroup<T> WhereJsonText<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        Expression<Func<TSource, object?>> property, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        var column = new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), this.getAlias(typeof(TSource)));
+        this.Conditions.AddJsonCondition(column, path, @operator, value, upperBound, or);
+        return this;
+    }
+
+    /// <inheritdoc />
     public IWhereGroup<T> WhereSubquery<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
             Expression<Func<T, object?>> property,

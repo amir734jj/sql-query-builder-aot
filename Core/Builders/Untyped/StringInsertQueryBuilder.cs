@@ -6,6 +6,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
@@ -151,6 +152,13 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
 
         this.assignments.Add((column, value));
         return this;
+    }
+
+    /// <inheritdoc />
+    public ISingleRowInsertQueryBuilder ValueJson(string column, string? json)
+    {
+        JsonExpressions.ValidateWrite(json, this.context.Dialect);
+        return this.Value(column, new JsonExpression.Document(json));
     }
 
     /// <inheritdoc />

@@ -39,6 +39,28 @@ internal sealed class TypedUpdateQueryBuilder<
     }
 
     /// <inheritdoc />
+    public IUpdateAssignmentsQueryBuilder<T> SetJson(Expression<Func<T, object?>> property, string? json)
+    {
+        this.builder.SetJson(ModelMetadata<T>.GetColumnName(property, this.state.State.Context.Cache), json);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateAssignmentsQueryBuilder<T> SetJsonPath(Expression<Func<T, object?>> property, string path, string json)
+    {
+        this.builder.SetJsonPath(ModelMetadata<T>.GetColumnName(property, this.state.State.Context.Cache), path, json);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder<T> WhereJsonText(
+        Expression<Func<T, object?>> property, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        this.state.WhereJsonText(property, path, @operator, value, upperBound, or);
+        return this;
+    }
+
+    /// <inheritdoc />
     public IUpdateReadyQueryBuilder<T> Where<TValue>(
         Expression<Func<T, TValue>> property,
         WhereOperator @operator,

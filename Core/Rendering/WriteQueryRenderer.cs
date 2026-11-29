@@ -46,7 +46,7 @@ internal static class WriteQueryRenderer
                     sql.Append(", ");
                 }
 
-                QueryRenderer.AppendParameter(sql, parameters, rows[index][valueIndex], dialect);
+                AppendValue(sql, parameters, rows[index][valueIndex], dialect);
             }
 
             sql.Append(')');
@@ -84,7 +84,7 @@ internal static class WriteQueryRenderer
             }
 
             sql.Append(dialect.QuoteIdentifier(assignments[index].Column)).Append(" = ");
-            QueryRenderer.AppendParameter(sql, parameters, assignments[index].Value, dialect);
+            AppendValue(sql, parameters, assignments[index].Value, dialect, assignments[index].Column);
         }
 
         return Finish(sql, parameters, table, conditions, returning, dialect, dialect is IUpdateReturningDialect, "UPDATE");
@@ -138,6 +138,48 @@ internal static class WriteQueryRenderer
         QueryRenderer.AppendClause(sql, parameters, context, " WHERE ", conditions, dialect);
         AppendReturning(sql, returning, dialect, supportsReturning, statement);
         return new BuiltQuery(sql.ToString(), parameters);
+    }
+
+    private static void AppendValue(
+        StringBuilder sql, List<QueryParameter> parameters, object? value, ISqlDialect dialect, string? column = null)
+    {
+        if (value is not JsonExpression expression)
+        {
+            QueryRenderer.AppendParameter(sql, parameters, value, dialect);
+            return;
+        }
+
+        if (dialect is not IJsonWriteDialect jsonDialect)
+        {
+            throw new NotSupportedException("The SQL dialect does not support JSON writes.");
+        }
+
+        switch (expression)
+        {
+            case JsonExpression.Document document:
+                jsonDialect.AppendJsonValue(sql, () => QueryRenderer.AppendParameter(sql, parameters, document.Text, dialect));
+                break;
+            case JsonExpression.SetPath update:
+                jsonDialect.AppendJsonSet(
+                    sql,
+                    update.Path,
+                    () =>
+                    {
+                        if (update.Source is not null)
+                        {
+                            AppendValue(sql, parameters, update.Source, dialect, column);
+                        }
+                        else
+                        {
+                            Guard.NotNullOrWhiteSpace(column);
+                            sql.Append(dialect.QuoteIdentifier(column));
+                        }
+                    },
+                    () => jsonDialect.AppendJsonValue(sql, () => QueryRenderer.AppendParameter(sql, parameters, update.Text, dialect)));
+                break;
+            default:
+                throw new InvalidOperationException("Unknown JSON write expression.");
+        }
     }
 
     private static void AppendReturning(

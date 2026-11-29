@@ -29,6 +29,14 @@ internal sealed class TypedDeleteQueryBuilder<
     }
 
     /// <inheritdoc />
+    public IDeleteReadyQueryBuilder<T> WhereJsonText(
+        Expression<Func<T, object?>> property, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        this.state.WhereJsonText(property, path, @operator, value, upperBound, or);
+        return this;
+    }
+
+    /// <inheritdoc />
     /// <param name="property">The property value.</param>
     /// <param name="operator">The operator value.</param>
     /// <param name="value">The value value.</param>

@@ -14,7 +14,7 @@ using SqlQueryBuilderAot.Utilities;
 /// <summary>
 /// SQL syntax for MySQL 8.0.13 and later.
 /// </summary>
-public sealed class MySqlDialect : IJoinTypeDialect
+public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWriteDialect
 {
     /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "AUTO_INCREMENT";
@@ -56,6 +56,39 @@ public sealed class MySqlDialect : IJoinTypeDialect
     public string FormatLiteral(object? value)
     {
         return FormatLiteralCore(value, "MySQL");
+    }
+
+    /// <inheritdoc />
+    public string FormatJsonText(string columnExpression, string path)
+    {
+        Guard.NotNullOrWhiteSpace(columnExpression);
+        JsonPath.Parse(path);
+        var extracted = $"JSON_EXTRACT({columnExpression}, {SqlLiteral.Quote(path)})";
+        return $"CASE JSON_TYPE({extracted}) WHEN 'NULL' THEN NULL ELSE JSON_UNQUOTE({extracted}) END";
+    }
+
+    /// <inheritdoc />
+    public void AppendJsonValue(StringBuilder sql, Action appendParameter)
+    {
+        Guard.NotNull(sql);
+        Guard.NotNull(appendParameter);
+        sql.Append("CAST(");
+        appendParameter();
+        sql.Append(" AS JSON)");
+    }
+
+    /// <inheritdoc />
+    public void AppendJsonSet(StringBuilder sql, string path, Action appendSource, Action appendValue)
+    {
+        Guard.NotNull(sql);
+        Guard.NotNull(appendSource);
+        Guard.NotNull(appendValue);
+        JsonPath.Parse(path);
+        sql.Append("JSON_SET(");
+        appendSource();
+        sql.Append(", ").Append(SqlLiteral.Quote(path)).Append(", ");
+        appendValue();
+        sql.Append(')');
     }
 
     /// <summary>Quotes an identifier using shared MySQL-family syntax.</summary>

@@ -3,13 +3,14 @@
 namespace SqlQueryBuilderAot.Dialects;
 
 using System.Globalization;
+using System.Text;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.Utilities;
 
 /// <summary>Gets or sets the SqliteDialect value.</summary>
-public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect
+public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect, IJsonTextDialect, IJsonWriteDialect
 {
     /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "PRIMARY KEY AUTOINCREMENT";
@@ -51,5 +52,39 @@ public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDia
     public string FormatLiteral(object? value)
     {
         return SqlLiteral.Format(value);
+    }
+
+    /// <inheritdoc />
+    public string FormatJsonText(string columnExpression, string path)
+    {
+        Guard.NotNullOrWhiteSpace(columnExpression);
+        JsonPath.Parse(path);
+        var literal = SqlLiteral.Quote(path);
+        return $"CASE json_type({columnExpression}, {literal}) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' "
+            + $"ELSE CAST(json_extract({columnExpression}, {literal}) AS TEXT) END";
+    }
+
+    /// <inheritdoc />
+    public void AppendJsonValue(StringBuilder sql, Action appendParameter)
+    {
+        Guard.NotNull(sql);
+        Guard.NotNull(appendParameter);
+        sql.Append("json(");
+        appendParameter();
+        sql.Append(')');
+    }
+
+    /// <inheritdoc />
+    public void AppendJsonSet(StringBuilder sql, string path, Action appendSource, Action appendValue)
+    {
+        Guard.NotNull(sql);
+        Guard.NotNull(appendSource);
+        Guard.NotNull(appendValue);
+        JsonPath.Parse(path);
+        sql.Append("json_set(");
+        appendSource();
+        sql.Append(", ").Append(SqlLiteral.Quote(path)).Append(", ");
+        appendValue();
+        sql.Append(')');
     }
 }

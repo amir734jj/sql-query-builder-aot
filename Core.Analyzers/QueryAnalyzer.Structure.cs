@@ -57,7 +57,7 @@ public sealed partial class QueryAnalyzer
 
                 count += selected;
             }
-            else if (method.Name is "SelectColumn" or "SelectSubquery")
+            else if (method.Name is "SelectColumn" or "SelectSubquery" or "SelectJsonText")
             {
                 count++;
             }
@@ -381,7 +381,7 @@ public sealed partial class QueryAnalyzer
                     return;
                 }
             }
-            else if (method.Name == "OrderBy"
+            else if (method.Name is "OrderBy" or "SelectJsonText"
                 && !ReadSingleColumn(context, call, "property", "column", selected))
             {
                 return;

@@ -324,6 +324,16 @@ internal static class QueryRenderer
     private static string FormatExpression(QueryState query, SqlExpression expression, ISqlDialect dialect)
     {
         var column = expression.Column is null ? "*" : FormatColumn(query, expression.Column, dialect);
+        if (expression.JsonPath is { } path)
+        {
+            if (dialect is not IJsonTextDialect jsonDialect)
+            {
+                throw new NotSupportedException("The SQL dialect does not support JSON text extraction.");
+            }
+
+            return jsonDialect.FormatJsonText(column, path);
+        }
+
         return expression.Aggregate is { } aggregate ? $"{AggregateExpression.Keyword(aggregate)}({column})" : column;
     }
 

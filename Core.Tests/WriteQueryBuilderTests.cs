@@ -109,8 +109,19 @@ public sealed partial class SelectQueryBuilderTests
             await Assert.That(update.Parameters[1].Value).IsEqualTo(id);
             await Assert.That(delete.Parameters.Count).IsEqualTo(1);
             await Assert.That(delete.Parameters[0].Value).IsEqualTo(id);
-            await Assert.That(update.ToString()).IsEqualTo(
-                $"UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = 'Changed {id}' WHERE (\"row_id\" = {id}) RETURNING \"row_id\", \"display\"\"name\"");
+            await Assert.That(update.ToString(true)).IsEqualTo(
+                $"""
+                UPDATE "mapped""rows"
+                SET
+                    "display""name" = 'Changed {id}'
+                WHERE
+                    (
+                        "row_id" = {id}
+                    )
+                RETURNING
+                    "row_id",
+                    "display""name"
+                """.ReplaceLineEndings(Environment.NewLine));
             foreach (var query in new[] { update, delete })
             {
                 SetQuery(command, query);
@@ -423,8 +434,15 @@ public sealed partial class SelectQueryBuilderTests
 
         await Assert.That(query.Sql).IsEqualTo(
             "INSERT INTO \"PlainRow\" (\"Name\") VALUES (@p0) RETURNING \"Id\", \"Name\"");
-        await Assert.That(query.ToString()).IsEqualTo(
-            "INSERT INTO \"PlainRow\" (\"Name\") VALUES ('Ada'' @p0') RETURNING \"Id\", \"Name\"");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            INSERT INTO "PlainRow" ("Name")
+            VALUES
+                ('Ada'' @p0')
+            RETURNING
+                "Id",
+                "Name"
+            """.ReplaceLineEndings(Environment.NewLine));
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         await using var command = connection.CreateCommand();
@@ -580,8 +598,13 @@ public sealed partial class SelectQueryBuilderTests
         typedRow.Name = "Changed";
         await Assert.That(query.Sql).IsEqualTo(
             "INSERT INTO \"mapped\"\"rows\" (\"row_id\", \"display\"\"name\") VALUES (@p0, @p1), (@p2, @p3)");
-        await Assert.That(query.ToString()).IsEqualTo(
-            "INSERT INTO \"mapped\"\"rows\" (\"row_id\", \"display\"\"name\") VALUES (7, 'Ada'' @p1'), (8, NULL)");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            INSERT INTO "mapped""rows" ("row_id", "display""name")
+            VALUES
+                (7, 'Ada'' @p1'),
+                (8, NULL)
+            """.ReplaceLineEndings(Environment.NewLine));
         await Assert.That(query.Parameters.Count).IsEqualTo(4);
         await Assert.That(query.Parameters[3].Value).IsEqualTo(DBNull.Value);
         await using var connection = CreateMappedWriteDatabase();
@@ -669,8 +692,19 @@ public sealed partial class SelectQueryBuilderTests
                 .AndWhere("display\"name", WhereOperator.IsNotNull).Build();
         await Assert.That(query.Sql).IsEqualTo(
             "UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = @p0, \"row_id\" = @p1 WHERE (\"row_id\" = @p2 OR \"row_id\" = @p3) AND \"display\"\"name\" IS NOT NULL");
-        await Assert.That(query.ToString()).IsEqualTo(
-            "UPDATE \"mapped\"\"rows\" SET \"display\"\"name\" = 'Changed'' @p0', \"row_id\" = 70 WHERE (\"row_id\" = 7 OR \"row_id\" = 8) AND \"display\"\"name\" IS NOT NULL");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            UPDATE "mapped""rows"
+            SET
+                "display""name" = 'Changed'' @p0',
+                "row_id" = 70
+            WHERE
+                (
+                    "row_id" = 7
+                    OR "row_id" = 8
+                )
+                AND "display""name" IS NOT NULL
+            """.ReplaceLineEndings(Environment.NewLine));
         await using var connection = CreateMappedWriteDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
@@ -694,7 +728,14 @@ public sealed partial class SelectQueryBuilderTests
         var query = Queries.CreateUpdate<PlainRow>().Set(row => row.Name, null)
             .Where(row => row.Id, WhereOperator.Equal, 1).Build();
         await Assert.That(query.Sql).IsEqualTo("UPDATE \"PlainRow\" SET \"Name\" = @p0 WHERE \"Id\" = @p1");
-        await Assert.That(query.ToString()).IsEqualTo("UPDATE \"PlainRow\" SET \"Name\" = NULL WHERE \"Id\" = 1");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            UPDATE "PlainRow"
+            SET
+                "Name" = NULL
+            WHERE
+                "Id" = 1
+            """.ReplaceLineEndings(Environment.NewLine));
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         command.CommandText = "CREATE TABLE PlainRow (Id INTEGER, Name TEXT); INSERT INTO PlainRow VALUES (1, 'Ada'), (2, 'Grace')";
@@ -834,8 +875,15 @@ public sealed partial class SelectQueryBuilderTests
             throw new InvalidOperationException("Callback failed.");
         })).Throws<InvalidOperationException>();
         await Assert.That(() => ((IUpdateReadyQueryBuilder<MappedRow>)update).Build()).Throws<InvalidOperationException>();
-        await Assert.That(update.Where(row => row.Id, WhereOperator.Equal, 7).Build().ToString())
-            .IsEqualTo("UPDATE \"mapped\"\"rows\" SET \"row_id\" = 70 WHERE \"row_id\" = 7");
+        await Assert.That(update.Where(row => row.Id, WhereOperator.Equal, 7).Build().ToString(true))
+            .IsEqualTo(
+                """
+                UPDATE "mapped""rows"
+                SET
+                    "row_id" = 70
+                WHERE
+                    "row_id" = 7
+                """.ReplaceLineEndings(Environment.NewLine));
         await Assert.That(() => ((IUpdateFilterQueryBuilder<UserRow>)Queries.CreateUpdate<UserRow>()).Where(user => user.Id, WhereOperator.Equal, 1).Build())
             .Throws<InvalidOperationException>();
         await Assert.That(() => ((IDeleteReadyQueryBuilder)Queries.CreateDelete()).AllowAllRows().Build()).Throws<InvalidOperationException>();

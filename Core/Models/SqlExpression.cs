@@ -12,10 +12,12 @@ using SqlQueryBuilderAot.States;
 /// <param name="Arithmetic">The arithmetic value.</param>
 /// <param name="Subquery">The subquery value.</param>
 /// <param name="SubqueryCorrelated">The subquery correlated value.</param>
+/// <param name="JsonPath">An optional portable JSON text extraction path.</param>
 internal sealed record SqlExpression(
     ColumnReference? Column,
     AggregateFunction? Aggregate = null,
     string? Alias = null,
     ArithmeticExpression? Arithmetic = null,
     QueryState? Subquery = null,
-    bool SubqueryCorrelated = false);
+    bool SubqueryCorrelated = false,
+    string? JsonPath = null);

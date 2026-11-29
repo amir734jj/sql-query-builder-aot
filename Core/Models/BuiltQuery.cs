@@ -14,11 +14,21 @@ internal sealed record BuiltQuery(string Sql, IReadOnlyList<QueryParameter> Quer
     public IReadOnlyList<IQueryParameter> Parameters => this.QueryParameters;
 
     /// <summary>
-    /// Returns a diagnostic SQL preview with formatted values; do not execute this preview.
+    /// Returns an unformatted diagnostic SQL preview with substituted values; do not execute this preview.
     /// </summary>
     /// <returns>The operation result.</returns>
     public override string ToString()
     {
-        return SqlDebugView.Format(this.Sql, this.QueryParameters);
+        return this.ToString(false);
+    }
+
+    /// <summary>
+    /// Returns a diagnostic SQL preview with substituted values; do not execute this preview.
+    /// </summary>
+    /// <param name="formatted">Whether to indent the preview as multiline SQL.</param>
+    /// <returns>The diagnostic SQL preview.</returns>
+    public string ToString(bool formatted)
+    {
+        return SqlDebugView.Format(this.Sql, this.QueryParameters, formatted);
     }
 }

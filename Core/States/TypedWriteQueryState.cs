@@ -62,6 +62,20 @@ internal sealed class TypedWriteQueryState<
         this.State.Conditions.AddCondition(column, @operator, value, upperBound, isOr);
     }
 
+    /// <summary>Adds a JSON text condition on the target model.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">The string value, collection, or lower bound.</param>
+    /// <param name="upperBound">The upper string bound.</param>
+    /// <param name="isOr">Whether to combine using OR.</param>
+    internal void WhereJsonText(
+        Expression<Func<T, object?>> property, string path, WhereOperator @operator, object? value, object? upperBound, bool isOr)
+    {
+        var column = new ColumnReference(ModelMetadata<T>.GetColumnName(property, this.State.Context.Cache), this.State.RequireTable());
+        this.State.Conditions.AddJsonCondition(column, path, @operator, value, upperBound, isOr);
+    }
+
     /// <summary>
     /// Configures and adds a typed write-filter group.
     /// </summary>

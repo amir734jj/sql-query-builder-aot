@@ -12,16 +12,17 @@ using SqlQueryBuilderAot.Utilities;
 internal static class SqlDebugView
 {
     /// <summary>
-    /// Replaces parameter placeholders with diagnostic values at their recorded offsets.
+    /// Replaces parameter placeholders at their recorded offsets, optionally indenting the diagnostic SQL.
     /// </summary>
     /// <returns>The operation result.</returns>
     /// <param name="sql">The sql value.</param>
     /// <param name="parameters">The parameters value.</param>
-    internal static string Format(string sql, IReadOnlyList<QueryParameter> parameters)
+    /// <param name="formatted">Whether to indent the preview as multiline SQL.</param>
+    internal static string Format(string sql, IReadOnlyList<QueryParameter> parameters, bool formatted)
     {
         if (parameters.Count == 0)
         {
-            return sql;
+            return formatted ? SqlPrettyPrinter.Format(sql) : sql;
         }
 
         var preview = new StringBuilder();
@@ -33,7 +34,8 @@ internal static class SqlDebugView
             offset = parameter.SqlOffset + parameter.Name.Length;
         }
 
-        return preview.Append(sql, offset, sql.Length - offset).ToString();
+        var result = preview.Append(sql, offset, sql.Length - offset).ToString();
+        return formatted ? SqlPrettyPrinter.Format(result) : result;
     }
 
     /// <summary>

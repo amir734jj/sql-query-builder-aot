@@ -12,6 +12,24 @@ using SqlQueryBuilderAot.Enums;
 /// <example><c>("Name" = @p0 OR "Name" = @p1)</c>.</example>
 public interface IWhereGroup
 {
+    /// <summary>Adds a JSON text comparison to the condition group.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <param name="sourceAlias">An optional source or joined table alias.</param>
+    /// <returns>The condition group.</returns>
+    IWhereGroup WhereJsonText(
+        string column,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false,
+        string? sourceAlias = null);
+
     /// <summary>
     /// Compares a column with a single-column scalar subquery; <paramref name="or"/> combines using OR.
     /// </summary>
@@ -136,6 +154,40 @@ public interface IWhereGroup
 public interface IWhereGroup<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Adds a mapped JSON text comparison to the condition group.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <returns>The condition group.</returns>
+    IWhereGroup<T> WhereJsonText(
+        Expression<Func<T, object?>> property,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false);
+
+    /// <summary>Adds a JSON text comparison on a mapped source or joined property.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <typeparam name="TSource">The model containing the JSON property.</typeparam>
+    /// <returns>The condition group.</returns>
+    IWhereGroup<T> WhereJsonText<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        Expression<Func<TSource, object?>> property,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false);
+
     /// <summary>
     /// Compares a property with a single-column scalar subquery; <paramref name="on"/> optionally correlates it and <paramref name="or"/> combines using OR.
     /// </summary>

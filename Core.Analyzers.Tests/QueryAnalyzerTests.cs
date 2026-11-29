@@ -77,11 +77,18 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select(x => new { })", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => new { Name = x.Name, name = x.Name })", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select(x => x.Id, x => x.Name))", "SQLAOT004")]
+    [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.name\", WhereOperator.Equal, 1)", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.name\", WhereOperator.Between, \"a\")", "SQLAOT002")]
+    [Arguments("q.CreateUpdate<User>().SetJson(x => x.Name, \"{}\").WhereJsonText(x => x.Name, \"$.name\", WhereOperator.In, Array.Empty<string>())", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id, x => x.Name]))", "SQLAOT004")]
     [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Where(x => x.Id, WhereOperator.Equal, 1))", "SQLAOT004")]
     [Arguments("q.CreateSelect().From(\"Users\").WhereInSubquery(\"Id\", s => s.From(\"Users\").Select(\"Id\").Select(\"Name\"))", "SQLAOT004")]
     [Arguments("q.CreateSelect().From(\"Users\").SelectSubquery(s => s.From(\"Users\").Select(\"Id\").SelectSubquery(t => t.Select(\"Id\").From(\"Users\"), \"nested\"), \"value\")", "SQLAOT004")]
+    [Arguments("q.CreateSelect().From(\"Users\").SelectSubquery(s => s.From(\"Users\").SelectJsonText(\"Name\", \"$.name\", \"Value\").Select(\"Id\"), \"value\")", "SQLAOT004")]
+    [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Name, s => s.SelectJsonText(x => x.Name, \"$.name\", \"Value\").Select([x => x.Id]))", "SQLAOT004")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Name]).Select(AggregateFunction.Count).Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().SelectJsonText(x => x.Name, \"$.name\", \"Value\").Select(AggregateFunction.Count).Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect().From(\"Users\").SelectJsonText(\"Name\", \"$.name\", \"Value\").GroupBy(\"Id\").Build()", "SQLAOT005")]
     [Arguments("q.CreateSelect<User>().GroupBy(x => x.Id).Select(x => new { x.Name })", "SQLAOT005")]
     [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).OrderBy(x => x.Id).Build()", "SQLAOT005")]
     [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Build()", "SQLAOT005")]
@@ -112,6 +119,9 @@ public sealed class QueryAnalyzerTests
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Equal, DBNull.Value)")]
+    [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.name\", WhereOperator.In, new[] { \"Ada\", \"Grace\" })")]
+    [Arguments("q.CreateUpdate<User>().SetJson(x => x.Name, \"{}\").SetJsonPath(x => x.Name, \"$.active\", \"true\").WhereJsonText(x => x.Name, \"$.name\", WhereOperator.Equal, \"Ada\").Build()")]
+    [Arguments("q.CreateInsert<User>().ValueJson(x => x.Name, \"{}\").Build()")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.NotEqual, DBNull.Value)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNull, DBNull.Value)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNotNull, DBNull.Value)")]
@@ -149,6 +159,9 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]))")]
     [Arguments("q.CreateSelect().From(\"Users\").WhereInSubquery(\"Id\", s => s.SelectColumn(\"Id\", \"u\").From(\"Users\", \"u\"))")]
     [Arguments("q.CreateSelect().From(\"Users\").SelectSubquery(s => s.SelectSubquery(t => t.Select(\"Id\").From(\"Users\"), \"nested\").From(\"Users\"), \"value\")")]
+    [Arguments("q.CreateSelect().From(\"Users\").SelectSubquery(s => s.From(\"Users\").SelectJsonText(\"Name\", \"$.name\", \"Value\"), \"value\")")]
+    [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Name, s => s.SelectJsonText(x => x.Name, \"$.name\", \"Value\"))")]
+    [Arguments("q.CreateSelect<User>().SelectJsonText(x => x.Name, \"$.name\", \"Value\").Select(AggregateFunction.Count).GroupBy(x => x.Name).Build()")]
     public async Task DoesNotWarnOnSupportedQueries(string query)
     {
         var diagnostics = await Analyze(query);

@@ -93,7 +93,10 @@ internal sealed class QueryCacheKey
         foreach (var row in rows)
         {
             this.Add(row.Length);
-            this.Values.AddRange(row);
+            foreach (var value in row)
+            {
+                this.WriteValue(value);
+            }
         }
 
         this.Strings(returning);
@@ -112,7 +115,7 @@ internal sealed class QueryCacheKey
         foreach (var (column, value) in assignments)
         {
             this.Add(column);
-            this.Values.Add(value);
+            this.WriteValue(value);
         }
 
         this.Terms(conditions);
@@ -241,6 +244,35 @@ internal sealed class QueryCacheKey
         }
     }
 
+    private void WriteValue(object? value)
+    {
+        switch (value)
+        {
+            case JsonExpression.Document document:
+                this.Add("json-document");
+                this.Values.Add(document.Text);
+                break;
+            case JsonExpression.SetPath update:
+                this.Add("json-path-update");
+                this.Add(update.Path);
+                if (update.Source is not null)
+                {
+                    this.WriteValue(update.Source);
+                }
+                else
+                {
+                    this.Add("original-column");
+                }
+
+                this.Values.Add(update.Text);
+                break;
+            default:
+                this.Add("parameter");
+                this.Values.Add(value);
+                break;
+        }
+    }
+
     private void Expression(SqlExpression expression)
     {
         this.Add(expression.Alias);
@@ -264,6 +296,7 @@ internal sealed class QueryCacheKey
     private void BasicExpression(SqlExpression expression)
     {
         this.Column(expression.Column);
+        this.Add(expression.JsonPath);
         this.Add(expression.Aggregate is null ? null : ((int)expression.Aggregate.Value).ToString(CultureInfo.InvariantCulture));
     }
 

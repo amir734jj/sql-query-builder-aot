@@ -156,8 +156,22 @@ public sealed class QueryFactoryTests
             .Where("@p0", WhereOperator.Between, "c", "d").Build();
 
         await Assert.That(cache.FactoryValues.Count).IsEqualTo(1);
-        await Assert.That(first.ToString()).IsEqualTo("UPDATE \"@p0\" SET \"@p1\" = 'first' WHERE \"@p0\" BETWEEN 'a' AND 'b'");
-        await Assert.That(second.ToString()).IsEqualTo("UPDATE \"@p0\" SET \"@p1\" = 'second' WHERE \"@p0\" BETWEEN 'c' AND 'd'");
+        await Assert.That(first.ToString(true)).IsEqualTo(
+            """
+            UPDATE "@p0"
+            SET
+                "@p1" = 'first'
+            WHERE
+                "@p0" BETWEEN 'a' AND 'b'
+            """.ReplaceLineEndings(Environment.NewLine));
+        await Assert.That(second.ToString(true)).IsEqualTo(
+            """
+            UPDATE "@p0"
+            SET
+                "@p1" = 'second'
+            WHERE
+                "@p0" BETWEEN 'c' AND 'd'
+            """.ReplaceLineEndings(Environment.NewLine));
     }
 
     /// <summary>Tests that cached schema preparation preserves MySQL validation order.</summary>
@@ -295,8 +309,14 @@ public sealed class QueryFactoryTests
         await Assert.That(second.Sql).IsEqualTo(first.Sql);
         await Assert.That(first.Parameters[0].Value).IsEqualTo("First");
         await Assert.That(second.Parameters[0].Value).IsEqualTo("Second");
-        await Assert.That(first.ToString()).IsEqualTo(
-            "SELECT \"display_name\" FROM \"cache_rows\" WHERE \"display_name\" = 'First'");
+        await Assert.That(first.ToString(true)).IsEqualTo(
+            """
+            SELECT
+                "display_name"
+            FROM "cache_rows"
+            WHERE
+                "display_name" = 'First'
+            """.ReplaceLineEndings(Environment.NewLine));
     }
 
     /// <summary>Gets or sets the SharedCacheSeparatesModelsWithTheSameShortName value.</summary>

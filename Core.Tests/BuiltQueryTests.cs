@@ -27,16 +27,26 @@ public sealed class BuiltQueryTests
             .Where("Id", WhereOperator.In, Enumerable.Range(1, 11).ToArray())
             .Build();
         var sql = query.Sql;
-        var preview = query.ToString();
+        var preview = query.ToString(formatted: true);
 
         await Assert.That(preview).IsEqualTo(
-            "SELECT \"@p0\" FROM \"Rows@p10\"\"x\" WHERE \"Name\" = 'O''Brien @p1' AND \"Id\" IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)");
+            """
+            SELECT
+                "@p0"
+            FROM "Rows@p10""x"
+            WHERE
+                "Name" = 'O''Brien @p1'
+                AND "Id" IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+            """.ReplaceLineEndings(Environment.NewLine));
         await Assert.That(query.Sql).IsEqualTo(sql);
         await Assert.That(query.Parameters.Count).IsEqualTo(12);
         await Assert.That(query.Parameters[0].Value).IsEqualTo("O'Brien @p1");
         await Assert.That(query.Parameters[11].Name).IsEqualTo("@p11");
         await Assert.That(query.Parameters[11].Value).IsEqualTo(11);
-        await Assert.That(query.ToString()).IsEqualTo(preview);
+        await Assert.That(query.ToString(true)).IsEqualTo(preview);
+        await Assert.That(query.ToString()).IsEqualTo(
+            "SELECT \"@p0\" FROM \"Rows@p10\"\"x\" WHERE \"Name\" = 'O''Brien @p1' AND \"Id\" IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)");
+        await Assert.That(query.ToString(false)).IsEqualTo(query.ToString());
     }
 
     /// <summary>
@@ -67,7 +77,7 @@ public sealed class BuiltQueryTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
-            preview = query.ToString();
+            preview = query.ToString(true);
         }
         finally
         {
@@ -75,7 +85,26 @@ public sealed class BuiltQueryTests
         }
 
         await Assert.That(preview).IsEqualTo(
-            "SELECT \"Id\" FROM \"Values\" WHERE \"Decimal\" = 12.5 AND \"Double\" = 0.125 AND \"Float\" = 0.5 AND \"Boolean\" = 1 AND \"Character\" = '''' AND \"Enum\" = 1 AND \"Guid\" = '01234567-89ab-cdef-0123-456789abcdef' AND \"DateTime\" = '2026-01-02T03:04:05.0000000Z' AND \"Offset\" = '2026-01-02T03:04:05.0000000-05:00' AND \"Date\" = '2026-01-02' AND \"Time\" = '03:04:05.0000000' AND \"Span\" = '01:02:03' AND \"Binary\" = X'00FF' AND \"DbNull\" IS NULL");
+            """
+            SELECT
+                "Id"
+            FROM "Values"
+            WHERE
+                "Decimal" = 12.5
+                AND "Double" = 0.125
+                AND "Float" = 0.5
+                AND "Boolean" = 1
+                AND "Character" = ''''
+                AND "Enum" = 1
+                AND "Guid" = '01234567-89ab-cdef-0123-456789abcdef'
+                AND "DateTime" = '2026-01-02T03:04:05.0000000Z'
+                AND "Offset" = '2026-01-02T03:04:05.0000000-05:00'
+                AND "Date" = '2026-01-02'
+                AND "Time" = '03:04:05.0000000'
+                AND "Span" = '01:02:03'
+                AND "Binary" = X'00FF'
+                AND "DbNull" IS NULL
+            """.ReplaceLineEndings(Environment.NewLine));
     }
 
     /// <summary>
@@ -92,14 +121,21 @@ public sealed class BuiltQueryTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
-            preview = query.ToString();
+            preview = query.ToString(true);
         }
         finally
         {
             CultureInfo.CurrentCulture = culture;
         }
 
-        await Assert.That(preview).IsEqualTo("SELECT \"Id\" FROM \"Rows\" WHERE \"Factor\" = 0.5");
+        await Assert.That(preview).IsEqualTo(
+            """
+            SELECT
+                "Id"
+            FROM "Rows"
+            WHERE
+                "Factor" = 0.5
+            """.ReplaceLineEndings(Environment.NewLine));
         foreach (var value in new[] { Half.NaN, Half.PositiveInfinity, Half.NegativeInfinity })
         {
             await Assert.That(() => Queries.CreateSelect().Select("Id").From("Rows")
@@ -137,8 +173,23 @@ public sealed class BuiltQueryTests
             .Having(AggregateFunction.Count, WhereOperator.GreaterThan, 1)
             .Build();
 
-        await Assert.That(query.ToString()).IsEqualTo(
-            "SELECT COUNT(*) FROM \"Users\" WHERE \"Id\" IN (1, 2) AND EXISTS (SELECT 1 FROM \"Departments\" WHERE \"label\" = 'Engineering') HAVING COUNT(*) > 1");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            SELECT
+                COUNT(*)
+            FROM "Users"
+            WHERE
+                "Id" IN (1, 2)
+                AND EXISTS (
+                    SELECT
+                        1
+                    FROM "Departments"
+                    WHERE
+                        "label" = 'Engineering'
+                )
+            HAVING
+                COUNT(*) > 1
+            """.ReplaceLineEndings(Environment.NewLine));
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT COUNT(*) FROM \"Users\" WHERE \"Id\" IN (@p0, @p1) AND EXISTS (SELECT 1 FROM \"Departments\" WHERE \"label\" = @p2) HAVING COUNT(*) > @p3");
     }
@@ -152,11 +203,80 @@ public sealed class BuiltQueryTests
     {
         var query = Queries.CreateSelect().Select("Name").From("Users")
             .Where("Name", WhereOperator.Equal, null).Build();
-        await Assert.That(query.ToString()).IsEqualTo("SELECT \"Name\" FROM \"Users\" WHERE \"Name\" IS NULL");
+        await Assert.That(query.ToString()).IsEqualTo(query.Sql);
+        await Assert.That(query.ToString(false)).IsEqualTo(query.Sql);
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            SELECT
+                "Name"
+            FROM "Users"
+            WHERE
+                "Name" IS NULL
+            """.ReplaceLineEndings(Environment.NewLine));
         await Assert.That(() => Queries.CreateSelect().Select("Id").From("Users")
             .Where("Id", WhereOperator.Equal, new object()).Build().ToString()).Throws<NotSupportedException>();
         await Assert.That(() => Queries.CreateSelect().Select("Id").From("Users")
             .Where("Id", WhereOperator.Equal, double.NaN).Build().ToString()).Throws<NotSupportedException>();
+    }
+
+    /// <summary>Checks clause indentation while keeping function arguments and BETWEEN bounds together.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task PreviewIndentsDistinctGroupingOrderingAndFunctions()
+    {
+        var query = Queries.CreateSelect().Distinct().Select("Name")
+            .Select(AggregateFunction.Count, alias: "Total").From("Users")
+            .Where("Id", WhereOperator.Between, 1, 10).AndWhere("Name", WhereOperator.IsNotNull)
+            .GroupBy("Name").Having(AggregateFunction.Count, WhereOperator.GreaterThan, 2)
+            .OrderBy("Name").Build();
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            SELECT DISTINCT
+                "Name",
+                COUNT(*) AS "Total"
+            FROM "Users"
+            WHERE
+                "Id" BETWEEN 1 AND 10
+                AND "Name" IS NOT NULL
+            GROUP BY
+                "Name"
+            HAVING
+                COUNT(*) > 2
+            ORDER BY
+                "Name" ASC
+            """.ReplaceLineEndings(Environment.NewLine));
+    }
+
+    /// <summary>Checks SQL-looking literals and quoted identifiers are never formatted as clauses.</summary>
+    /// <param name="mysql">Whether to use backtick identifiers instead of double quotes.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PreviewPreservesQuotedKeywordsPunctuationAndLiteralNewlines(bool mysql)
+    {
+        var factory = new SelectQueryBuilder(mysql ? new MySqlDialect() : new PostgreSqlDialect(), new LruQueryCache());
+        const string value = "FROM, WHERE (AND) O'Brien\n    SELECT";
+        var query = factory.CreateSelect().Select("FROM, WHERE (AND)")
+            .From("JOIN \"quoted\" `table`")
+            .Where("RETURNING", WhereOperator.Equal, value).Build();
+        var sql = query.Sql;
+        var expected = mysql
+            ? "SELECT" + Environment.NewLine + "    `FROM, WHERE (AND)`" + Environment.NewLine
+                + "FROM `JOIN \"quoted\" ``table```" + Environment.NewLine + "WHERE" + Environment.NewLine
+                + "    `RETURNING` = 'FROM, WHERE (AND) O''Brien\n    SELECT'"
+            : "SELECT" + Environment.NewLine + "    \"FROM, WHERE (AND)\"" + Environment.NewLine
+                + "FROM \"JOIN \"\"quoted\"\" `table`\"" + Environment.NewLine + "WHERE" + Environment.NewLine
+                + "    \"RETURNING\" = 'FROM, WHERE (AND) O''Brien\n    SELECT'";
+        await Assert.That(query.ToString(true)).IsEqualTo(expected);
+        var compact = "SELECT " + (mysql
+            ? "`FROM, WHERE (AND)` FROM `JOIN \"quoted\" ``table``` WHERE `RETURNING`"
+            : "\"FROM, WHERE (AND)\" FROM \"JOIN \"\"quoted\"\" `table`\" WHERE \"RETURNING\"")
+            + " = 'FROM, WHERE (AND) O''Brien\n    SELECT'";
+        await Assert.That(query.ToString()).IsEqualTo(compact);
+        await Assert.That(query.ToString(false)).IsEqualTo(compact);
+        await Assert.That(query.Sql).IsEqualTo(sql);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(value);
     }
 
     /// <summary>Gets or sets the UnsupportedFormattable value.</summary>

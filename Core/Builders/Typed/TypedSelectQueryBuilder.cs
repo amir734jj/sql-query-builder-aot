@@ -113,6 +113,40 @@ internal sealed partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder<T> SelectJsonText(Expression<Func<T, object?>> property, string path, string alias)
+    {
+        return this.SelectJsonText<T>(property, path, alias);
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> WhereJsonText(
+        Expression<Func<T, object?>> property, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        return this.WhereJsonText<T>(property, path, @operator, value, upperBound, or);
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> WhereJsonText<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        Expression<Func<TSource, object?>> property, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        var column = new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), this.GetAlias<TSource>());
+        this.builder.AddPredicate(JsonExpressions.Condition(column, path, @operator, value, upperBound, this.context.Dialect), or);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> SelectJsonText<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        Expression<Func<TSource, object?>> property, string path, string alias)
+    {
+        var column = new ColumnReference(
+            ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), ProjectionSource: typeof(TSource));
+        this.builder.AddJsonText(column, path, alias);
+        return this;
+    }
+
+    /// <inheritdoc />
     public IProjectedSelectQueryBuilder<TResult> Select<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
         Expression<Func<T, TResult>> projection)

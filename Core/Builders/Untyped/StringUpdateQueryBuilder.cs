@@ -6,6 +6,7 @@ using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.Rendering;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities;
@@ -67,6 +68,60 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder, IUpdateSet
         }
 
         this.assignments.Add((column, value));
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateAssignmentsQueryBuilder SetJson(string column, string? json)
+    {
+        JsonExpressions.ValidateWrite(json, this.state.Context.Dialect);
+        return this.Set(column, new JsonExpression.Document(json));
+    }
+
+    /// <inheritdoc />
+    public IUpdateAssignmentsQueryBuilder SetJsonPath(string column, string path, string json)
+    {
+        if (this.state.HasFilterOrAllRows)
+        {
+            throw new InvalidOperationException("SET assignments cannot be added after the update filter.");
+        }
+
+        Guard.NotNullOrWhiteSpace(column);
+        JsonPath.Parse(path);
+        Guard.NotNull(json);
+        JsonExpressions.ValidateWrite(json, this.state.Context.Dialect);
+        var index = this.assignments.FindIndex(assignment => assignment.Column == column);
+        JsonExpression? source = null;
+        if (index >= 0)
+        {
+            if (this.assignments[index].Value is not JsonExpression existing)
+            {
+                throw new ArgumentException("JSON path updates cannot be combined with a non-JSON SET on the same column.", nameof(column));
+            }
+
+            source = existing;
+        }
+
+        JsonExpression expression = path == "$"
+            ? new JsonExpression.Document(json)
+            : new JsonExpression.SetPath(source, path, json);
+        if (index >= 0)
+        {
+            this.assignments[index] = (column, expression);
+        }
+        else
+        {
+            this.assignments.Add((column, expression));
+        }
+
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpdateReadyQueryBuilder WhereJsonText(
+        string column, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        this.state.Conditions.WhereJsonText(column, path, @operator, value, upperBound, or);
         return this;
     }
 

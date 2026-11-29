@@ -32,7 +32,7 @@ public sealed partial class QueryAnalyzer
             return;
         }
 
-        if (name is not ("Where" or "AndWhere" or "OrWhere" or "Having"))
+        if (name is not ("Where" or "AndWhere" or "OrWhere" or "Having" or "WhereJsonText"))
         {
             return;
         }
@@ -71,12 +71,22 @@ public sealed partial class QueryAnalyzer
         {
             error = "IN requires a non-empty collection without null or DBNull.Value elements";
         }
+        else if (name == "WhereJsonText" && op != 7
+            && ((value is not null && !IsNull(value) && IsKnownNonString(value.Value))
+                || (upper is not null && !IsNull(upper) && IsKnownNonString(upper.Value))))
+        {
+            error = "JSON text comparisons require string values";
+        }
 
         if (error is not null)
         {
             Report(context, Condition, invocation.Syntax.GetLocation(), error);
         }
     }
+
+    private static bool IsKnownNonString(IOperation value) =>
+        Unwrap(value).Type is { SpecialType: not (SpecialType.System_String or SpecialType.System_Object), IsSealed: true } type
+        && type.TypeKind != TypeKind.Dynamic;
 
     /// <summary>Gets or sets the IsInvalidInValue value.</summary>
     /// <param name="value">The value value.</param>

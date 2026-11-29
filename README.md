@@ -315,8 +315,86 @@ Supported SELECT features:
 - JOINs and EXISTS
 - IN and scalar subqueries
 - FROM and JOIN subqueries
+- JSON text extraction with `SelectJsonText`
 - GROUP BY, aggregates, and HAVING
 - ORDER BY and DISTINCT
+
+<details>
+<summary>SELECT and WHERE JSON properties</summary>
+
+- **PostgreSQL JSON/JSONB columns**
+
+```csharp
+var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+var names = postgres.CreateSelect()
+    .SelectJsonText("Payload", "$.customer.name", alias: "CustomerName")
+    .From("Events")
+    .Build();
+// SELECT "Payload" #>> '{customer,name}' AS "CustomerName" FROM "Events"
+```
+
+- **Typed selection and array indexes**
+
+```csharp
+var names = postgres.CreateSelect<EventRow>()
+    .SelectJsonText(row => row.Payload, "$.items[0].name", alias: "ItemName")
+    .Build();
+// SELECT "Payload" #>> '{items,0,name}' AS "ItemName" FROM "Events"
+
+[Table("Events")]
+public sealed class EventRow
+{
+    public string Payload { get; set; } = string.Empty;
+}
+```
+
+- **MariaDB and MySQL**
+
+```csharp
+var maria = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+var names = maria.CreateSelect()
+    .SelectJsonText("Payload", "$.customer.name", alias: "CustomerName")
+    .From("Events")
+    .Build();
+// SELECT CASE JSON_TYPE(JSON_EXTRACT(`Payload`, '$.customer.name'))
+// WHEN 'NULL' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(`Payload`, '$.customer.name'))
+// END AS `CustomerName` FROM `Events`
+```
+
+- **SQLite JSON text**
+
+```csharp
+var sqlite = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+var names = sqlite.CreateSelect()
+    .SelectJsonText("Payload", "$.customer.name", alias: "CustomerName")
+    .From("Events")
+    .Build();
+// SELECT CASE json_type("Payload", '$.customer.name')
+// WHEN 'true' THEN 'true' WHEN 'false' THEN 'false'
+// ELSE CAST(json_extract("Payload", '$.customer.name') AS TEXT)
+// END AS "CustomerName" FROM "Events"
+```
+
+- **WHERE on a JSON property**
+
+```csharp
+var filtered = postgres.CreateSelect().Select("Id")
+    .From("Events")
+    .WhereJsonText("Payload", "$.customer.name", WhereOperator.In, new[] { "Ada", "Grace" })
+    .Build();
+// SELECT "Id" FROM "Events"
+// WHERE "Payload" #>> '{customer,name}' IN (@p0, @p1)
+```
+
+- Values are returned as text; missing values and JSON null return SQL NULL.
+- `WhereJsonText` supports the existing comparison, IN, BETWEEN, LIKE, and null-check operators. Comparison values must be strings; numbers and booleans can be compared as text, not numerically.
+- Use `or: true` for OR, or put JSON predicates inside the existing `Where(group => ...)` groups. SELECT, UPDATE, and DELETE all support JSON filters.
+- Paths support `$`, `.property`, and `[index]`. Property names use ASCII letters/digits/underscores, with no leading digit; indexes are non-negative Int32 values without leading zeros.
+- Wildcards, quoted keys, and negative indexes are rejected.
+- Use `sourceAlias:` for name-based joined columns, or `SelectJsonText<TJoined>(...)` for typed joins.
+- SQLite requires its JSON functions. PostgreSQL requires an existing JSON/JSONB column; this API does not add JSON schema types or automatic serialization.
+
+</details>
 
 <details>
 <summary>WHERE and IN examples and supported operators</summary>
@@ -664,6 +742,85 @@ var delete = queries.CreateDelete<User>()
 
 </details>
 
+<details>
+<summary>JSON INSERT, UPDATE, and partial updates</summary>
+
+- **INSERT a JSON document**
+
+```csharp
+var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+const string json = """{"customer":{"name":"Ada"},"active":false}""";
+var insert = postgres.CreateInsert().Into("Events")
+    .Value("Id", 1).ValueJson("Payload", json)
+    .Build();
+// INSERT INTO "Events" ("Id", "Payload") VALUES (@p0, CAST(@p1 AS JSONB))
+```
+
+- **Replace the whole document**
+
+```csharp
+var update = postgres.CreateUpdate().Table("Events")
+    .SetJson("Payload", """{"customer":{"name":"Grace"}}""")
+    .Where("Id", WhereOperator.Equal, 1)
+    .Build();
+// UPDATE "Events" SET "Payload" = CAST(@p0 AS JSONB) WHERE "Id" = @p1
+```
+
+- **Update properties without replacing other data**
+
+```csharp
+var update = postgres.CreateUpdate().Table("Events")
+    .SetJsonPath("Payload", "$.customer.name", "\"Grace\"")
+    .SetJsonPath("Payload", "$.active", "true")
+    .WhereJsonText("Payload", "$.customer.name", WhereOperator.Equal, "Ada")
+    .Build();
+// UPDATE "Events" SET "Payload" = jsonb_set(
+// CAST(jsonb_set(CAST("Payload" AS JSONB), '{customer,name}', CAST(@p0 AS JSONB), true) AS JSONB),
+// '{active}', CAST(@p1 AS JSONB), true)
+// WHERE "Payload" #>> '{customer,name}' = @p2
+```
+
+- **Typed JSON writes**
+
+```csharp
+var insert = postgres.CreateInsert<EventRow>()
+    .ValueJson(row => row.Payload, json)
+    .Build();
+// INSERT INTO "Events" ("Payload") VALUES (CAST(@p0 AS JSONB))
+
+var update = postgres.CreateUpdate<EventRow>()
+    .SetJsonPath(row => row.Payload, "$.active", "true")
+    .WhereJsonText(row => row.Payload, "$.customer.name", WhereOperator.Equal, "Ada")
+    .Build();
+// UPDATE "Events" SET "Payload" = jsonb_set(
+// CAST("Payload" AS JSONB), '{active}', CAST(@p0 AS JSONB), true)
+// WHERE "Payload" #>> '{customer,name}' = @p1
+```
+
+- **MariaDB**
+
+```csharp
+var maria = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+var insert = maria.CreateInsert().Into("Events").ValueJson("Payload", json).Build();
+// INSERT INTO `Events` (`Payload`) VALUES (JSON_EXTRACT(@p0, '$'))
+
+var update = maria.CreateUpdate().Table("Events")
+    .SetJsonPath("Payload", "$.active", "true")
+    .Where("Id", WhereOperator.Equal, 1).Build();
+// UPDATE `Events` SET `Payload` = JSON_SET(`Payload`, '$.active', JSON_EXTRACT(@p0, '$'))
+// WHERE `Id` = @p1
+```
+
+- SQLite uses `json(@p0)` and `json_set`; MySQL uses `CAST(@p0 AS JSON)` and `JSON_SET`.
+- Pass serialized JSON text: `"\"Grace\""`, `"true"`, `"42"`, or `"null"`. Values remain parameters; the database validates JSON syntax when the query executes.
+- `ValueJson`/`SetJson` with C# null store SQL NULL; `"null"` stores JSON null. `SetJsonPath` requires non-null JSON text.
+- Repeated `SetJsonPath` calls compose in call order inside one column assignment. `$` replaces the whole document; array indexes such as `$.items[0].name` are supported.
+- Partial updates use native database behavior. Create parent objects first: missing-parent behavior varies, and MariaDB can return SQL NULL. A SQL NULL source document stays NULL.
+- UPDATE still requires WHERE or `AllowAllRows()`. JSON filters satisfy the same safeguard.
+- JSON conversion is explicit: ordinary `Value`, `Set`, and `Values` do not infer JSON from strings. No automatic serialization or JSON schema types are added.
+
+</details>
+
 ## CREATE TABLE
 
 Infer columns from a model, or define them explicitly:
@@ -880,6 +1037,8 @@ var mysqlRemove = mysql.CreateAlterTable().Table("Users")
 | Boolean / binary | INTEGER / BLOB | BOOLEAN / BYTEA | BOOLEAN / BLOB | BOOLEAN / BLOB |
 | GUID / date-time | TEXT | UUID / native date-time types | CHAR(36) / DATETIME(6) | UUID / DATETIME(6) |
 | Text length | TEXT; not enforced | VARCHAR(n) | VARCHAR(n) | VARCHAR(n) |
+| JSON text extraction | `json_type` / `json_extract` | `#>>` | `JSON_EXTRACT` / `JSON_UNQUOTE` | `JSON_EXTRACT` / `JSON_UNQUOTE` |
+| JSON writes / path updates | `json` / `json_set` | JSONB cast / `jsonb_set` | JSON cast / `JSON_SET` | `JSON_EXTRACT` / `JSON_SET` |
 
 Use Npgsql for PostgreSQL or MySqlConnector for MySQL/MariaDB; both work directly or through Dapper.
 
@@ -968,15 +1127,32 @@ Custom dialect rules:
 - Escape SQL correctly and throw for unsupported features.
 - Customize SQL details, not clause structure.
 - Implement `IJoinTypeDialect` to reject unsupported join types.
+- Implement [IJsonTextDialect](Core/Interfaces/IJsonTextDialect.cs) to support `SelectJsonText`; other custom dialects reject it explicitly.
+- Implement [IJsonWriteDialect](Core/Interfaces/IJsonWriteDialect.cs) for JSON writes. Its callbacks append parameters directly so cached layouts and debug offsets stay correct.
 
 </details>
 
 ## Debugging and limitations
 
-- `query.ToString()` substitutes values for a **debug-only** preview.
+- `query.ToString()` (or `query.ToString(false)`) produces **unformatted SQL** with substituted values for a **debug-only** preview.
+- `query.ToString(formatted: true)` produces an **indented, multiline** preview with the same substituted values.
 - The preview does not change SQL/parameters and may expose sensitive data.
 - Always execute `query.Sql` with `query.Parameters`, not the preview.
 - Unsupported preview values and non-finite numbers throw.
+
+```csharp
+var query = queries.CreateSelect().Select("Id", "Name").From("Users")
+    .Where("Id", WhereOperator.Equal, 42).Build();
+Console.WriteLine(query);
+// SELECT "Id", "Name" FROM "Users" WHERE "Id" = 42
+Console.WriteLine(query.ToString(formatted: true));
+// SELECT
+//     "Id",
+//     "Name"
+// FROM "Users"
+// WHERE
+//     "Id" = 42
+```
 
 Unsupported features:
 

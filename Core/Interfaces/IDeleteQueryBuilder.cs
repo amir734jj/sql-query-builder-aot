@@ -25,6 +25,17 @@ public interface IDeleteQueryBuilder
 /// </summary>
 public interface IDeleteFilterQueryBuilder
 {
+    /// <summary>Filters rows by extracted JSON text.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <returns>The filtered delete builder.</returns>
+    IDeleteReadyQueryBuilder WhereJsonText(
+        string column, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false);
+
     /// <summary>
     /// Adds a condition using AND, for example <c>WHERE "Id" = @p0</c>.
     /// </summary>
@@ -117,6 +128,22 @@ public interface IDeleteQueryBuilder<
 public interface IDeleteFilterQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Filters rows by extracted JSON text from a mapped property.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <returns>The filtered delete builder.</returns>
+    IDeleteReadyQueryBuilder<T> WhereJsonText(
+        Expression<Func<T, object?>> property,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false);
+
     /// <summary>
     /// Adds a property condition using AND, for example <c>WHERE "Id" = @p0</c>.
     /// </summary>

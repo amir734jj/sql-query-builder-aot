@@ -16,4 +16,11 @@ public interface IBuiltQuery
     /// Gets the parameters referenced by <see cref="Sql"/>.
     /// </summary>
     IReadOnlyList<IQueryParameter> Parameters { get; }
+
+    /// <summary>
+    /// Returns a diagnostic SQL preview with substituted values; do not execute this preview.
+    /// </summary>
+    /// <param name="formatted">Whether to indent the preview as multiline SQL.</param>
+    /// <returns>The diagnostic SQL preview.</returns>
+    string ToString(bool formatted);
 }

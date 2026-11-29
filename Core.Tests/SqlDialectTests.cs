@@ -13,6 +13,234 @@ using SqlQueryBuilderAot.Interfaces;
 /// <summary>Gets or sets the SqlDialectTests value.</summary>
 public sealed class SqlDialectTests
 {
+    /// <summary>Checks mapped and name-based JSON selections, rendering, and cached parameter rebinding.</summary>
+    /// <param name="dialectIndex">The built-in dialect to use.</param>
+    /// <param name="cached">Whether SQL shapes are cached.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(0, false)]
+    [Arguments(0, true)]
+    [Arguments(1, false)]
+    [Arguments(1, true)]
+    [Arguments(2, false)]
+    [Arguments(2, true)]
+    [Arguments(3, false)]
+    [Arguments(3, true)]
+    public async Task JsonTextSelectionsUseDialectSyntaxAndMappedColumns(int dialectIndex, bool cached)
+    {
+        ISqlDialect dialect = dialectIndex switch
+        {
+            0 => new SqliteDialect(),
+            1 => new PostgreSqlDialect(),
+            2 => new MySqlDialect(),
+            3 => new MariaDbDialect(),
+            _ => throw new ArgumentOutOfRangeException(nameof(dialectIndex)),
+        };
+        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
+        var factory = new SelectQueryBuilder(dialect, cache);
+        const string path = "$.customer.items[0].name";
+        var typed = factory.CreateSelect<MappedRow>().SelectJsonText(row => row.Name, path, "value\"name")
+            .Where(row => row.Id, WhereOperator.Equal, 1).Build();
+        var untyped = factory.CreateSelect().SelectJsonText("display\"name", path, "value\"name")
+            .From("mapped\"rows").Where("row_id", WhereOperator.Equal, 1).Build();
+        var column = dialectIndex >= 2 ? "`display\"name`" : "\"display\"\"name\"";
+        var expression = dialectIndex switch
+        {
+            0 => $"CASE json_type({column}, '$.customer.items[0].name') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' "
+                + $"ELSE CAST(json_extract({column}, '$.customer.items[0].name') AS TEXT) END",
+            1 => $"{column} #>> '{{customer,items,0,name}}'",
+            _ => $"CASE JSON_TYPE(JSON_EXTRACT({column}, '$.customer.items[0].name')) WHEN 'NULL' THEN NULL "
+                + $"ELSE JSON_UNQUOTE(JSON_EXTRACT({column}, '$.customer.items[0].name')) END",
+        };
+        var expected = dialectIndex >= 2
+            ? $"SELECT {expression} AS `value\"name` FROM `mapped\"rows` WHERE `row_id` = @p0"
+            : $"SELECT {expression} AS \"value\"\"name\" FROM \"mapped\"\"rows\" WHERE \"row_id\" = @p0";
+        await Assert.That(typed.Sql).IsEqualTo(expected);
+        await Assert.That(untyped.Sql).IsEqualTo(expected);
+        var repeated = factory.CreateSelect<MappedRow>().SelectJsonText(row => row.Name, path, "value\"name")
+            .Where(row => row.Id, WhereOperator.Equal, 2).Build();
+        await Assert.That(repeated.Sql).IsEqualTo(typed.Sql);
+        await Assert.That(repeated.Parameters.Count).IsEqualTo(1);
+        await Assert.That(repeated.Parameters[0].Value).IsEqualTo(2);
+        await Assert.That(typed.Parameters[0].Value).IsEqualTo(1);
+        if (cached)
+        {
+            await Assert.That(ReferenceEquals(typed.Sql, repeated.Sql)).IsTrue();
+        }
+    }
+
+    /// <summary>Executes JSON text extraction for scalar, missing, null, object, and array values.</summary>
+    /// <param name="path">The selected JSON path.</param>
+    /// <param name="expected">The expected extracted text, or null for SQL NULL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("$.customer.items[0].name", "A \"quoted\" \\ name\nnext")]
+    [Arguments("$.integer", "42")]
+    [Arguments("$.fraction", "1.25")]
+    [Arguments("$.truth", "true")]
+    [Arguments("$.falsehood", "false")]
+    [Arguments("$.nullValue", null)]
+    [Arguments("$.missing", null)]
+    [Arguments("$.nullString", "null")]
+    [Arguments("$.array[1]", "two")]
+    [Arguments("$.array[0]", "1")]
+    [Arguments("$.array[5]", null)]
+    [Arguments("$.array[2147483647]", null)]
+    [Arguments("$.array", "[1,\"two\"]")]
+    [Arguments("$.object", "{\"x\":1}")]
+    public async Task SqliteJsonTextReturnsTextAndPreservesNullSemantics(string path, string? expected)
+    {
+        var factory = new SelectQueryBuilder(new SqliteDialect(), new LruQueryCache());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE PlainRow (Id INTEGER, Name TEXT); INSERT INTO PlainRow VALUES (1, @json), (2, NULL)";
+        command.Parameters.AddWithValue("@json", """
+            {"customer":{"items":[{"name":"A \"quoted\" \\ name\nnext"}]},"integer":42,"fraction":1.25,"truth":true,"falsehood":false,"nullValue":null,"nullString":"null","array":[1,"two"],"object":{"x":1}}
+            """);
+        command.ExecuteNonQuery();
+        command.Parameters.Clear();
+        var query = factory.CreateSelect<PlainRow>().SelectJsonText(row => row.Name, path, "Value").OrderBy(row => row.Id).Build();
+        command.CommandText = query.Sql;
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        if (expected is null)
+        {
+            await Assert.That(reader.IsDBNull(0)).IsTrue();
+        }
+        else
+        {
+            await Assert.That(reader.GetValue(0)).IsEqualTo(expected);
+        }
+
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.IsDBNull(0)).IsTrue();
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    /// <summary>Checks invalid paths fail atomically instead of becoming SQL or being silently ignored.</summary>
+    /// <param name="path">An invalid or unsupported path.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("")]
+    [Arguments(" ")]
+    [Arguments("customer.name")]
+    [Arguments("$.")]
+    [Arguments("$..name")]
+    [Arguments("$.1name")]
+    [Arguments("$.*")]
+    [Arguments("$[")]
+    [Arguments("$[]")]
+    [Arguments("$[-1]")]
+    [Arguments("$[01]")]
+    [Arguments("$[2147483648]")]
+    [Arguments("$[0")]
+    [Arguments("$[0]name")]
+    [Arguments("$['name']")]
+    [Arguments("$[0:1]")]
+    [Arguments("$.name'; DROP TABLE Events; --")]
+    [Arguments("$.name\\other")]
+    public async Task JsonTextRejectsInvalidPathsWithoutChangingSelections(string path)
+    {
+        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var untyped = factory.CreateSelect().Select("Id").From("PlainRow");
+        var typed = factory.CreateSelect<PlainRow>().Select([row => row.Id]);
+        await Assert.That(() => untyped.SelectJsonText("Name", path, "Value")).Throws<ArgumentException>().WithParameterName("path");
+        await Assert.That(() => typed.SelectJsonText(row => row.Name, path, "Value")).Throws<ArgumentException>().WithParameterName("path");
+        await Assert.That(untyped.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"PlainRow\"");
+        await Assert.That(typed.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"PlainRow\"");
+        await Assert.That(() => new PostgreSqlDialect().FormatJsonText("\"Name\"", path))
+            .Throws<ArgumentException>().WithParameterName("path");
+    }
+
+    /// <summary>Checks JSON argument guards and explicit rejection by dialects without the capability.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task JsonTextRejectsInvalidArgumentsAndUnsupportedDialects()
+    {
+        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var query = factory.CreateSelect().Select("Id").From("PlainRow");
+        await Assert.That(() => query.SelectJsonText(null!, "$", "Value")).Throws<ArgumentNullException>().WithParameterName("column");
+        await Assert.That(() => query.SelectJsonText(" ", "$", "Value")).Throws<ArgumentException>().WithParameterName("column");
+        await Assert.That(() => query.SelectJsonText("Name", null!, "Value")).Throws<ArgumentNullException>().WithParameterName("path");
+        await Assert.That(() => query.SelectJsonText("Name", "$", null!)).Throws<ArgumentNullException>().WithParameterName("alias");
+        await Assert.That(() => query.SelectJsonText("Name", "$", " ")).Throws<ArgumentException>().WithParameterName("alias");
+        await Assert.That(() => query.SelectJsonText("Name", "$", "Value", " ")).Throws<ArgumentException>().WithParameterName("sourceAlias");
+        await Assert.That(() => factory.CreateSelect<PlainRow>().SelectJsonText(null!, "$", "Value")).Throws<ArgumentNullException>();
+        var custom = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
+        await Assert.That(() => custom.CreateSelect().SelectJsonText("Name", "$", "Value"))
+            .Throws<NotSupportedException>().WithMessage("The SQL dialect does not support JSON text extraction.");
+        await Assert.That(() => custom.CreateSelect<PlainRow>().SelectJsonText(row => row.Name, "$", "Value"))
+            .Throws<NotSupportedException>();
+        await Assert.That(query.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"PlainRow\"");
+        await Assert.That(() => custom.CreateInsert().Into("PlainRow").ValueJson("Name", "{}")).Throws<NotSupportedException>();
+        await Assert.That(() => custom.CreateUpdate<PlainRow>().SetJson(row => row.Name, "{}")).Throws<NotSupportedException>();
+        await Assert.That(() => custom.CreateUpdate().Table("PlainRow").SetJsonPath("Name", "$.name", "\"Ada\"")).Throws<NotSupportedException>();
+        await Assert.That(() => custom.CreateSelect().Select("Id").From("PlainRow")
+            .WhereJsonText("Name", "$.name", WhereOperator.Equal, "Ada")).Throws<NotSupportedException>();
+    }
+
+    /// <summary>Checks paths, aliases, and plain selections have independent cached SQL shapes.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task JsonTextPathsAndAliasesHaveIndependentCacheEntries()
+    {
+        var cache = new LruQueryCache();
+        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), cache);
+        var initial = factory.CreateSelect().SelectJsonText("Name", "$.first", "Value").From("PlainRow").Build();
+        var otherPath = factory.CreateSelect().SelectJsonText("Name", "$.second", "Value").From("PlainRow").Build();
+        var otherAlias = factory.CreateSelect().SelectJsonText("Name", "$.first", "Other").From("PlainRow").Build();
+        var plain = factory.CreateSelect().Select("Name").From("PlainRow").Build();
+        var root = factory.CreateSelect().SelectJsonText("Name", "$", "Value").From("PlainRow").Build();
+        var sqlite = new SelectQueryBuilder(new SqliteDialect(), cache).CreateSelect()
+            .SelectJsonText("Name", "$.first", "Value").From("PlainRow").Build();
+        await Assert.That(initial.Sql).IsEqualTo("SELECT \"Name\" #>> '{first}' AS \"Value\" FROM \"PlainRow\"");
+        await Assert.That(otherPath.Sql).IsEqualTo("SELECT \"Name\" #>> '{second}' AS \"Value\" FROM \"PlainRow\"");
+        await Assert.That(otherAlias.Sql).IsEqualTo("SELECT \"Name\" #>> '{first}' AS \"Other\" FROM \"PlainRow\"");
+        await Assert.That(plain.Sql).IsEqualTo("SELECT \"Name\" FROM \"PlainRow\"");
+        await Assert.That(root.Sql).IsEqualTo("SELECT \"Name\" #>> '{}' AS \"Value\" FROM \"PlainRow\"");
+        await Assert.That(sqlite.Sql).IsEqualTo(
+            "SELECT CASE json_type(\"Name\", '$.first') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' "
+            + "ELSE CAST(json_extract(\"Name\", '$.first') AS TEXT) END AS \"Value\" FROM \"PlainRow\"");
+    }
+
+    /// <summary>Checks JSON projections work through joins and scalar or derived subqueries.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task JsonTextSelectionsQualifyJoinedColumnsAndComposeWithSubqueries()
+    {
+        var factory = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+        var typed = factory.CreateSelect<PlainRow>().SelectJsonText<MappedRow>(row => row.Name, "$.name", "Name")
+            .Join<MappedRow>(JoinType.Inner, (row, mapped) => row.Id == mapped.Id).Build();
+        var untyped = factory.CreateSelect().SelectJsonText("display\"name", "$.name", "Name", sourceAlias: "m")
+            .From("PlainRow", "p").JoinSubquery(
+                JoinType.Inner,
+                inner => inner.Select("row_id", "display\"name").From("mapped\"rows"),
+                "m",
+                leftColumn: "Id",
+                rightColumn: "row_id").Build();
+        await Assert.That(typed.Sql).IsEqualTo(
+            "SELECT \"t1\".\"display\"\"name\" #>> '{name}' AS \"Name\" FROM \"PlainRow\" AS \"t0\" "
+            + "INNER JOIN \"mapped\"\"rows\" AS \"t1\" ON \"t0\".\"Id\" = \"t1\".\"row_id\"");
+        await Assert.That(untyped.Sql).IsEqualTo(
+            "SELECT \"m\".\"display\"\"name\" #>> '{name}' AS \"Name\" FROM \"PlainRow\" AS \"p\" "
+            + "INNER JOIN (SELECT \"row_id\", \"display\"\"name\" FROM \"mapped\"\"rows\") AS \"m\" ON \"p\".\"Id\" = \"m\".\"row_id\"");
+        var derived = factory.CreateSelect().Select("Value")
+            .FromSubquery(inner => inner.SelectJsonText("Name", "$.name", "Value").From("PlainRow"), "j").Build();
+        await Assert.That(derived.Sql).IsEqualTo(
+            "SELECT \"j\".\"Value\" FROM (SELECT \"Name\" #>> '{name}' AS \"Value\" FROM \"PlainRow\") AS \"j\"");
+        var scalar = factory.CreateSelect().SelectSubquery(
+            inner => inner.SelectJsonText("Name", "$[0]", "Value").From("PlainRow").Where("Id", WhereOperator.Equal, 1), "Value")
+            .From("PlainRow").Where("Id", WhereOperator.Equal, 2).Build();
+        await Assert.That(scalar.Sql).IsEqualTo(
+            "SELECT (SELECT \"Name\" #>> '{0}' AS \"Value\" FROM \"PlainRow\" WHERE \"Id\" = @p0) "
+            + "AS \"Value\" FROM \"PlainRow\" WHERE \"Id\" = @p1");
+        await Assert.That(scalar.Parameters[0].Value).IsEqualTo(1);
+        await Assert.That(scalar.Parameters[1].Value).IsEqualTo(2);
+        await Assert.That(() => factory.CreateSelect<PlainRow>()
+            .SelectJsonText<MappedRow>(row => row.Name, "$", "Value").Build()).Throws<InvalidOperationException>();
+    }
+
     /// <summary>Checks PostgreSQL renders write RETURNING with both public APIs.</summary>
     /// <param name="typed">Whether to use mapped selectors.</param>
     /// <returns>A task representing the asynchronous test.</returns>

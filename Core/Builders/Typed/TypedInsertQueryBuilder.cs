@@ -61,6 +61,13 @@ internal sealed class TypedInsertQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISingleRowInsertQueryBuilder<T> ValueJson(Expression<Func<T, object?>> property, string? json)
+    {
+        this.builder.ValueJson(ModelMetadata<T>.GetColumnName(property, this.context.Cache), json);
+        return this;
+    }
+
+    /// <inheritdoc />
     public IMultiRowInsertQueryBuilder<T> Values(IEnumerable<T> rows)
     {
         Guard.NotNull(rows);

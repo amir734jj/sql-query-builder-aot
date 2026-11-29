@@ -739,8 +739,23 @@ public sealed partial class SelectQueryBuilderTests
         var query = projected.Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"projection\".\"Taha\" FROM (SELECT \"Name\" AS \"Taha\", (\"Id\" + @p0) AS \"NextId\" FROM \"Users\" WHERE \"Id\" > @p1) AS \"projection\" WHERE \"projection\".\"NextId\" > @p2 ORDER BY \"projection\".\"NextId\" ASC");
-        await Assert.That(query.ToString()).IsEqualTo(
-            "SELECT \"projection\".\"Taha\" FROM (SELECT \"Name\" AS \"Taha\", (\"Id\" + 1) AS \"NextId\" FROM \"Users\" WHERE \"Id\" > 0) AS \"projection\" WHERE \"projection\".\"NextId\" > 2 ORDER BY \"projection\".\"NextId\" ASC");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            SELECT
+                "projection"."Taha"
+            FROM (
+                SELECT
+                    "Name" AS "Taha",
+                    ("Id" + 1) AS "NextId"
+                FROM "Users"
+                WHERE
+                    "Id" > 0
+            ) AS "projection"
+            WHERE
+                "projection"."NextId" > 2
+            ORDER BY
+                "projection"."NextId" ASC
+            """.ReplaceLineEndings(Environment.NewLine));
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);
@@ -1017,8 +1032,14 @@ public sealed partial class SelectQueryBuilderTests
             .Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT ((\"Id\" + @p0) * @p1) AS \"Next\"\"Id\" FROM \"Users\" WHERE \"Id\" = @p2");
-        await Assert.That(query.ToString()).IsEqualTo(
-            "SELECT ((\"Id\" + 1) * 2) AS \"Next\"\"Id\" FROM \"Users\" WHERE \"Id\" = 1");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            SELECT
+                (("Id" + 1) * 2) AS "Next""Id"
+            FROM "Users"
+            WHERE
+                "Id" = 1
+            """.ReplaceLineEndings(Environment.NewLine));
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);

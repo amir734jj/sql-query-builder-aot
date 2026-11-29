@@ -35,7 +35,11 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(defaulted.Sql).IsEqualTo(
             "ALTER TABLE \"people\"\"rows\" ADD COLUMN \"display\"\"name\" TEXT NOT NULL DEFAULT 'O''Brien @p0; DROP TABLE Users; --'");
         await Assert.That(defaulted.Parameters.Count).IsEqualTo(0);
-        await Assert.That(defaulted.ToString()).IsEqualTo(defaulted.Sql);
+        await Assert.That(defaulted.ToString(true)).IsEqualTo(
+            """
+            ALTER TABLE "people""rows"
+                ADD COLUMN "display""name" TEXT NOT NULL DEFAULT 'O''Brien @p0; DROP TABLE Users; --'
+            """.ReplaceLineEndings(Environment.NewLine));
 
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -251,7 +255,10 @@ public sealed class AlterTableQueryBuilderTests
             : "E'O''Brien\\\\files @p0; --'";
         await Assert.That(literal.Sql).IsEqualTo(prefix + " = " + expectedLiteral + ")");
         await Assert.That(literal.Parameters.Count).IsEqualTo(0);
-        await Assert.That(literal.ToString()).IsEqualTo(literal.Sql);
+        await Assert.That(literal.ToString(true)).IsEqualTo(
+            "ALTER TABLE " + dialect.QuoteIdentifier("Rows") + Environment.NewLine
+            + "    ADD CONSTRAINT " + dialect.QuoteIdentifier("ck") + " CHECK (" + dialect.QuoteIdentifier("Id")
+            + " = " + expectedLiteral + ")");
         await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.In, Array.Empty<int>())).Throws<ArgumentException>();
         await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.In, new object[] { DBNull.Value })).Throws<ArgumentException>();
         await Assert.That(() => table.AddCheck("ck", "Id", WhereOperator.Between, 1)).Throws<ArgumentNullException>();

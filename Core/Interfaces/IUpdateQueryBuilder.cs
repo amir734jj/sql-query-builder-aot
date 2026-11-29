@@ -25,6 +25,19 @@ public interface IUpdateQueryBuilder
 /// </summary>
 public interface IUpdateSetQueryBuilder
 {
+    /// <summary>Replaces a column with a parameterized JSON document.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder SetJson(string column, string? json);
+
+    /// <summary>Updates a JSON path; repeated calls compose in call order within one SET assignment.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="path">The portable JSON path; $ replaces the entire document.</param>
+    /// <param name="json">A serialized JSON value; use "null" for JSON null.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder SetJsonPath(string column, string path, string json);
+
     /// <summary>
     /// Assigns a parameterized value to a column, for example <c>SET "Name" = @p0</c>.
     /// </summary>
@@ -39,6 +52,19 @@ public interface IUpdateSetQueryBuilder
 /// </summary>
 public interface IUpdateAssignmentsQueryBuilder : IUpdateFilterQueryBuilder
 {
+    /// <summary>Replaces another column with a parameterized JSON document.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder SetJson(string column, string? json);
+
+    /// <summary>Updates a JSON path, composing repeated updates to the same column.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="path">The portable JSON path; $ replaces the entire document.</param>
+    /// <param name="json">A serialized JSON value; use "null" for JSON null.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder SetJsonPath(string column, string path, string json);
+
     /// <summary>
     /// Adds another parameterized column assignment.
     /// </summary>
@@ -53,6 +79,17 @@ public interface IUpdateAssignmentsQueryBuilder : IUpdateFilterQueryBuilder
 /// </summary>
 public interface IUpdateFilterQueryBuilder
 {
+    /// <summary>Filters rows by extracted JSON text.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <returns>The filtered update builder.</returns>
+    IUpdateReadyQueryBuilder WhereJsonText(
+        string column, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false);
+
     /// <summary>
     /// Adds a condition using AND, for example <c>WHERE "Id" = @p1</c>.
     /// </summary>
@@ -144,6 +181,19 @@ public interface IUpdateReadyQueryBuilder : IUpdateFilterQueryBuilder
 public interface IUpdateQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Replaces a mapped property with a parameterized JSON document.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder<T> SetJson(Expression<Func<T, object?>> property, string? json);
+
+    /// <summary>Updates a mapped JSON path, composing repeated updates in call order.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path; $ replaces the entire document.</param>
+    /// <param name="json">A serialized JSON value; use "null" for JSON null.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder<T> SetJsonPath(Expression<Func<T, object?>> property, string path, string json);
+
     /// <summary>
     /// Assigns a parameterized value to the selected property.
     /// </summary>
@@ -161,6 +211,19 @@ public interface IUpdateQueryBuilder<
 public interface IUpdateAssignmentsQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IUpdateFilterQueryBuilder<T>
 {
+    /// <summary>Replaces another mapped property with a parameterized JSON document.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder<T> SetJson(Expression<Func<T, object?>> property, string? json);
+
+    /// <summary>Updates a mapped JSON path, composing repeated updates in call order.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path; $ replaces the entire document.</param>
+    /// <param name="json">A serialized JSON value; use "null" for JSON null.</param>
+    /// <returns>The assignments builder.</returns>
+    IUpdateAssignmentsQueryBuilder<T> SetJsonPath(Expression<Func<T, object?>> property, string path, string json);
+
     /// <summary>
     /// Adds another parameterized property assignment.
     /// </summary>
@@ -178,6 +241,22 @@ public interface IUpdateAssignmentsQueryBuilder<
 public interface IUpdateFilterQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Filters rows by extracted JSON text from a mapped property.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <returns>The filtered update builder.</returns>
+    IUpdateReadyQueryBuilder<T> WhereJsonText(
+        Expression<Func<T, object?>> property,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false);
+
     /// <summary>
     /// Adds a property condition using AND, for example <c>WHERE "Id" = @p1</c>.
     /// </summary>

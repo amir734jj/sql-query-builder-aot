@@ -71,6 +71,31 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder SelectJsonText(string column, string path, string alias, string? sourceAlias = null)
+    {
+        if (sourceAlias is not null)
+        {
+            Guard.NotNullOrWhiteSpace(sourceAlias);
+        }
+
+        this.AddJsonText(new ColumnReference(column, sourceAlias), path, alias);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder WhereJsonText(
+        string column, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false, string? sourceAlias = null)
+    {
+        if (sourceAlias is not null)
+        {
+            Guard.NotNullOrWhiteSpace(sourceAlias);
+        }
+
+        this.conditions.AddJsonCondition(new ColumnReference(column, sourceAlias), path, @operator, value, upperBound, or);
+        return this;
+    }
+
+    /// <inheritdoc />
     public ISelectQueryBuilder From(string table, string? alias = null)
     {
         if (this.joins.Count > 0)
@@ -501,6 +526,16 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     internal void AddExpression(SqlExpression expression)
     {
         this.columns.Add(expression);
+    }
+
+    /// <summary>Adds a validated JSON text projection without changing existing selections on failure.</summary>
+    /// <param name="column">The JSON column reference.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="alias">The output column name.</param>
+    internal void AddJsonText(ColumnReference column, string path, string alias)
+    {
+        Guard.NotNullOrWhiteSpace(alias);
+        this.AddExpression(JsonExpressions.Text(column, path, this.context.Dialect, alias));
     }
 
     /// <summary>

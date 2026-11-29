@@ -27,6 +27,32 @@ public interface ISelectQueryBuilder
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder SelectColumn(string column, string sourceAlias);
 
+    /// <summary>Extracts a JSON value as text, using SQL NULL for missing values and JSON null.</summary>
+    /// <param name="column">The JSON column name.</param>
+    /// <param name="path">A path starting with $, using .property names or [non-negative array indexes].</param>
+    /// <param name="alias">The output column name.</param>
+    /// <param name="sourceAlias">An optional source or joined table alias.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder SelectJsonText(string column, string path, string alias, string? sourceAlias = null);
+
+    /// <summary>Filters rows by extracted JSON text, preserving normal WHERE null and collection rules.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <param name="sourceAlias">An optional source or joined table alias.</param>
+    /// <returns>The SELECT builder.</returns>
+    ISelectQueryBuilder WhereJsonText(
+        string column,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false,
+        string? sourceAlias = null);
+
     /// <summary>
     /// Sets the source table and optional alias, for example <c>FROM "Users" AS "u"</c>.
     /// </summary>
@@ -555,6 +581,57 @@ public interface ISelectQueryBuilder<
     /// <param name="properties">Expressions selecting the mapped properties to use.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties);
+
+    /// <summary>Extracts a mapped JSON property's value as text, using SQL NULL for missing values and JSON null.</summary>
+    /// <param name="property">The mapped JSON property.</param>
+    /// <param name="path">A path starting with $, using .property names or [non-negative array indexes].</param>
+    /// <param name="alias">The output column name.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> SelectJsonText(Expression<Func<T, object?>> property, string path, string alias);
+
+    /// <summary>Filters rows by extracted JSON text from a mapped property.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <returns>The SELECT builder.</returns>
+    ISelectQueryBuilder<T> WhereJsonText(
+        Expression<Func<T, object?>> property,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false);
+
+    /// <summary>Filters rows using a JSON property of a mapped source or joined type.</summary>
+    /// <param name="property">The JSON property.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The text comparison operator.</param>
+    /// <param name="value">A string, string collection, or lower string bound.</param>
+    /// <param name="upperBound">The upper string bound for BETWEEN.</param>
+    /// <param name="or">Whether to combine using OR instead of AND.</param>
+    /// <typeparam name="TSource">The model containing the JSON property.</typeparam>
+    /// <returns>The SELECT builder.</returns>
+    ISelectQueryBuilder<T> WhereJsonText<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        Expression<Func<TSource, object?>> property,
+        string path,
+        WhereOperator @operator,
+        object? value = null,
+        object? upperBound = null,
+        bool or = false);
+
+    /// <summary>Extracts text from a JSON property of a mapped source or joined type.</summary>
+    /// <param name="property">The mapped JSON property.</param>
+    /// <param name="path">A path starting with $, using .property names or [non-negative array indexes].</param>
+    /// <param name="alias">The output column name.</param>
+    /// <typeparam name="TSource">The model containing the JSON property.</typeparam>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> SelectJsonText<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        Expression<Func<TSource, object?>> property, string path, string alias);
 
     /// <summary>
     /// Adds properties of a mapped source or joined type to the SELECT list.

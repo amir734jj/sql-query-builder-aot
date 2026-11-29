@@ -73,8 +73,24 @@ public sealed partial class SelectQueryBuilderTests
             .OrWhere((DepartmentRow department) => department.Name, WhereOperator.Equal, "Sales").Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" FULL JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE (\"t0\".\"department_id\" IS NULL OR \"t1\".\"department_key\" IS NULL) AND (\"t0\".\"Id\" = @p0 OR \"t1\".\"label\" = @p1)");
-        await Assert.That(query.ToString()).IsEqualTo(
-            "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" FULL JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE (\"t0\".\"department_id\" IS NULL OR \"t1\".\"department_key\" IS NULL) AND (\"t0\".\"Id\" = 1 OR \"t1\".\"label\" = 'Sales')");
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            SELECT
+                "t0"."Id",
+                "t1"."label"
+            FROM "Users" AS "t0"
+            FULL JOIN "Departments" AS "t1"
+                ON "t0"."department_id" = "t1"."department_key"
+            WHERE
+                (
+                    "t0"."department_id" IS NULL
+                    OR "t1"."department_key" IS NULL
+                )
+                AND (
+                    "t0"."Id" = 1
+                    OR "t1"."label" = 'Sales'
+                )
+            """.ReplaceLineEndings(Environment.NewLine));
         await using var connection = CreateJoinDatabase();
         await using var command = connection.CreateCommand();
         SetQuery(command, query);

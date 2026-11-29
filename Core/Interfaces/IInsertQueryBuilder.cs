@@ -24,6 +24,12 @@ public interface IInsertQueryBuilder
 /// </summary>
 public interface IInsertTargetQueryBuilder
 {
+    /// <summary>Inserts serialized JSON using the dialect's parameterized JSON conversion.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The single-row insert builder.</returns>
+    ISingleRowInsertQueryBuilder ValueJson(string column, string? json);
+
     /// <summary>
     /// Adds a column and parameterized value for a single row.
     /// </summary>
@@ -45,6 +51,12 @@ public interface IInsertTargetQueryBuilder
 /// </summary>
 public interface ISingleRowInsertQueryBuilder
 {
+    /// <summary>Inserts another serialized JSON document.</summary>
+    /// <param name="column">The JSON column.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The single-row insert builder.</returns>
+    ISingleRowInsertQueryBuilder ValueJson(string column, string? json);
+
     /// <summary>
     /// Adds another column and parameterized value to the row.
     /// </summary>
@@ -140,6 +152,12 @@ public interface IInsertReturningQueryBuilder
 public interface IInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Inserts serialized JSON into a mapped property.</summary>
+    /// <param name="property">The mapped JSON property.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The single-row insert builder.</returns>
+    ISingleRowInsertQueryBuilder<T> ValueJson(Expression<Func<T, object?>> property, string? json);
+
     /// <summary>
     /// Adds a property and parameterized value for a single row.
     /// </summary>
@@ -164,6 +182,12 @@ public interface IInsertQueryBuilder<
 public interface ISingleRowInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Inserts another serialized JSON document into a mapped property.</summary>
+    /// <param name="property">The mapped JSON property.</param>
+    /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
+    /// <returns>The single-row insert builder.</returns>
+    ISingleRowInsertQueryBuilder<T> ValueJson(Expression<Func<T, object?>> property, string? json);
+
     /// <summary>
     /// Adds another property and parameterized value to the row.
     /// </summary>

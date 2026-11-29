@@ -35,6 +35,14 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder, IDeleteRea
     }
 
     /// <inheritdoc />
+    public IDeleteReadyQueryBuilder WhereJsonText(
+        string column, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false)
+    {
+        this.state.Conditions.WhereJsonText(column, path, @operator, value, upperBound, or);
+        return this;
+    }
+
+    /// <inheritdoc />
     /// <param name="column">The column value.</param>
     /// <param name="operator">The operator value.</param>
     /// <param name="value">The value value.</param>

@@ -2,12 +2,13 @@
 
 namespace SqlQueryBuilderAot.Dialects;
 
+using System.Text;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Utilities;
 
 /// <summary>SQL syntax for MariaDB 13.0 and later, including UPDATE RETURNING.</summary>
-public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect
+public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect, IJsonTextDialect, IJsonWriteDialect
 {
     private static readonly MySqlDialect SharedSyntax = new();
 
@@ -51,5 +52,27 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
     public string FormatLiteral(object? value)
     {
         return MySqlDialect.FormatLiteralCore(value, "MariaDB");
+    }
+
+    /// <inheritdoc />
+    public string FormatJsonText(string columnExpression, string path)
+    {
+        return SharedSyntax.FormatJsonText(columnExpression, path);
+    }
+
+    /// <inheritdoc />
+    public void AppendJsonValue(StringBuilder sql, Action appendParameter)
+    {
+        Guard.NotNull(sql);
+        Guard.NotNull(appendParameter);
+        sql.Append("JSON_EXTRACT(");
+        appendParameter();
+        sql.Append(", '$')");
+    }
+
+    /// <inheritdoc />
+    public void AppendJsonSet(StringBuilder sql, string path, Action appendSource, Action appendValue)
+    {
+        SharedSyntax.AppendJsonSet(sql, path, appendSource, appendValue);
     }
 }

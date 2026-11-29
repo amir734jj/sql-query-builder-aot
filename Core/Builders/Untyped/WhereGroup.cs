@@ -31,6 +31,19 @@ internal sealed class WhereGroup : IWhereGroup
     internal IReadOnlyList<WhereTerm> Terms => this.terms;
 
     /// <inheritdoc />
+    public IWhereGroup WhereJsonText(
+        string column, string path, WhereOperator @operator, object? value = null, object? upperBound = null, bool or = false, string? sourceAlias = null)
+    {
+        if (sourceAlias is not null)
+        {
+            Guard.NotNullOrWhiteSpace(sourceAlias);
+        }
+
+        this.AddJsonCondition(new ColumnReference(column, sourceAlias), path, @operator, value, upperBound, or);
+        return this;
+    }
+
+    /// <inheritdoc />
     public IWhereGroup WhereSubquery(string column, WhereOperator @operator, Action<ISelectQueryBuilder> configure, bool or = false)
     {
         Guard.NotNullOrWhiteSpace(column);
@@ -135,6 +148,19 @@ internal sealed class WhereGroup : IWhereGroup
     internal void AddCondition(ColumnReference column, WhereOperator @operator, object? value, object? upperBound, bool isOr = false)
     {
         this.terms.Add(new WhereTerm(isOr, WhereCondition.Create(column, @operator, value, upperBound)));
+    }
+
+    /// <summary>Adds a validated JSON text predicate.</summary>
+    /// <param name="column">The JSON column reference.</param>
+    /// <param name="path">The portable JSON path.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The string value, collection, or lower bound.</param>
+    /// <param name="upperBound">The upper string bound.</param>
+    /// <param name="isOr">Whether to combine using OR.</param>
+    internal void AddJsonCondition(
+        ColumnReference column, string path, WhereOperator @operator, object? value, object? upperBound, bool isOr = false)
+    {
+        this.AddPredicate(JsonExpressions.Condition(column, path, @operator, value, upperBound, this.context.Dialect), isOr);
     }
 
     /// <summary>
