@@ -38,6 +38,9 @@ A .NET Standard 2.1 SQL builder with Native AOT support.
 
 Reference [Core](Core/Core.csproj) and import `SqlQueryBuilderAot`:
 
+<details open>
+<summary>SQLite quick-start: filter and order active users</summary>
+
 ```csharp
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching.Metadata;
@@ -71,6 +74,8 @@ public class User
 }
 ```
 
+</details>
+
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
   database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
 - Examples reuse `queryBuilder` and `User`; SQL is SQLite unless labeled otherwise.
@@ -84,7 +89,8 @@ public class User
   as literal identifiers, not schema-qualified names.
 - Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
 
-String-based equivalent:
+<details>
+<summary>String-based query example</summary>
 
 ```csharp
 var byName = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
@@ -93,7 +99,10 @@ var byName = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
 // @p0 = 7
 ```
 
-### Pagination
+</details>
+
+<details>
+<summary>Pagination scenario</summary>
 
 Use `Limit` and `Offset` on string-based, typed, or projected SELECT builders:
 
@@ -111,6 +120,8 @@ var page = queryBuilder.CreateSelect<User>()
 - Repeated calls replace the previous count. Use `OrderBy` for predictable pages.
 - Pagination in a subquery applies to that subquery; pagination after a typed projection
   applies to the outer query.
+
+</details>
 
 <details>
 <summary>Arithmetic and typed projections</summary>
@@ -169,6 +180,9 @@ var projected = queryBuilder.CreateSelect<User>()
 
 Reuse the factory and cache, but create a new mutable builder for each query:
 
+<details>
+<summary>Reusing query and metadata caches</summary>
+
 ```csharp
 var queryCache = new MemoryQueryCache();
 var metadataCache = new DictionaryMetadataCache();
@@ -192,6 +206,11 @@ var grace = queryBuilder.CreateSelect<User>()
 - Same SQL shape, separate parameter values. `NULL` can change the shape.
 - DDL defaults and CHECK values are literals, so changing them changes cached SQL.
 
+</details>
+
+<details>
+<summary>Choosing cached or uncached query plans</summary>
+
 Use in-memory SQL-plan caching or disable caching:
 
 ```csharp
@@ -205,6 +224,30 @@ var uncached = new SqlQueryBuilder(new SqliteDialect(), noCache, new NoCacheMeta
 - `DictionaryQueryCache` retains plans without expiration or size limits.
 - `MemoryQueryCache` uses `IMemoryCache`, allowing size and expiration policies.
 - SQL caching is bypassed for custom dialects.
+
+</details>
+
+<details>
+<summary>Dependency-injection application setup</summary>
+
+```csharp
+var services = new ServiceCollection();
+services.AddMemoryCache();
+services.AddSingleton<SqlQueryBuilder>(provider =>
+    new SqlQueryBuilder(
+        new SqliteDialect(),
+        new MemoryQueryCache(provider.GetRequiredService<IMemoryCache>()),
+        new DictionaryMetadataCache()));
+
+await using var provider = services.BuildServiceProvider();
+var queryBuilder = provider.GetRequiredService<SqlQueryBuilder>();
+```
+
+`SqlQueryBuilder` is a reusable singleton that holds the dialect and shared caches. Each
+`Create...` call returns a fresh mutable statement builder, so do not reuse statement builders
+across unrelated operations.
+
+</details>
 
 <details>
 <summary>Metadata and custom caching</summary>
@@ -253,7 +296,7 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 | Library | Simple SELECT | Correlated EXISTS |
 | --- | --: | --: |
 | This library, no SQL cache | 2.88 us / 4.61 KB | 7.42 us / 10.41 KB |
-| This library, LRU cache hit | 3.49 us / 5.42 KB | 8.19 us / 10.30 KB |
+| This library, memory cache hit | 3.49 us / 5.42 KB | 8.19 us / 10.30 KB |
 | SqlKata | 7.01 us / 13.72 KB | 33.54 us / 58.06 KB |
 | Dapper.SqlBuilder | 0.28 us / 1.04 KB | 0.41 us / 1.87 KB |
 | EF Core SQLite | 16.98 us / 8.01 KB | 47.80 us / 16.88 KB |
@@ -280,7 +323,7 @@ xychart-beta vertical
 %%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
     title "Correlated EXISTS - time"
-    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 48
     bar [7.41609124021177, 8.18859392836998, 33.5357486067147, 0.407116987162623, 47.8000458740234]
 ```
@@ -297,7 +340,7 @@ xychart-beta vertical
 
 - The table shows mean query-generation time and managed allocation per operation
   (1 KB = 1024 bytes), not total RAM usage.
-- Queries are warm, parameterized SQLite queryBuilder; no database execution is timed.
+- Queries are warm, parameterized SQLite queries; no database execution is timed.
 - Dapper.SqlBuilder uses handwritten SQL fragments and defers provider parameter creation.
 - EF Core creates and disposes a `DbCommand`.
 - These APIs do different work, so the numbers are not a complete library comparison.
@@ -330,6 +373,55 @@ Supported SELECT features:
 - JSON text extraction with `SelectJsonText`
 - GROUP BY, aggregates, and HAVING
 - ORDER BY and DISTINCT
+
+<details>
+<summary>Regular SELECT and WHERE examples</summary>
+
+- **WHERE comparison**
+
+  ```csharp
+  var filtered = queryBuilder.CreateSelect<User>()
+      .Select(user => user.Id, user => user.Name)
+      .Where(user => user.Id, WhereOperator.GreaterThan, 10)
+      .AndWhere(user => user.Name, WhereOperator.Like, "Ada%")
+      .Build();
+  // SELECT "Id", "Name" FROM "Users" WHERE "Id" > @p0 AND "Name" LIKE @p1
+  // @p0 = 10, @p1 = "Ada%"
+  ```
+
+- **IN collection**
+
+  ```csharp
+  var selectedIds = queryBuilder.CreateSelect<User>()
+      .Select([user => user.Id])
+      .Where(user => user.Id, WhereOperator.In, new[] { 1, 2, 3 })
+      .Build();
+  // SELECT "Id" FROM "Users" WHERE "Id" IN (@p0, @p1, @p2)
+  // @p0 = 1, @p1 = 2, @p2 = 3
+  ```
+
+`WhereOperator` supports:
+
+- `Equal`
+- `NotEqual`
+- `GreaterThan`
+- `GreaterThanOrEqual`
+- `LessThan`
+- `LessThanOrEqual`
+- `Like`
+- `In`
+- `Between`
+- `IsNull`
+- `IsNotNull`
+
+- `Where` / `AndWhere` combine with AND; `OrWhere` adds OR.
+- Equality with `null` or `DBNull.Value` becomes `IS NULL`; inequality becomes `IS NOT NULL`.
+- `In` requires a non-empty collection without `null` or `DBNull.Value` elements.
+- `Between` requires two non-null bounds; `Like` requires a string.
+- Repeated `OrderBy` calls append keys; ascending is the default.
+- `Distinct()` applies to the complete projection.
+
+</details>
 
 <details>
 <summary>SELECT and WHERE JSON properties</summary>
@@ -409,55 +501,6 @@ var filtered = postgres.CreateSelect().Select("Id")
 </details>
 
 <details>
-<summary>WHERE and IN examples and supported operators</summary>
-
-- **WHERE comparison**
-
-  ```csharp
-  var filtered = queryBuilder.CreateSelect<User>()
-      .Select(user => user.Id, user => user.Name)
-      .Where(user => user.Id, WhereOperator.GreaterThan, 10)
-      .AndWhere(user => user.Name, WhereOperator.Like, "Ada%")
-      .Build();
-  // SELECT "Id", "Name" FROM "Users" WHERE "Id" > @p0 AND "Name" LIKE @p1
-  // @p0 = 10, @p1 = "Ada%"
-  ```
-
-- **IN collection**
-
-  ```csharp
-  var selectedIds = queryBuilder.CreateSelect<User>()
-      .Select([user => user.Id])
-      .Where(user => user.Id, WhereOperator.In, new[] { 1, 2, 3 })
-      .Build();
-  // SELECT "Id" FROM "Users" WHERE "Id" IN (@p0, @p1, @p2)
-  // @p0 = 1, @p1 = 2, @p2 = 3
-  ```
-
-`WhereOperator` supports:
-
-- `Equal`
-- `NotEqual`
-- `GreaterThan`
-- `GreaterThanOrEqual`
-- `LessThan`
-- `LessThanOrEqual`
-- `Like`
-- `In`
-- `Between`
-- `IsNull`
-- `IsNotNull`
-
-- `Where` / `AndWhere` combine with AND; `OrWhere` adds OR.
-- Equality with `null` or `DBNull.Value` becomes `IS NULL`; inequality becomes `IS NOT NULL`.
-- `In` requires a non-empty collection without `null` or `DBNull.Value` elements.
-- `Between` requires two non-null bounds; `Like` requires a string.
-- Repeated `OrderBy` calls append keys; ascending is the default.
-- `Distinct()` applies to the complete projection.
-
-</details>
-
-<details>
 <summary>Compile-time query diagnostics</summary>
 
 The package includes these compiler warnings:
@@ -468,26 +511,255 @@ The package includes these compiler warnings:
 | `SQLAOT002` | Invalid operators and known condition values, including empty `IN` lists, null/`DBNull.Value` elements, and missing or database-null `BETWEEN` bounds. |
 | `SQLAOT003` | Unsupported projection expressions and duplicate projection aliases. |
 | `SQLAOT004` | Inline scalar and `IN` subqueries with an incorrect number of selected columns. |
-| `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queryBuilder. |
+| `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queries. |
 | `SQLAOT006` | Invalid joins, correlations, and inline MySQL/MariaDB `FULL JOIN` calls. |
 | `SQLAOT007` | Empty/invalid RETURNING columns, duplicate mapped columns in a fluent chain, and inline MySQL RETURNING calls. |
 | `SQLAOT008` | Invalid constant sort directions. |
 
-`Math.Abs(user.Id)` can overflow; use `Math.Abs((long)user.Id)`.
 To make a warning an error:
 
 ```ini
 dotnet_diagnostic.SQLAOT003.severity = error
 ```
 
-Examples caught before execution:
+<details>
+<summary>SQLAOT001: unmapped properties</summary>
 
-- `.Returning("Id").Returning("Id")`: duplicate returning column.
-- `.Returning(user => user.Name.Length)`: not a direct mapped property.
-- `.Where(user => user.Id, WhereOperator.In, (object[])[1, DBNull.Value])`: null IN element.
-- `.OrderBy(user => user.Id, (SortDirection)999)`: invalid direction.
+Good:
 
-- Only directly visible expressions and fluent chains are checked; runtime validation still applies.
+```csharp
+queryBuilder.CreateSelect<User>().Select(user => user.Name);
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateSelect<User>().Select(user => user.Hidden);
+```
+
+`Hidden` must not have `[NotMapped]` when used in a typed selector. The diagnostic also
+applies to WHERE, joins, grouping, ordering, writes, and RETURNING.
+
+</details>
+
+<details>
+<summary>SQLAOT002: invalid operators and condition values</summary>
+
+Good:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Where(user => user.Id, WhereOperator.In, new[] { 1, 2, 3 })
+    .Where(user => user.Id, WhereOperator.Between, 1, 10);
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Where(user => user.Id, WhereOperator.In, Array.Empty<int>())
+    .Where(user => user.Id, WhereOperator.Between, 1);
+queryBuilder.CreateSelect<User>()
+    .Where(user => user.Id, WhereOperator.In, new object[] { 1, DBNull.Value });
+```
+
+Checks include unknown operators, invalid operator/value counts, empty or non-collection
+`IN` values, null `IN` elements, missing or null `BETWEEN` bounds, invalid `LIKE` values,
+and values supplied to `IS NULL`/`IS NOT NULL`.
+
+</details>
+
+<details>
+<summary>SQLAOT003: unsupported projections</summary>
+
+Good:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Select(user => new
+    {
+        NextId = user.Id + 1,
+        Name = user.Name,
+    });
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Select(user => new { Value = user.Name.ToUpper() });
+queryBuilder.CreateSelect<User>()
+    .Select(user => new { Name = user.Name, name = user.DisplayName });
+```
+
+Use supported arithmetic/projection expressions, at least one projected member, and unique
+aliases (case-insensitive). `Math.Abs(user.Id)` may overflow; use `Math.Abs((long)user.Id)`.
+
+</details>
+
+<details>
+<summary>SQLAOT004: invalid subquery projection count</summary>
+
+Good:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .WhereInSubquery<Department>(
+        user => user.DepartmentId,
+        subquery => subquery.Select(department => department.Id));
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .WhereInSubquery<Department>(
+        user => user.DepartmentId,
+        subquery => subquery.Select(
+            department => department.Id,
+            department => department.Name));
+```
+
+Inline scalar and `IN` subqueries must visibly select exactly one column.
+Dynamic or opaque subquery configuration is still validated at runtime.
+
+</details>
+
+<details>
+<summary>SQLAOT005: invalid grouped query columns</summary>
+
+Good:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Select(user => user.DepartmentId)
+    .Select(AggregateFunction.Count)
+    .GroupBy(user => user.DepartmentId);
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Select(user => user.DepartmentId, user => user.Name)
+    .Select(AggregateFunction.Count)
+    .GroupBy(user => user.DepartmentId);
+```
+
+Selected, ordered, and HAVING columns must be grouped or aggregated in queries the analyzer
+can identify as grouped.
+
+</details>
+
+<details>
+<summary>SQLAOT006: invalid joins and correlations</summary>
+
+Good:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Join<Department>(
+        JoinType.Left,
+        (user, department) => user.DepartmentId == department.Id);
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .Join<Department>(
+        JoinType.Left,
+        (user, department) => user.DepartmentId > department.Id);
+
+queryBuilder.CreateSelect<User>()
+    .Join<Department>(
+        JoinType.Cross,
+        (user, department) => user.DepartmentId == department.Id);
+```
+
+Correlations must compare a direct property from each model with `==`. `CROSS JOIN` cannot
+have ON columns/expression, non-cross joins require them, and exclusive joins require
+`LEFT`, `RIGHT`, or `FULL`.
+
+Also bad when MySQL/MariaDB is visible inline:
+
+```csharp
+new SqlQueryBuilder(
+    new MySqlDialect(),
+    new DictionaryQueryCache(),
+    new DictionaryMetadataCache())
+    .CreateSelect<User>()
+    .Join<Department>(
+        JoinType.Full,
+        (user, department) => user.DepartmentId == department.Id);
+```
+
+MySQL and MariaDB do not support `FULL JOIN`.
+
+</details>
+
+<details>
+<summary>SQLAOT007: invalid RETURNING clauses</summary>
+
+Good:
+
+```csharp
+queryBuilder.CreateInsert<User>()
+    .Value(user => user.Name, "Ada")
+    .Returning(user => user.Id, user => user.Name);
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateInsert<User>()
+    .Value(user => user.Name, "Ada")
+    .Returning(user => user.Id)
+    .Returning(user => user.Id);
+
+queryBuilder.CreateDelete<User>()
+    .AllowAllRows()
+    .Returning(user => user.Name.Length);
+```
+
+RETURNING requires non-empty, direct mapped columns without duplicates across the fluent
+chain. Inline MySQL RETURNING calls are also diagnosed because MySQL does not support it.
+
+```csharp
+new SqlQueryBuilder(
+    new MySqlDialect(),
+    new NoCacheQueryCache(),
+    new NoCacheMetadataCache())
+    .CreateInsert<User>()
+    .Value(user => user.Name, "Ada")
+    .Returning(user => user.Id);
+```
+
+</details>
+
+<details>
+<summary>SQLAOT008: invalid sort direction</summary>
+
+Good:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .OrderBy(user => user.Name, SortDirection.Ascending);
+```
+
+Bad:
+
+```csharp
+queryBuilder.CreateSelect<User>()
+    .OrderBy(user => user.Name, (SortDirection)999);
+```
+
+Use `SortDirection.Ascending` or `SortDirection.Descending` when the value is a constant
+the analyzer can inspect.
+
+</details>
+
+Only directly visible expressions and fluent chains are checked; runtime validation still applies.
 
 </details>
 
@@ -747,7 +1019,7 @@ var delete = queryBuilder.CreateDelete<User>()
 - String targets use `Into` for INSERT, `Table` for UPDATE, and `From` for DELETE.
 - Multi-row inserts write only selected columns; every row must match them.
 - RETURNING requires SQLite 3.35.0+, PostgreSQL, or MariaDB 13.0+; MySQL throws.
-- Execute RETURNING statements as queryBuilder: UPDATE returns updated rows; DELETE returns deleted rows.
+- Execute RETURNING statements as queries: UPDATE returns updated rows; DELETE returns deleted rows.
 - Repeated `Returning` calls append to one clause; duplicates are rejected.
 - `AllowAllRows()` permits unfiltered UPDATE/DELETE; it does not remove existing filters.
 - Grouped filters and EXISTS also work with UPDATE/DELETE.
@@ -837,6 +1109,9 @@ var update = maria.CreateUpdate().Table("Events")
 
 Infer columns from a model, or define them explicitly:
 
+<details>
+<summary>Inferred and explicit table definitions</summary>
+
 ```csharp
 var inferred = queryBuilder.CreateTable<User>().Build();
 // CREATE TABLE "Users" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -856,6 +1131,8 @@ var schema = queryBuilder.CreateTable()
 ```
 
 The string builder requires a table and at least one column before `Build`.
+
+</details>
 
 <details>
 <summary>Supported C# property types</summary>
@@ -1248,6 +1525,9 @@ Custom dialect rules:
 - Always execute `query.Sql` with `query.Parameters`, not the preview.
 - Unsupported preview values and non-finite numbers throw.
 
+<details>
+<summary>Formatted debug preview scenario</summary>
+
 ```csharp
 var query = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
     .Where("Id", WhereOperator.Equal, 42).Build();
@@ -1261,6 +1541,8 @@ Console.WriteLine(query.ToString(formatted: true));
 // WHERE
 //     "Id" = 42
 ```
+
+</details>
 
 Unsupported features:
 
