@@ -513,7 +513,7 @@ The package rejects provably invalid queries with these compiler errors by defau
 | `SQLAOT004` | Inline scalar and `IN` subqueries with an incorrect number of selected columns. |
 | `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queries. |
 | `SQLAOT006` | Invalid joins, correlations, and inline MySQL/MariaDB `FULL JOIN` calls. |
-| `SQLAOT007` | Empty/invalid RETURNING columns, duplicate mapped columns in a fluent chain, and inline MySQL RETURNING calls. |
+| `SQLAOT007` | A `Returning` call has no columns, invalid column names or selectors, duplicate returned columns, or uses a known MySQL dialect. |
 | `SQLAOT008` | Invalid constant sort directions. |
 | `SQLAOT009` | Invalid identifiers, direct-property selectors, null/empty column lists and callbacks, negative pagination, enum values, and unsupported JSON paths. |
 | `SQLAOT010` | Duplicate write/index/constraint columns, INSERT row arity, incoming upsert columns, references to models not joined (including typed and derived-table joins), incomplete queries, OFFSET without LIMIT, and invalid DISTINCT ordering. |
@@ -717,41 +717,95 @@ MySQL and MariaDB do not support `FULL JOIN`.
 </details>
 
 <details>
-<summary>SQLAOT007: invalid RETURNING clauses</summary>
+<summary>SQLAOT007: invalid Returning calls</summary>
 
-Good:
+`Returning` asks the database to return selected columns from rows affected by
+an INSERT, UPDATE, or DELETE. It is optional; omit it if you do not need returned
+rows. `SQLAOT007` means the analyzer can prove that a `Returning` call is invalid,
+not that the database returned an unexpected value.
+
+**Valid: select different columns**
 
 ```csharp
-queryBuilder.CreateInsert<User>()
+var insert = queryBuilder.CreateInsert<User>()
     .Value(user => user.Name, "Ada")
-    .Returning(user => user.Id, user => user.Name);
+    .Returning(user => user.Id)
+    .Returning(user => user.Name)
+    .Build();
+// INSERT INTO "Users" ("Name") VALUES (@p0) RETURNING "Id", "Name"
+// @p0 = "Ada"
 ```
 
-Bad:
+Each call appends columns to the same `RETURNING` clause. Execute the statement
+as a query and read its result rows; `Build()` only generates SQL and parameters.
+For INSERT the database returns inserted rows, for UPDATE updated rows, and for
+DELETE deleted rows. An upsert with `DoNothing()` returns no row for a skipped
+conflict.
+
+**Invalid: no columns or an invalid name**
+
+```csharp
+queryBuilder.CreateInsert().Into("Users")
+    .Value("Name", "Ada")
+    .Returning();                     // SQLAOT007: at least one column is required
+
+queryBuilder.CreateInsert().Into("Users")
+    .Value("Name", "Ada")
+    .Returning("Id", " ");            // SQLAOT007: names cannot be null, empty, or whitespace
+```
+
+Pass one or more column names, for example `.Returning("Id", "Name")`.
+The string-based builder treats each name as an identifier, not a SQL expression.
+
+**Invalid: the same column is returned more than once**
 
 ```csharp
 queryBuilder.CreateInsert<User>()
     .Value(user => user.Name, "Ada")
     .Returning(user => user.Id)
-    .Returning(user => user.Id);
+    .Returning(user => user.Id);      // SQLAOT007: Id is already in RETURNING
+
+queryBuilder.CreateDelete().From("Users")
+    .AllowAllRows()
+    .Returning("Id", "Id");           // SQLAOT007: duplicate in the same call
+```
+
+Remove the repeated column. Duplicate detection compares the resulting column
+names using exact, case-sensitive equality, including names supplied by `[Column]`.
+Two different properties mapped to the same column are therefore duplicates.
+
+**Invalid: a typed selector is not a direct mapped property**
+
+```csharp
+queryBuilder.CreateDelete<User>()
+    .AllowAllRows()
+    .Returning(user => user.Name.Length); // SQLAOT007: nested property, not a User column
 
 queryBuilder.CreateDelete<User>()
     .AllowAllRows()
-    .Returning(user => user.Name.Length);
+    .Returning(user => user.Id + 1);     // SQLAOT007: expression, not a property
 ```
 
-RETURNING requires non-empty, direct mapped columns without duplicates across the fluent
-chain. Inline MySQL RETURNING calls are also diagnosed because MySQL does not support it.
+Use `.Returning(user => user.Name)` or `.Returning(user => user.Id)` instead.
+A property marked `[NotMapped]` is rejected separately as `SQLAOT001`.
+
+**Invalid: MySQL does not support RETURNING**
 
 ```csharp
-new SqlQueryBuilder(
+var mysql = new SqlQueryBuilder(
     new MySqlDialect(),
     new NoCacheQueryCache(),
-    new NoCacheMetadataCache())
-    .CreateInsert<User>()
+    new NoCacheMetadataCache());
+mysql.CreateInsert<User>()
     .Value(user => user.Name, "Ada")
-    .Returning(user => user.Id);
+    .Returning(user => user.Id);         // SQLAOT007: MySQL has no RETURNING support
 ```
+
+Remove `Returning` for MySQL. PostgreSQL, SQLite 3.35.0+, and MariaDB 13.0+
+support it for the INSERT, UPDATE, and DELETE operations provided here. The
+analyzer reports known MySQL factories; unknown dialects and dynamically
+supplied columns are checked at runtime. Database version and actual column
+existence are checked by the database when the statement executes.
 
 </details>
 
