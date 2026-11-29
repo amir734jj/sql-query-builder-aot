@@ -955,6 +955,9 @@ Inference rules:
 
 Build one operation per statement:
 
+<details>
+<summary>Basic operations: add, drop, and rename</summary>
+
 ```csharp
 var add = queries.CreateAlterTable().Table("Users")
     .AddColumn("Active", ColumnType.Boolean, nullable: false)
@@ -971,7 +974,14 @@ var drop = queries.CreateAlterTable().Table("Users")
     .DropColumn("LegacyCode")
     .Build();
 // ALTER TABLE "Users" DROP COLUMN "LegacyCode"
+
+var renameTable = queries.CreateAlterTable<User>()
+    .RenameTable("People")
+    .Build();
+// ALTER TABLE "Users" RENAME TO "People"
 ```
+
+</details>
 
 - `AddColumn`
 - `DropColumn` (SQLite 3.35.0+)
@@ -1014,10 +1024,28 @@ var primaryKey = postgres.CreateAlterTable().Table("Users")
     .AddPrimaryKey("pk_users", "Id").Build();
 // ALTER TABLE "Users" ADD CONSTRAINT "pk_users" PRIMARY KEY ("Id")
 
+var compositePrimaryKey = postgres.CreateAlterTable().Table("OrderLines")
+    .AddPrimaryKey("pk_order_lines", "OrderId", "LineId").Build();
+// ALTER TABLE "OrderLines" ADD CONSTRAINT "pk_order_lines"
+// PRIMARY KEY ("OrderId", "LineId")
+
+var removePrimaryKey = postgres.CreateAlterTable().Table("Users")
+    .DropConstraint("pk_users", TableConstraintType.PrimaryKey).Build();
+// ALTER TABLE "Users" DROP CONSTRAINT "pk_users"
+
+var mysqlRemovePrimaryKey = mysql.CreateAlterTable().Table("Users")
+    .DropConstraint("pk_users", TableConstraintType.PrimaryKey).Build();
+// ALTER TABLE `Users` DROP PRIMARY KEY
+
 var unique = postgres.CreateAlterTable<User>()
     .AddUnique("uq_users_name", user => user.Name)
     .Build();
 // ALTER TABLE "Users" ADD CONSTRAINT "uq_users_name" UNIQUE ("Name")
+
+var compositeUnique = postgres.CreateAlterTable().Table("Members")
+    .AddUnique("uq_members_scope_name", "ScopeId", "Name").Build();
+// ALTER TABLE "Members" ADD CONSTRAINT "uq_members_scope_name"
+// UNIQUE ("ScopeId", "Name")
 
 var foreignKey = postgres.CreateAlterTable().Table("Users")
     .AddForeignKey("fk_users_department", ["DepartmentId"], "Departments", "Id")
@@ -1035,9 +1063,25 @@ var remove = postgres.CreateAlterTable().Table("Users")
     .Build();
 // ALTER TABLE "Users" DROP CONSTRAINT "uq_users_name"
 
+var removeForeignKey = postgres.CreateAlterTable().Table("Users")
+    .DropConstraint("fk_users_department", TableConstraintType.ForeignKey).Build();
+// ALTER TABLE "Users" DROP CONSTRAINT "fk_users_department"
+
+var removeCheck = postgres.CreateAlterTable().Table("Users")
+    .DropConstraint("ck_users_age", TableConstraintType.Check).Build();
+// ALTER TABLE "Users" DROP CONSTRAINT "ck_users_age"
+
 var mysqlRemove = mysql.CreateAlterTable().Table("Users")
     .DropConstraint("uq_users_name", TableConstraintType.Unique).Build();
 // ALTER TABLE `Users` DROP INDEX `uq_users_name`
+
+var mysqlRemoveForeignKey = mysql.CreateAlterTable().Table("Users")
+    .DropConstraint("fk_users_department", TableConstraintType.ForeignKey).Build();
+// ALTER TABLE `Users` DROP FOREIGN KEY `fk_users_department`
+
+var mysqlRemoveCheck = mysql.CreateAlterTable().Table("Users")
+    .DropConstraint("ck_users_age", TableConstraintType.Check).Build();
+// ALTER TABLE `Users` DROP CHECK `ck_users_age`
 ```
 
 - Update model mappings after renaming a table or column.
@@ -1052,6 +1096,58 @@ var mysqlRemove = mysql.CreateAlterTable().Table("Users")
 - CHECK supports one column and literal comparisons. MySQL requires 8.0.16+.
 - MySQL/MariaDB primary keys use `DROP PRIMARY KEY`; the supplied name is ignored.
 - Custom dialects throw explicitly for ALTER TABLE.
+
+</details>
+
+<details>
+<summary>Validation and unsupported edge cases</summary>
+
+Builders validate names, mappings, column definitions, constraint columns, and dialect
+capabilities before generating SQL. Representative edge cases:
+
+```csharp
+// A table and exactly one operation are required by the interface.
+var table = queries.CreateAlterTable().Table("Users");
+// table.Build() and queries.CreateAlterTable().DropColumn("Id") are not available at compile time.
+
+// Names and constraint column lists cannot be blank, duplicated, or empty.
+postgres.CreateAlterTable().Table("Users")
+    .AddUnique(" ", "Name"); // ArgumentException
+postgres.CreateAlterTable().Table("Users")
+    .AddUnique("uq_users_name", "Name", "name"); // ArgumentException
+postgres.CreateAlterTable().Table("Users")
+    .AddForeignKey("fk", ["TenantId"], "Tenants", "Id", "OtherId"); // ArgumentException
+
+// A SQLite NOT NULL addition needs a non-null default.
+queries.CreateAlterTable().Table("Users")
+    .AddColumn("Status", ColumnType.Text, nullable: false)
+    .Build(); // InvalidOperationException
+
+// SQLite cannot add/drop constraints or change column types without rebuilding the table.
+queries.CreateAlterTable().Table("Users")
+    .AddPrimaryKey("pk_users", "Id").Build(); // NotSupportedException
+
+// MySQL and MariaDB require a complete column definition for type/nullability changes.
+mysql.CreateAlterTable().Table("Users")
+    .SetNullable("Name", true).Build(); // NotSupportedException
+
+// CHECK accepts literal comparisons only; upper bounds require BETWEEN.
+postgres.CreateAlterTable().Table("Users")
+    .AddCheck("ck_users_age", "Age", WhereOperator.Equal, 18, 65); // ArgumentException
+postgres.CreateAlterTable().Table("Users")
+    .AddCheck("ck_users_age", "Age", WhereOperator.In, Array.Empty<int>()); // ArgumentException
+
+// Default returns a new column builder. Retain and build that returned value.
+var withoutDefault = postgres.CreateAlterTable().Table("Users")
+    .AddColumn("Score", ColumnType.Integer);
+var withDefault = withoutDefault.Default(0);
+var addScore = withDefault.Build();
+// ALTER TABLE "Users" ADD COLUMN "Score" INTEGER DEFAULT (0)
+
+// Typed selectors must reference mapped properties.
+postgres.CreateAlterTable<User>()
+    .DropColumn(user => user.Ignored); // ArgumentException when the property is not mapped
+```
 
 </details>
 
