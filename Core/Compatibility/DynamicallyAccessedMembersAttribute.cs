@@ -1,8 +1,9 @@
 // This file is part of SqlQueryBuilderAot.
 
-namespace SqlQueryBuilderAot.Compatibility;
+namespace System.Diagnostics.CodeAnalysis;
 
-/// <summary>Gets or sets the DynamicallyAccessedMembersAttribute value.</summary>
+/// <summary>Provides the trimming annotation missing from .NET Standard 2.1.</summary>
+/// <remarks>The namespace must match the framework attribute for the linker to recognize it.</remarks>
 /// <param name="memberTypes">The member types that must be preserved.</param>
 [AttributeUsage(
     AttributeTargets.Field | AttributeTargets.ReturnValue | AttributeTargets.GenericParameter

@@ -12,13 +12,14 @@ internal static class BenchmarkReportUpdater
 {
     private const string StartMarker = "<!-- benchmark-results:start -->";
     private const string EndMarker = "<!-- benchmark-results:end -->";
-    private static readonly (string Label, string Method)[] Methods =
+    private const int MeasurementCount = 30;
+    private static readonly (string Label, string Method, string ChartLabel)[] Methods =
     [
-        ("This library, no SQL cache", "BuilderUncached"),
-        ("This library, LRU cache hit", "BuilderCached"),
-        ("SqlKata", "SqlKata"),
-        ("Dapper.SqlBuilder", "Dapper"),
-        ("EF Core SQLite", "EfCore"),
+        ("This library, no SQL cache", "BuilderUncached", "Builder uncached"),
+        ("This library, LRU cache hit", "BuilderCached", "Builder LRU"),
+        ("SqlKata", "SqlKata", "SqlKata"),
+        ("Dapper.SqlBuilder", "Dapper", "Dapper"),
+        ("EF Core SQLite", "EfCore", "EF Core"),
     ];
 
     /// <summary>Writes benchmark results to a README file.</summary>
@@ -66,7 +67,7 @@ internal static class BenchmarkReportUpdater
             throw new InvalidOperationException("The benchmark report must contain all ten comparison cases.");
         }
 
-        var results = new Dictionary<string, string>(StringComparer.Ordinal);
+        var results = new Dictionary<string, (double Mean, double Allocated)>(StringComparer.Ordinal);
         foreach (var benchmark in benchmarks.EnumerateArray())
         {
             var name = benchmark.GetProperty("Method").GetString();
@@ -76,8 +77,8 @@ internal static class BenchmarkReportUpdater
                 measurement.GetProperty("IterationMode").GetString() == "Workload" &&
                 measurement.GetProperty("IterationStage").GetString() == "Actual");
             if (string.IsNullOrEmpty(name) || !double.IsFinite(mean) || mean <= 0 ||
-                !double.IsFinite(allocated) || allocated < 0 || measurements != 10 ||
-                !results.TryAdd(name, $"{(mean / 1000).ToString("F2", CultureInfo.InvariantCulture)} us / {(allocated / 1024).ToString("F2", CultureInfo.InvariantCulture)} KB"))
+                !double.IsFinite(allocated) || allocated < 0 || measurements != MeasurementCount ||
+                !results.TryAdd(name, (mean, allocated)))
             {
                 throw new InvalidOperationException($"Incomplete or invalid benchmark result: {name}");
             }
@@ -95,12 +96,12 @@ internal static class BenchmarkReportUpdater
         var summary = new MarkdownText("Results for ").Append(link)
             .Append($":\n{processor}, {os}, {runtime},\n")
             .Append($"SDK {sdk}, BenchmarkDotNet {benchmarkDotNet}.\n")
-            .Append("One launch, 5 warmups, 10 measurements; mean time and managed allocation per operation.");
+            .Append($"One launch, 5 warmups, {MeasurementCount} measurements; mean time and managed allocation per operation.");
         var table = new MarkdownTable(new MarkdownTableHeader(
             new MarkdownTableHeaderCell("Library"),
             new MarkdownTableHeaderCell("Simple SELECT", MarkdownTableTextAlignment.Right),
             new MarkdownTableHeaderCell("Correlated EXISTS", MarkdownTableTextAlignment.Right)));
-        foreach (var (label, method) in Methods)
+        foreach (var (label, method, _) in Methods)
         {
             if (!results.TryGetValue(method + "Simple", out var simple) ||
                 !results.TryGetValue(method + "Correlated", out var correlated))
@@ -108,12 +109,38 @@ internal static class BenchmarkReportUpdater
                 throw new InvalidOperationException($"Missing benchmark results for {label}.");
             }
 
-            table.AddRow(new MarkdownTableRow(label, simple, correlated));
+            table.AddRow(new MarkdownTableRow(label, FormatResult(simple), FormatResult(correlated)));
         }
 
         var content = new MarkdownDocument().Append(new MarkdownParagraph(summary)).Append(table)
+            .Append(CreateTimeChart("Simple SELECT", "Simple", results))
+            .Append(CreateTimeChart("Correlated EXISTS", "Correlated", results))
             .ToString().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');
         return string.Concat(readme.AsSpan(0, start + StartMarker.Length), "\n" + content + "\n", readme.AsSpan(end));
+    }
+
+    private static string FormatResult((double Mean, double Allocated) result)
+    {
+        return $"{(result.Mean / 1000).ToString("F2", CultureInfo.InvariantCulture)} us / {(result.Allocated / 1024).ToString("F2", CultureInfo.InvariantCulture)} KB";
+    }
+
+    private static MarkdownCode CreateTimeChart(
+        string title,
+        string shape,
+        Dictionary<string, (double Mean, double Allocated)> results)
+    {
+        var values = Methods.Select(method => results[method.Method + shape].Mean / 1000).ToArray();
+        var max = Math.Ceiling(values.Max()).ToString("0.################", CultureInfo.InvariantCulture);
+        var bars = string.Join(", ", values.Select(value => value.ToString("0.################", CultureInfo.InvariantCulture)));
+        var labels = string.Join(", ", Methods.Select(method => $"\"{method.ChartLabel}\""));
+        var chart = $"""
+            xychart-beta horizontal
+                title "{title}"
+                x-axis [{labels}]
+                y-axis "Mean time (us)" 0 --> {max}
+                bar [{bars}]
+            """;
+        return new MarkdownCode("mermaid", chart);
     }
 
     private static string EnvironmentField(JsonElement environment, string name)

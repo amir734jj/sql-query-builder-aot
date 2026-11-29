@@ -2,7 +2,6 @@
 
 namespace SqlQueryBuilderAot;
 
-using System.Diagnostics.CodeAnalysis;
 using SqlQueryBuilderAot.Builders;
 using SqlQueryBuilderAot.Caching;
 using SqlQueryBuilderAot.Compatibility;

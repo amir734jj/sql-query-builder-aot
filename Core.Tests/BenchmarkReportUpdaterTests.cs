@@ -23,9 +23,27 @@ public sealed class BenchmarkReportUpdaterTests
         await Assert.That(result.EndsWith("\n<!-- benchmark-results:end -->\nAfter\n", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains($"[commit `0123456789ab`](https://github.com/owner/repo/commit/{Commit})", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("CPU, Linux, .NET 10,\nSDK 10.0.100, BenchmarkDotNet 0.15.8.", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("5 warmups, 30 measurements", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("| Library | Simple SELECT | Correlated EXISTS |", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("| SqlKata | 1.50 us / 2.00 KB | 1.50 us / 2.00 KB |", StringComparison.Ordinal)).IsTrue();
         await Assert.That(result.Contains("Old results", StringComparison.Ordinal)).IsFalse();
+    }
+
+    /// <summary>Checks that each graph uses its own results in the table's library order.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task GraphsUseMeanTimesForEachQueryShape()
+    {
+        var report = CreateReport()
+            .Replace("\"Method\":\"SqlKataSimple\",\"Statistics\":{\"Mean\":1500", "\"Method\":\"SqlKataSimple\",\"Statistics\":{\"Mean\":4250", StringComparison.Ordinal)
+            .Replace("\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":1500", "\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":250", StringComparison.Ordinal);
+        var result = BenchmarkReportUpdater.Update(Readme, report, "owner/repo", Commit);
+        await Assert.That(result.Contains("```mermaid\nxychart-beta horizontal", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("x-axis [\"Builder uncached\", \"Builder LRU\", \"SqlKata\", \"Dapper\", \"EF Core\"]", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("title \"Simple SELECT\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("y-axis \"Mean time (us)\" 0 --> 5\n    bar [1.5, 1.5, 4.25, 1.5, 1.5]", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("title \"Correlated EXISTS\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("y-axis \"Mean time (us)\" 0 --> 2\n    bar [1.5, 1.5, 1.5, 0.25, 1.5]", StringComparison.Ordinal)).IsTrue();
     }
 
     /// <summary>Checks that environment fields cannot introduce Markdown separators.</summary>
@@ -46,9 +64,10 @@ public sealed class BenchmarkReportUpdaterTests
         var report = CreateReport();
         var duplicate = report.Replace("BuilderUncachedCorrelated", "BuilderUncachedSimple", StringComparison.Ordinal);
         var missing = report.Replace("EfCoreCorrelated", "UnexpectedCorrelated", StringComparison.Ordinal);
-        var incomplete = CreateReport(measurementCount: 9);
+        var incomplete = CreateReport(measurementCount: 29);
+        var extra = CreateReport(measurementCount: 31);
         var invalid = report.Replace("\"Mean\":1500", "\"Mean\":0", StringComparison.Ordinal);
-        foreach (var value in new[] { duplicate, missing, incomplete, invalid })
+        foreach (var value in new[] { duplicate, missing, incomplete, extra, invalid })
         {
             await Assert.That(() => BenchmarkReportUpdater.Update(Readme, value, "owner/repo", Commit))
                 .Throws<InvalidOperationException>();
@@ -72,7 +91,7 @@ public sealed class BenchmarkReportUpdaterTests
             .Throws<InvalidOperationException>();
     }
 
-    private static string CreateReport(int measurementCount = 10)
+    private static string CreateReport(int measurementCount = 30)
     {
         var methods = new[] { "BuilderUncached", "BuilderCached", "SqlKata", "Dapper", "EfCore" };
         var measurements = string.Join(",", Enumerable.Repeat(Measurement, measurementCount));

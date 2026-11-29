@@ -219,7 +219,7 @@ may cause rendering to run again.
 Run the cross-library comparison in Release mode:
 
 ```bash
-dotnet run -c Release --project Benchmark/Benchmark.csproj -- --iterationCount 10 --warmupCount 5 --launchCount 1 --filter '*LibraryComparisonBenchmarks*'
+dotnet run -c Release --project Benchmark/Benchmark.csproj -- --iterationCount 30 --warmupCount 5 --launchCount 1 --filter '*LibraryComparisonBenchmarks*'
 ```
 
 The [benchmark workflow](.github/workflows/benchmark.yml) updates the results
@@ -231,6 +231,7 @@ to avoid triggering another run.
 <!-- benchmark-results:start -->
 <!-- benchmark-results:end -->
 
+The graphs show mean query-generation time in microseconds (lower is better).
 These are warm, parameterized SQLite queries; no database execution is timed.
 Dapper.SqlBuilder uses handwritten SQL fragments and defers provider parameter
 creation, while EF Core creates and disposes a `DbCommand`. Their APIs do

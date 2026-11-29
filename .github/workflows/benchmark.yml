@@ -28,7 +28,7 @@ jobs:
       - name: Run benchmarks
         run: >-
           dotnet run -c Release --project Benchmark/Benchmark.csproj --
-          --iterationCount 10 --warmupCount 5 --launchCount 1
+          --iterationCount 30 --warmupCount 5 --launchCount 1
           --filter '*LibraryComparisonBenchmarks*' --exporters json
 
       - name: Update README

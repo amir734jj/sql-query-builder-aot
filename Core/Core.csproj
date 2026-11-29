@@ -20,6 +20,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Using Include="System.Diagnostics.CodeAnalysis" />
         <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0" />
         <AssemblyMetadata Include="IsTrimmable" Value="True" />
     </ItemGroup>

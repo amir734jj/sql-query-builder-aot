@@ -1,6 +1,6 @@
 // This file is part of SqlQueryBuilderAot.
 
-namespace SqlQueryBuilderAot.Compatibility;
+namespace System.Diagnostics.CodeAnalysis;
 
 /// <summary>Gets or sets the DynamicallyAccessedMemberTypes value.</summary>
 [Flags]
