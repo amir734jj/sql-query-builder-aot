@@ -1182,7 +1182,6 @@ Console.WriteLine(query.ToString(formatted: true));
 
 Unsupported features:
 
-- Pagination
 - CTEs
 - UNION
 - Arbitrary SQL expressions
