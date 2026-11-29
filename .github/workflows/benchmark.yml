@@ -2,6 +2,9 @@ name: Update benchmark results
 
 on:
   push:
+    branches-ignore:
+      - main
+  workflow_call:
 
 permissions:
   contents: write

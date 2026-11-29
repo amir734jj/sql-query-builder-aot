@@ -196,6 +196,54 @@ public sealed class BuiltQueryTests
             "SELECT COUNT(*) FROM \"Users\" WHERE \"Id\" IN (@p0, @p1) AND EXISTS (SELECT 1 FROM \"Departments\" WHERE \"label\" = @p2) HAVING COUNT(*) > @p3");
     }
 
+    /// <summary>Checks nested and sibling subqueries restore the enclosing condition's indentation.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task PreviewRestoresOuterConditionsAfterNestedAndSiblingSubqueries()
+    {
+        var query = Queries.CreateSelect().Select("Id").From("Users")
+            .Where("Id", WhereOperator.Between, 1, 10)
+            .WhereExists(subquery => subquery.From("Departments")
+                .WhereExists(nested => nested.From("Companies")
+                    .Where("Name", WhereOperator.Equal, "Example"))
+                .AndWhere("Id", WhereOperator.GreaterThan, 2))
+            .WhereExists(subquery => subquery.From("Departments")
+                .Where("Id", WhereOperator.Equal, 3))
+            .AndWhere("Name", WhereOperator.Equal, "Alice")
+            .Build();
+
+        await Assert.That(query.ToString(true)).IsEqualTo(
+            """
+            SELECT
+                "Id"
+            FROM "Users"
+            WHERE
+                "Id" BETWEEN 1 AND 10
+                AND EXISTS (
+                    SELECT
+                        1
+                    FROM "Departments"
+                    WHERE
+                        EXISTS (
+                            SELECT
+                                1
+                            FROM "Companies"
+                            WHERE
+                                "Name" = 'Example'
+                        )
+                        AND "Id" > 2
+                )
+                AND EXISTS (
+                    SELECT
+                        1
+                    FROM "Departments"
+                    WHERE
+                        "Id" = 3
+                )
+                AND "Name" = 'Alice'
+            """.ReplaceLineEndings(Environment.NewLine));
+    }
+
     /// <summary>
     /// Checks previews with no parameters and unsupported parameter values.
     /// </summary>

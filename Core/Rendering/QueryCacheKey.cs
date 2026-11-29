@@ -134,7 +134,9 @@ internal sealed class QueryCacheKey
     /// <param name="columns">The target columns.</param>
     /// <param name="rows">The parameter rows.</param>
     /// <param name="returning">The returning columns.</param>
-    internal void Insert(TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning)
+    /// <param name="conflict">The optional conflict action.</param>
+    internal void Insert(
+        TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning, InsertConflictClause? conflict)
     {
         this.Add(table);
         this.Strings(columns);
@@ -149,6 +151,27 @@ internal sealed class QueryCacheKey
         }
 
         this.Strings(returning);
+        this.Add(conflict is not null);
+        if (conflict is not null)
+        {
+            this.Add(conflict.Columns is not null);
+            if (conflict.Columns is not null)
+            {
+                this.Strings(conflict.Columns);
+            }
+
+            this.Add((int)conflict.Action);
+            this.Add(conflict.Assignments.Length);
+            foreach (var assignment in conflict.Assignments)
+            {
+                this.Add(assignment.Column);
+                this.Add(assignment.FromInserted);
+                if (!assignment.FromInserted)
+                {
+                    this.WriteValue(assignment.Value);
+                }
+            }
+        }
     }
 
     /// <summary>Appends an UPDATE shape and its parameter values.</summary>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>SqlQueryBuilderAot</RootNamespace>
+    <AssemblyName>SqlQueryBuilderAot.Common</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SqlQueryBuilderAot" />
+    <InternalsVisibleTo Include="SqlQueryBuilderAot.Analyzers" />
+    <AssemblyMetadata Include="IsTrimmable" Value="True" />
+  </ItemGroup>
+</Project>

@@ -161,7 +161,12 @@ internal static class QueryRenderer
         if (query.OrderBy.Length > 0)
         {
             sql.Append(" ORDER BY ").AppendJoin(", ", query.OrderBy.Select(order =>
-                $"{FormatColumn(query, order.Column, dialect)} {order.Direction}"));
+            {
+                var column = QueryStateValidator.GetOrderByAlias(query, order.Column, dialect) is { } alias
+                    ? dialect.QuoteIdentifier(alias)
+                    : FormatColumn(query, order.Column, dialect);
+                return $"{column} {order.Direction}";
+            }));
         }
 
         if (query.Limit is { } limit)

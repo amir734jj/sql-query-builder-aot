@@ -47,11 +47,14 @@ public sealed class QueryAnalyzerTests
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateUpdate<User>().Set(x => x.Name, \"Ada\").AllowAllRows().Returning(x => x.Id)", "SQLAOT007")]
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateDelete<User>().AllowAllRows().Returning(x => x.Id)", "SQLAOT007")]
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Name, \"Ada\").Returning(x => x.Id)", "SQLAOT007")]
+    [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate().Set(x => x.Name, \"Ada\").Returning(x => x.Id)", "SQLAOT007")]
     [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, (SortDirection)999)", "SQLAOT008")]
     [Arguments("q.CreateSelect().OrderBy(\"Id\", (SortDirection)(-1))", "SQLAOT008")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Hidden])", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new int[0])", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new object[2])", "SQLAOT002")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new int?[2])", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, Array.Empty<int>())", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, 3)", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.In, new string[] { \"Ada\", null })", "SQLAOT002")]
@@ -78,6 +81,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select(x => new { Name = x.Name, name = x.Name })", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select(x => x.Id, x => x.Name))", "SQLAOT004")]
     [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.name\", WhereOperator.Equal, 1)", "SQLAOT002")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Hidden)", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.name\", WhereOperator.Between, \"a\")", "SQLAOT002")]
     [Arguments("q.CreateUpdate<User>().SetJson(x => x.Name, \"{}\").WhereJsonText(x => x.Name, \"$.name\", WhereOperator.In, Array.Empty<string>())", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id, x => x.Name]))", "SQLAOT004")]
@@ -91,9 +95,11 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect().From(\"Users\").SelectJsonText(\"Name\", \"$.name\", \"Value\").GroupBy(\"Id\").Build()", "SQLAOT005")]
     [Arguments("q.CreateSelect<User>().GroupBy(x => x.Id).Select(x => new { x.Name })", "SQLAOT005")]
     [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).OrderBy(x => x.Id).Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect().From(\"Users\").Select(AggregateFunction.Count, alias: \"Total\").OrderBy(\"Id\").Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count, alias: \"Id\").OrderBy(x => x.Id).Build()", "SQLAOT005")]
     [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Build()", "SQLAOT005")]
     [Arguments("q.CreateSelect().Select(\"Name\").Select(AggregateFunction.Count).From(\"Users\").Build()", "SQLAOT005")]
-    [Arguments("q.CreateSelect<User>().GroupBy(x => x.Id).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().GroupBy(x => x.Id).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Build()", "SQLAOT010,SQLAOT005")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>((JoinType)999, (x, y) => x.Id == y.Id)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id, (JoinInclusivity)999)", "SQLAOT006")]
@@ -110,6 +116,118 @@ public sealed class QueryAnalyzerTests
     {
         var diagnostics = await Analyze(query);
         await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+        await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
+    }
+
+    /// <summary>Rejects invalid inputs and fluent shapes across data and schema statements.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="expectedId">The expected compile-time error.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect().From(\" \")", "SQLAOT009")]
+    [Arguments("q.CreateIndex(\" \")", "SQLAOT009")]
+    [Arguments("new SqlQueryBuilder(null, new NoCacheQueryCache(), new NoCacheMetadataCache())", "SQLAOT009")]
+    [Arguments("q.CreateDropTable().Table((string)null)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Limit(-1)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Offset(-2)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Select((AggregateFunction)999)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Sum)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Offset(1).Build()", "SQLAOT010")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Select(x => new { x.Name })", "SQLAOT010")]
+    [Arguments("q.CreateSelect().From(\"Rows\").JoinSubquery(JoinType.Cross, s => s.From(\"Rows\").Select(\"Id\"), \"inner\").From(\"Other\")", "SQLAOT010")]
+    [Arguments("q.CreateSelect().From(\"Rows\").JoinSubquery(JoinType.Cross, s => s.From(\"Rows\").Select(\"Id\"), \"inner\").JoinSubquery(JoinType.Cross, s => s.From(\"Rows\").Select(\"Id\"), \"inner\")", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Build()", "SQLAOT010")]
+    [Arguments("q.CreateSelect().Select(\"Id\").Build()", "SQLAOT010")]
+    [Arguments("q.CreateSelect().Select()", "SQLAOT009")]
+    [Arguments("q.CreateSelect().Select(new string[2])", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Where<Department, int>(x => x.Id, WhereOperator.Equal, 1)", "SQLAOT010")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.Length, WhereOperator.Equal, 1)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().OrderBy(x => (long)x.Id)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Where(g => { })", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().WhereExists<User>(null)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.*\", WhereOperator.Equal, \"Ada\")", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$[01]\", WhereOperator.Equal, \"Ada\")", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$[2147483648]\", WhereOperator.Equal, \"Ada\")", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Join<User>(JoinType.Left, (a, b) => a.Id == b.Id)", "SQLAOT006")]
+    [Arguments("q.CreateInsert().Into(\"Rows\").Columns(\"Id\", \"Name\").Values(1)", "SQLAOT010")]
+    [Arguments("q.CreateInsert().Into(\"Rows\").Columns(\"Id\").Values(new object[2])", "SQLAOT010")]
+    [Arguments("q.CreateInsert<User>().Columns(x => x.Id).Values(new User[2])", "SQLAOT010")]
+    [Arguments("q.CreateInsert().Into(\"Rows\").Columns(\"Id\").Values()", "SQLAOT010")]
+    [Arguments("q.CreateInsert().Into(\"Rows\").Value(\"Id\", 1).Value(\"Id\", 2)", "SQLAOT010")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Name, \"Ada\").Value(x => x.DisplayName, \"Grace\")", "SQLAOT010")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict().DoUpdate()", "SQLAOT010")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id).DoUpdate().SetFromInserted(x => x.Name)", "SQLAOT010")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id, x => x.Id)", "SQLAOT010")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id).DoUpdate().SetFromInserted()", "SQLAOT009")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id).DoUpdate().Set(x => x.Id, 2).SetFromInserted(x => x.Id)", "SQLAOT010")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").Set(x => x.DisplayName, \"Grace\")", "SQLAOT010")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").SetJsonPath(x => x.Name, \"$.name\", \"\\\"Grace\\\"\")", "SQLAOT010")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", (ColumnType)999)", "SQLAOT009")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer, length: 10)", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Name\", ColumnType.Text, length: 0)", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Amount\", ColumnType.Decimal, precision: 8, scale: 9)", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Amount\", ColumnType.Decimal, scale: 2)", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Column(\"id\", ColumnType.Integer)", "SQLAOT010")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey()", "SQLAOT009")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Id\", \"id\")", "SQLAOT010")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Missing\").Build()", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer, nullable: false).Default(\"Id\", null)", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Default(\"Id\", \"wrong\")", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.SmallInt).Default(\"Id\", 32768)", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).AutoIncrement(\"Id\").Build()", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).AutoIncrement(\"Id\").AutoIncrement(\"Other\")", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Id\").AutoIncrement(\"Id\").Default(\"Id\", 1).Build()", "SQLAOT012")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).ForeignKey(new[] { \"Id\" }, \"Other\", \"Id\", \"Name\")", "SQLAOT012")]
+    [Arguments("q.CreateIndex(\"ix\").Table(\"Rows\").Column(\"Id\").Column(\"id\")", "SQLAOT010")]
+    [Arguments("q.CreateIndex(\"ix\").Table(\"Rows\").Build()", "SQLAOT010")]
+    [Arguments("q.CreateIndex(\"ix\").Column(\"Id\").Build()", "SQLAOT010")]
+    [Arguments("q.CreateIndex(\"ix\").Column(\"Id\", (SortDirection)999)", "SQLAOT008")]
+    [Arguments("q.CreateDropIndex(\"ix\", \"one\").Table(\"Rows\", \"two\").Build()", "SQLAOT010")]
+    [Arguments("var factory = new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()); factory.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id)", "SQLAOT011")]
+    [Arguments("q.CreateTable<User>().Build()", "SQLAOT010")]
+    [Arguments("q.CreateAlterTable().Table(\"Rows\").DropConstraint(\"ck\", (TableConstraintType)999)", "SQLAOT009")]
+    [Arguments("q.CreateAlterTable().Table(\"Rows\").AddCheck(\"ck\", \"Id\", WhereOperator.Between, 1)", "SQLAOT002")]
+    public async Task ReportsExpandedCompileTimeErrors(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+        await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
+    }
+
+    /// <summary>Rejects native dialect combinations without guessing an unknown database.</summary>
+    /// <param name="database">The known dialect.</param>
+    /// <param name="query">The fluent query following its factory.</param>
+    /// <param name="expectedId">The expected diagnostic.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("MySql", "CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id)", "SQLAOT011")]
+    [Arguments("Sqlite", "CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate()", "SQLAOT011")]
+    [Arguments("PostgreSql", "CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate()", "SQLAOT011")]
+    [Arguments("MySql", "CreateIndex(\"ix\").IfNotExists()", "SQLAOT011")]
+    [Arguments("MySql", "CreateDropIndex(\"ix\").IfExists()", "SQLAOT011")]
+    [Arguments("MariaDb", "CreateIndex(\"ix\").Where(\"Id\", WhereOperator.Equal, 1)", "SQLAOT011")]
+    [Arguments("MySql", "CreateDropIndex(\"ix\").Build()", "SQLAOT010")]
+    [Arguments("MariaDb", "CreateDropIndex(\"ix\").Build()", "SQLAOT010")]
+    [Arguments("Sqlite", "CreateAlterTable().Table(\"Rows\").ChangeColumnType(\"Id\", ColumnType.BigInt)", "SQLAOT011")]
+    [Arguments("MySql", "CreateAlterTable().Table(\"Rows\").SetNullable(\"Id\", true)", "SQLAOT011")]
+    [Arguments("Sqlite", "CreateAlterTable().Table(\"Rows\").AddColumn(\"Id\", ColumnType.Integer, nullable: false).Build()", "SQLAOT012")]
+    [Arguments("Sqlite", "CreateTable<User>().Column(x => x.Id, ColumnType.Integer).ForeignKey<OtherDatabase>(new System.Linq.Expressions.Expression<Func<User, object>>[] { x => x.Id }, x => x.Id).Build()", "SQLAOT012")]
+    [Arguments("MySql", "CreateTable().Table(\"Rows\").Column(\"Time\", ColumnType.TimestampWithTimeZone)", "SQLAOT012")]
+    [Arguments("MySql", "CreateTable().Table(\"Rows\").Column(\"Name\", ColumnType.Text).PrimaryKey(\"Name\").Build()", "SQLAOT012")]
+    [Arguments("MySql", "CreateTable().Table(\"Rows\").Column(\"Amount\", ColumnType.Decimal, precision: 66)", "SQLAOT012")]
+    [Arguments("MySql", "CreateTable().Table(\"Rows\").Column(\"Amount\", ColumnType.Decimal, precision: 40, scale: 31)", "SQLAOT012")]
+    [Arguments("MariaDb", "CreateTable().Table(\"Rows\").Column(\"Amount\", ColumnType.Decimal, precision: 40, scale: 39)", "SQLAOT012")]
+    [Arguments("MySql", "CreateSelect<User>().Select([x => x.Id]).Distinct().OrderBy(x => x.Name).Build()", "SQLAOT010")]
+    [Arguments("PostgreSql", "CreateSelect<User>().Select([x => x.Id]).Distinct().OrderBy(x => x.Name).Build()", "SQLAOT010")]
+    [Arguments("MySql", "CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]).Limit(1))", "SQLAOT011")]
+    [Arguments("MariaDb", "CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]).Limit(1), negated: true)", "SQLAOT011")]
+    [Arguments("Sqlite", "CreateInsert().Into(\"Rows\").Value(\"Id\", 1).Value(\"id\", 2)", "SQLAOT010")]
+    public async Task ReportsKnownDialectErrors(string database, string query, string expectedId)
+    {
+        var diagnostics = await Analyze(
+            $"new SqlQueryBuilder(new {database}Dialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).{query}");
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+        await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
     }
 
     /// <summary>
@@ -122,6 +240,22 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.name\", WhereOperator.In, new[] { \"Ada\", \"Grace\" })")]
     [Arguments("q.CreateUpdate<User>().SetJson(x => x.Name, \"{}\").SetJsonPath(x => x.Name, \"$.active\", \"true\").WhereJsonText(x => x.Name, \"$.name\", WhereOperator.Equal, \"Ada\").Build()")]
     [Arguments("q.CreateInsert<User>().ValueJson(x => x.Name, \"{}\").Build()")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).Value(x => x.Name, \"Ada\").OnConflict(x => x.Id).DoUpdate().SetFromInserted(x => x.Name).Set(x => x.Optional, (int?)2).Returning(x => x.Id).Build()")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict().DoNothing().Build()")]
+    [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate().Set(x => x.Name, \"Ada\").Build()")]
+    [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Offset(1).Limit(2).Build()")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Default(\"Id\", null).Default(\"Id\", 1).PrimaryKey(\"Id\").Build()")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Missing\").PrimaryKey(\"Id\").Build()")]
+    [Arguments("q.CreateUpdate<User>().SetJson(x => x.Name, \"{}\").SetJsonPath(x => x.Name, \"$.name\", \"\\\"Ada\\\"\").AllowAllRows().Build()")]
+    [Arguments("new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateAlterTable().Table(\"Rows\").AddColumn(\"Id\", ColumnType.Integer, nullable: false).Default(1).Build()")]
+    [Arguments("new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateAlterTable().Table(\"Rows\").SetNullable(\"Id\", true).Build()")]
+    [Arguments("new SqlQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert().Into(\"Rows\").Value(\"Id\", 1).Value(\"id\", 2).Build()")]
+    [Arguments("new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert().Into(\"Rows\").Value(\"Ä\", 1).Value(\"ä\", 2).Build()")]
+    [Arguments("new SqlQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateTable().Table(\"Rows\").Column(\"Name\", ColumnType.Text).Unique(\"Name\").Build()")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id).Where<Department, int>(x => x.Id, WhereOperator.Equal, 1).Select([x => x.Id]).Build()")]
+    [Arguments("q.CreateSelect<User>().Select<Department>([x => x.Id]).Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id).Build()")]
+    [Arguments("q.CreateDropIndex<User>(\"ix\", schema: \"one\").Table(\"Rows\", \"two\").Build()")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.NotEqual, DBNull.Value)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNull, DBNull.Value)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNotNull, DBNull.Value)")]
@@ -150,6 +284,8 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select(x => x.Id % 3, \"Value\")")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Name]).Select(AggregateFunction.Count).GroupBy(x => x.Name).Build()")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Name]).Select(AggregateFunction.Count).GroupBy(x => x.Name).OrderBy(x => x.Name).Build()")]
+    [Arguments("q.CreateSelect().From(\"Users\", \"u\").Select(\"display_name\").Select(AggregateFunction.Count, alias: \"Total\").GroupBy(\"display_name\").OrderBy(\"Total\").Build()")]
+    [Arguments("q.CreateSelect().OrderBy(\"Total\").From(\"Users\").Select(\"display_name\").Select(AggregateFunction.Count, alias: \"Total\").GroupBy(\"display_name\").Build()")]
     [Arguments("q.CreateSelect<User>().GroupBy(x => x.Name).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Select([x => x.Name]).Build()")]
     [Arguments("q.CreateSelect().From(\"Users\").Select(\"DISPLAY_NAME\").Select(AggregateFunction.Count).GroupBy(\"display_name\").Build()")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id)")]
@@ -166,6 +302,38 @@ public sealed class QueryAnalyzerTests
     {
         var diagnostics = await Analyze(query);
         await Assert.That(diagnostics.Length).IsEqualTo(0);
+    }
+
+    /// <summary>Checks staged interfaces reject incomplete statements without relying on analyzers.</summary>
+    /// <param name="query">The incomplete fluent chain.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateInsert<User>().Build()")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id).Build()")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict(x => x.Id).DoUpdate().Build()")]
+    [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate().Build()")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Id, 1).Build()")]
+    [Arguments("q.CreateDelete<User>().Build()")]
+    public async Task IncompleteStagesAreCompilerErrors(string query)
+    {
+        var errors = CreateCompilation(query).GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors.Length).IsEqualTo(1);
+        await Assert.That(errors[0].Id).IsEqualTo("CS1061");
+    }
+
+    /// <summary>Checks runtime values and reassigned factories are not mistaken for constants.</summary>
+    /// <param name="query">The dynamic query.</param>
+    /// <param name="parameters">The runtime inputs.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateInsert().Into(table).Columns(columns).Values(values).OnConflict(target).DoUpdate().SetFromInserted(incoming).Set(destination, value).Build()", "string table, string[] columns, object[] values, string[] target, string[] incoming, string destination, object value")]
+    [Arguments("q.CreateAlterTable().Table(table).AddColumn(column, type, nullable, length, precision, scale).Default(value).Build()", "string table, string column, ColumnType type, bool nullable, int? length, int? precision, int? scale, object value")]
+    [Arguments("q.CreateSelect().From(table).Select(columns).OrderBy(order).Offset(offset).Limit(limit).Build()", "string table, string[] columns, string order, int offset, int limit")]
+    [Arguments("var factory = new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()); factory = q; factory.CreateInsert<User>().Value(x => x.Id, 1).Returning(x => x.Id).Build()", "")]
+    [Arguments("new SqlQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateSelect().From(\"Rows\").SelectJsonText(\"Name\", \"$.name\", alias).Distinct().OrderBy(\"Output\").Build()", "string alias")]
+    public async Task UnknownInputsRemainRuntimeValidated(string query, string parameters)
+    {
+        await Assert.That((await Analyze(query, parameters)).Length).IsEqualTo(0);
     }
 
     /// <summary>
@@ -250,6 +418,23 @@ public sealed class QueryAnalyzerTests
     /// <returns>The operation result.</returns>
     private static async Task<ImmutableArray<Diagnostic>> Analyze(string query, string extraParameter = "")
     {
+        var compilation = CreateCompilation(query, extraParameter);
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        if (errors.Length != 0)
+        {
+            throw new InvalidOperationException(string.Join("\n", errors.Select(error => error.ToString())));
+        }
+
+        return await compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new QueryAnalyzer()))
+            .GetAnalyzerDiagnosticsAsync();
+    }
+
+    /// <summary>Creates a compilable consumer fixture for compiler and analyzer tests.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="extraParameter">Optional runtime inputs.</param>
+    /// <returns>The consumer compilation.</returns>
+    private static CSharpCompilation CreateCompilation(string query, string extraParameter = "")
+    {
         var extra = extraParameter.Length == 0 ? string.Empty : ", " + extraParameter;
         var source = $$"""
             using System;
@@ -273,6 +458,8 @@ public sealed class QueryAnalyzerTests
                 [NotMapped] public int Hidden { get; set; }
             }
             public sealed class Department { public int Id { get; set; } public Guid Key { get; set; } }
+            [Table("Other", Schema = "archive")]
+            public sealed class OtherDatabase { public int Id { get; set; } }
             public sealed class Result { public int Value { get; set; } }
             public sealed class Pattern { public static implicit operator string(Pattern value) => "ok"; }
             public static class Other { public static int Select(Func<User, int> value) => 0; }
@@ -287,18 +474,10 @@ public sealed class QueryAnalyzerTests
             .Append(typeof(SqlQueryBuilder).Assembly.Location)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create(
+        return CSharpCompilation.Create(
             "AnalyzerExample",
             [tree],
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
-        if (errors.Length != 0)
-        {
-            throw new InvalidOperationException(string.Join("\n", errors.Select(error => error.ToString())));
-        }
-
-        return await compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new QueryAnalyzer()))
-            .GetAnalyzerDiagnosticsAsync();
     }
 }

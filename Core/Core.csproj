@@ -10,9 +10,10 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.14</Version>
+        <Version>1.0.15</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
+        <PackageReleaseNotes>Added cross-dialect upserts and expanded query validation; breaking change: analyzer diagnostics are now errors by default.</PackageReleaseNotes>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageTags>sql;query;builder;aot</PackageTags>
         <RepositoryUrl>https://github.com/amir734jj/sql-query-builder-aot</RepositoryUrl>
@@ -31,6 +32,8 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Register the shared assembly with Roslyn's dependency loader as well as referencing it at runtime. -->
+        <ProjectReference Include="..\Common\Common.csproj" PrivateAssets="all" OutputItemType="Analyzer" />
         <ProjectReference Include="../Core.Analyzers/Core.Analyzers.csproj">
             <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
             <PrivateAssets>all</PrivateAssets>
@@ -42,8 +45,13 @@
         <MSBuild Projects="../Core.Analyzers/Core.Analyzers.csproj" Targets="GetTargetPath">
             <Output TaskParameter="TargetOutputs" ItemName="_QueryAnalyzerAssembly" />
         </MSBuild>
+        <MSBuild Projects="..\Common\Common.csproj" Targets="GetTargetPath">
+            <Output TaskParameter="TargetOutputs" ItemName="_CommonAssembly" />
+        </MSBuild>
         <ItemGroup>
             <None Include="@(_QueryAnalyzerAssembly)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+            <None Include="@(_CommonAssembly)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+            <None Include="@(_CommonAssembly)" Pack="true" PackagePath="lib/$(TargetFramework)" Visible="false" />
         </ItemGroup>
     </Target>
 

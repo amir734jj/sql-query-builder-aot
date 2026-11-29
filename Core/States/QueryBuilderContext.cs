@@ -47,17 +47,19 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <param name="columns">The columns value.</param>
     /// <param name="rows">The rows value.</param>
     /// <param name="returning">The returning value.</param>
+    /// <param name="conflict">The optional conflict action.</param>
     /// <returns>The operation result.</returns>
-    internal IBuiltQuery BuildInsert(TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning)
+    internal IBuiltQuery BuildInsert(
+        TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning, InsertConflictClause? conflict)
     {
         var shape = this.CreateKey("insert");
         if (shape is null)
         {
-            return WriteQueryRenderer.Insert(table, columns, rows, returning, this.Dialect);
+            return WriteQueryRenderer.Insert(table, columns, rows, returning, conflict, this.Dialect);
         }
 
-        shape.Insert(table, columns, rows, returning);
-        return this.Build(shape, () => WriteQueryRenderer.Insert(table, columns, rows, returning, this.Dialect));
+        shape.Insert(table, columns, rows, returning, conflict);
+        return this.Build(shape, () => WriteQueryRenderer.Insert(table, columns, rows, returning, conflict, this.Dialect));
     }
 
     /// <summary>Gets or sets the BuildUpdate value.</summary>

@@ -13,6 +13,118 @@ using SqlQueryBuilderAot.Interfaces;
 /// <summary>Tests JSON document writes, path updates, and predicates.</summary>
 public sealed class JsonQueryBuilderTests
 {
+    /// <summary>Checks incoming JSON and NULL copies, composite keys, and explicit update parameters.</summary>
+    /// <param name="dialectIndex">The built-in dialect.</param>
+    /// <param name="cached">Whether to cache SQL shapes.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(0, false)]
+    [Arguments(0, true)]
+    [Arguments(1, false)]
+    [Arguments(1, true)]
+    [Arguments(2, false)]
+    [Arguments(2, true)]
+    [Arguments(3, false)]
+    [Arguments(3, true)]
+    public async Task JsonUpsertsCopyIncomingDocumentsAcrossDialects(int dialectIndex, bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var dialect = Dialect(dialectIndex);
+        var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE Documents (Id INTEGER, Tenant INTEGER, Name TEXT, Other INTEGER, PRIMARY KEY (Id, Tenant));"
+            + " INSERT INTO Documents VALUES (1, 1, '{}', 7), (1, 2, '{\"untouched\":true}', 8)";
+        command.ExecuteNonQuery();
+        var table = dialect.QuoteIdentifier("Documents");
+        var id = dialect.QuoteIdentifier("Id");
+        var tenant = dialect.QuoteIdentifier("Tenant");
+        var name = dialect.QuoteIdentifier("Name");
+        var other = dialect.QuoteIdentifier("Other");
+        IBuiltQuery? first = null;
+        foreach (var document in new[] { """{"name":"O'Brien @p3","enabled":true}""", """{"name":"Grace","enabled":false}""" })
+        {
+            var insert = factory.CreateInsert().Into("Documents").Value("Id", 1).Value("Tenant", 1).ValueJson("Name", document);
+            var update = dialectIndex >= 2 ? insert.OnDuplicateKeyUpdate() : insert.OnConflict("Id", "Tenant").DoUpdate();
+            var query = update.SetFromInserted("Name").Set("Other", null).Build();
+            var action = dialectIndex >= 2
+                ? $" ON DUPLICATE KEY UPDATE {name} = VALUES({name}), {other} = @p3"
+                : $" ON CONFLICT ({id}, {tenant}) DO UPDATE SET {name} = excluded.{name}, {other} = @p3";
+            await Assert.That(query.Sql).IsEqualTo(
+                $"INSERT INTO {table} ({id}, {tenant}, {name}) VALUES (@p0, @p1, {JsonValue(dialectIndex, "@p2")})" + action);
+            await Assert.That(query.Parameters.Count).IsEqualTo(4);
+            await Assert.That(query.Parameters[2].Value).IsEqualTo(document);
+            await Assert.That(query.Parameters[3].Value).IsEqualTo(DBNull.Value);
+            if (cached && first is not null)
+            {
+                await Assert.That(ReferenceEquals(first.Sql, query.Sql)).IsTrue();
+                await Assert.That(first.Parameters[2].Value).IsEqualTo("""{"name":"O'Brien @p3","enabled":true}""");
+            }
+
+            first = query;
+            if (dialectIndex == 0)
+            {
+                SetCommand(command, query);
+                await Assert.That(command.ExecuteNonQuery()).IsEqualTo(1);
+                command.CommandText = "SELECT Name FROM Documents WHERE Id = 1 AND Tenant = 1";
+                await Assert.That(command.ExecuteScalar()).IsEqualTo(document);
+                command.CommandText = "SELECT Other IS NULL FROM Documents WHERE Id = 1 AND Tenant = 1";
+                await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(1);
+                command.CommandText = "SELECT Name FROM Documents WHERE Id = 1 AND Tenant = 2";
+                await Assert.That(command.ExecuteScalar()).IsEqualTo("""{"untouched":true}""");
+            }
+        }
+
+        if (dialectIndex == 0)
+        {
+            var nullCopy = factory.CreateInsert().Into("Documents").Value("Id", 1).Value("Tenant", 1).Value("Name", null)
+                .OnConflict("Id", "Tenant").DoUpdate().SetFromInserted("Name").Returning("Name").Build();
+            SetCommand(command, nullCopy);
+            await Assert.That(command.ExecuteScalar()).IsEqualTo(DBNull.Value);
+        }
+    }
+
+    /// <summary>Checks case-only JSON column names merge only when they identify the same database column.</summary>
+    /// <param name="dialectIndex">The built-in dialect.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task JsonPathUpdatesRespectDialectColumnIdentity(int dialectIndex)
+    {
+        var factory = new SqlQueryBuilder(Dialect(dialectIndex), new MemoryQueryCache(), new DictionaryMetadataCache());
+        var name = dialectIndex >= 2 ? "`Name`" : "\"Name\"";
+        var lowerName = dialectIndex >= 2 ? "`name`" : "\"name\"";
+        var table = dialectIndex >= 2 ? "`PlainRow`" : "\"PlainRow\"";
+        foreach (var value in new[] { "1", "2" })
+        {
+            var query = factory.CreateUpdate().Table("PlainRow")
+                .SetJsonPath("Name", "$.first", value).SetJsonPath("name", "$.second", "true")
+                .AllowAllRows().Build();
+            var first = JsonSet(dialectIndex, name, "$.first", "first", JsonValue(dialectIndex, "@p0"));
+            var second = JsonSet(dialectIndex, dialectIndex == 1 ? lowerName : first, "$.second", "second", JsonValue(dialectIndex, "@p1"));
+            var assignments = dialectIndex == 1 ? $"{name} = {first}, {lowerName} = {second}" : $"{name} = {second}";
+            await Assert.That(query.Sql).IsEqualTo($"UPDATE {table} SET {assignments}");
+            await Assert.That(query.Parameters[0].Value).IsEqualTo(value);
+            await Assert.That(query.Parameters[1].Value).IsEqualTo("true");
+            if (dialectIndex == 0)
+            {
+                await using var connection = new SqliteConnection("Data Source=:memory:");
+                connection.Open();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "CREATE TABLE PlainRow (Name TEXT); INSERT INTO PlainRow VALUES ('{}')";
+                command.ExecuteNonQuery();
+                SetCommand(command, query);
+                command.ExecuteNonQuery();
+                command.CommandText = "SELECT Name FROM PlainRow";
+                await Assert.That(command.ExecuteScalar()).IsEqualTo($"{{\"first\":{value},\"second\":true}}");
+            }
+        }
+    }
+
     /// <summary>Checks dialect-specific SQL, parameter order, and cached JSON value rebinding.</summary>
     /// <param name="dialectIndex">The built-in dialect.</param>
     /// <param name="cached">Whether to cache SQL shapes.</param>

@@ -6,7 +6,18 @@ on:
       - main
 
 jobs:
+  benchmark:
+    uses: ./.github/workflows/benchmark.yml
+    permissions:
+      contents: write
+
+  integration:
+    uses: ./.github/workflows/database-integration.yml
+    permissions:
+      contents: read
+
   publish:
+    needs: [benchmark, integration]
     runs-on: ubuntu-latest
     environment: NUGET_API_KEY
     permissions:

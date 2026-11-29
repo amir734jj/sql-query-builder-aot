@@ -454,7 +454,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             this.source,
             this.limit,
             this.offset);
-        QueryStateValidator.Validate(query, forExists);
+        QueryStateValidator.Validate(query, forExists, this.context.Dialect);
         return query;
     }
 

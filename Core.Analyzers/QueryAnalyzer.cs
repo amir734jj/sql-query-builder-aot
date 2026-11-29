@@ -31,9 +31,17 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor Ordering = Rule("SQLAOT008", "Invalid sort direction", "Unknown sort direction; use Ascending or Descending");
 
+    private static readonly DiagnosticDescriptor Input = Rule("SQLAOT009", "Invalid query input", "{0}");
+
+    private static readonly DiagnosticDescriptor Shape = Rule("SQLAOT010", "Invalid query structure", "{0}");
+
+    private static readonly DiagnosticDescriptor Dialect = Rule("SQLAOT011", "Unsupported dialect operation", "{0}");
+
+    private static readonly DiagnosticDescriptor Schema = Rule("SQLAOT012", "Invalid column definition", "{0}");
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering);
+        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering, Input, Shape, Dialect, Schema);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -41,6 +49,7 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
         context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
+        context.RegisterSyntaxNodeAction(AnalyzeFactoryCreation, SyntaxKind.ObjectCreationExpression, SyntaxKind.ImplicitObjectCreationExpression);
     }
 
     /// <summary>Gets or sets the Rule value.</summary>
@@ -49,7 +58,7 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     /// <param name="message">The message value.</param>
     /// <returns>The operation result.</returns>
     private static DiagnosticDescriptor Rule(string id, string title, string message) =>
-        new(id, title, message, "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+        new(id, title, message, "SqlQueryBuilderAot", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     /// <summary>Gets or sets the AnalyzeInvocation value.</summary>
     /// <param name="context">The context value.</param>
@@ -57,7 +66,7 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     {
         var syntax = (InvocationExpressionSyntax)context.Node;
         if (context.SemanticModel.GetOperation(syntax, context.CancellationToken) is not IInvocationOperation invocation
-            || !IsBuilderMethod(invocation.TargetMethod))
+            || (!IsBuilderMethod(invocation.TargetMethod) && !IsFactoryMethod(invocation.TargetMethod)))
         {
             return;
         }
@@ -69,6 +78,10 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         AnalyzeJoin(context, syntax, invocation);
         AnalyzeReturning(context, invocation);
         AnalyzeOrdering(context, invocation);
+        AnalyzeInputs(context, invocation);
+        AnalyzeShape(context, invocation);
+        AnalyzeDialect(context, invocation);
+        AnalyzeSchema(context, invocation);
         if ((invocation.TargetMethod.Name == "Build" && invocation.TargetMethod.ContainingType.Name != "IProjectedSelectQueryBuilder")
             || (invocation.TargetMethod.Name == "Select"
                 && invocation.TargetMethod.Parameters.Any(parameter => parameter.Name == "projection")))
@@ -219,12 +232,16 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     /// <param name="argument">The argument value.</param>
     /// <returns>The operation result.</returns>
     private static bool IsNull(IArgumentOperation? argument) =>
-        argument is null || IsNullValue(argument.Value);
+        argument is null || (argument.ArgumentKind == ArgumentKind.DefaultValue
+            && argument.Parameter is { HasExplicitDefaultValue: true, ExplicitDefaultValue: null })
+        || IsNullValue(argument.Value);
 
     private static bool IsNullValue(IOperation value)
     {
         value = Unwrap(value);
         return value.ConstantValue is { HasValue: true, Value: null }
+            || (value is IDefaultValueOperation && (value.Type?.IsReferenceType == true
+                || value.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }))
             || IsDatabaseNullValue(value);
     }
 
@@ -237,6 +254,11 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     /// <returns>The operation result.</returns>
     private static int? ConstantInt(IOperation? value)
     {
+        if (value is not null && !value.ConstantValue.HasValue)
+        {
+            value = Unwrap(value);
+        }
+
         if (value?.ConstantValue is not { HasValue: true, Value: { } constant })
         {
             return null;

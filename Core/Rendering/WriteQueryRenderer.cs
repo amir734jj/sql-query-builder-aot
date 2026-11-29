@@ -3,6 +3,7 @@
 namespace SqlQueryBuilderAot.Rendering;
 
 using System.Text;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
@@ -19,17 +20,26 @@ internal static class WriteQueryRenderer
     /// <param name="columns">The columns value.</param>
     /// <param name="rows">The rows value.</param>
     /// <param name="returning">The returning value.</param>
+    /// <param name="conflict">The optional conflict action.</param>
     /// <param name="dialect">The dialect value.</param>
     internal static BuiltQuery Insert(
         TableName table,
         IReadOnlyList<string> columns,
         IReadOnlyList<object?[]> rows,
         IReadOnlyList<string> returning,
+        InsertConflictClause? conflict,
         ISqlDialect dialect)
     {
         Guard.NotNull(dialect);
-        var sql = new StringBuilder("INSERT INTO ").Append(table.Quote(dialect))
-            .Append(" (").AppendJoin(", ", columns.Select(dialect.QuoteIdentifier)).Append(") VALUES ");
+        var sql = new StringBuilder("INSERT INTO ").Append(table.Quote(dialect));
+        if (dialect is PostgreSqlDialect && table.Name == "excluded"
+            && conflict is { Action: InsertConflictAction.Update }
+            && conflict.Assignments.Any(assignment => assignment.FromInserted))
+        {
+            sql.Append(" AS ").Append(dialect.QuoteIdentifier("upsert_target"));
+        }
+
+        sql.Append(" (").AppendJoin(", ", columns.Select(dialect.QuoteIdentifier)).Append(") VALUES ");
         var parameters = new List<QueryParameter>();
         for (var index = 0; index < rows.Count; index++)
         {
@@ -50,6 +60,11 @@ internal static class WriteQueryRenderer
             }
 
             sql.Append(')');
+        }
+
+        if (conflict is not null)
+        {
+            AppendConflict(sql, parameters, conflict, dialect);
         }
 
         AppendReturning(sql, returning, dialect, dialect is IInsertReturningDialect, "INSERT");
@@ -110,6 +125,55 @@ internal static class WriteQueryRenderer
             dialect,
             dialect is IDeleteReturningDialect,
             "DELETE");
+    }
+
+    private static void AppendConflict(
+        StringBuilder sql, List<QueryParameter> parameters, InsertConflictClause conflict, ISqlDialect dialect)
+    {
+        if (dialect is MySqlDialect or MariaDbDialect)
+        {
+            sql.Append(" ON DUPLICATE KEY UPDATE ");
+        }
+        else
+        {
+            sql.Append(" ON CONFLICT");
+            if (conflict.Columns is { Length: > 0 } columns)
+            {
+                sql.Append(" (").AppendJoin(", ", columns.Select(dialect.QuoteIdentifier)).Append(')');
+            }
+
+            if (conflict.Action == InsertConflictAction.Nothing)
+            {
+                sql.Append(" DO NOTHING");
+                return;
+            }
+
+            sql.Append(" DO UPDATE SET ");
+        }
+
+        for (var index = 0; index < conflict.Assignments.Length; index++)
+        {
+            if (index > 0)
+            {
+                sql.Append(", ");
+            }
+
+            var assignment = conflict.Assignments[index];
+            var column = dialect.QuoteIdentifier(assignment.Column);
+            sql.Append(column).Append(" = ");
+            if (!assignment.FromInserted)
+            {
+                AppendValue(sql, parameters, assignment.Value, dialect);
+            }
+            else if (dialect is MySqlDialect or MariaDbDialect)
+            {
+                sql.Append("VALUES(").Append(column).Append(')');
+            }
+            else
+            {
+                sql.Append("excluded.").Append(column);
+            }
+        }
     }
 
     /// <summary>

@@ -39,6 +39,7 @@ public sealed partial class QueryAnalyzer
         }
 
         var count = 0;
+        var hasLimit = false;
         ExpressionSyntax current = body;
         while (current is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call)
         {
@@ -62,6 +63,7 @@ public sealed partial class QueryAnalyzer
                 count++;
             }
 
+            hasLimit |= method.Name == "Limit";
             current = access.Expression;
         }
 
@@ -73,6 +75,10 @@ public sealed partial class QueryAnalyzer
         if (count != 1)
         {
             context.ReportDiagnostic(Diagnostic.Create(Subquery, lambda.GetLocation(), count));
+        }
+        else if (hasLimit && invocation.TargetMethod.Name == "WhereInSubquery" && InlineMySqlFamily(context, invocation) is { } database)
+        {
+            Report(context, Dialect, lambda.GetLocation(), $"{database} does not support LIMIT in IN or NOT IN subqueries");
         }
     }
 
@@ -181,10 +187,29 @@ public sealed partial class QueryAnalyzer
                 }
             }
 
-            var database = InlineMySqlFamily(invocation);
+            var database = InlineMySqlFamily(context, invocation);
             if (error is null && join == 3 && database is not null)
             {
                 error = $"{database} does not support FULL JOIN";
+            }
+
+            var calls = BuilderCalls(invocation).ToArray();
+            var root = calls[calls.Length - 1];
+            if (error is null && method.Name == "JoinSubquery"
+                && Argument(invocation, "alias")?.Value.ConstantValue is { HasValue: true, Value: string joinAlias }
+                && calls.Skip(1).Any(call => call.TargetMethod.Name == "JoinSubquery"
+                    && Argument(call, "alias")?.Value.ConstantValue is { HasValue: true, Value: string previous } && previous == joinAlias))
+            {
+                error = "Join aliases must be unique";
+            }
+
+            if (error is null && method.TypeArguments.Length == 1 && root.TargetMethod.Name == "CreateSelect"
+                && root.TargetMethod.TypeArguments.Length == 1
+                && (SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], root.TargetMethod.TypeArguments[0])
+                    || calls.Skip(1).Any(call => call.TargetMethod.Name == "Join" && call.TargetMethod.TypeArguments.Length == 1
+                        && SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], call.TargetMethod.TypeArguments[0]))))
+            {
+                error = "Each model type can appear only once in a query; self-joins are not supported";
             }
 
             if (error is not null)
@@ -287,45 +312,18 @@ public sealed partial class QueryAnalyzer
     }
 
     /// <summary>Gets or sets the UsesInlineMySql value.</summary>
+    /// <param name="context">The analysis context.</param>
     /// <param name="invocation">The invocation value.</param>
     /// <returns>The operation result.</returns>
-    private static bool UsesInlineMySql(IInvocationOperation invocation)
+    private static bool UsesInlineMySql(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
-        return InlineMySqlFamily(invocation) == "MySQL";
+        return InlineMySqlFamily(context, invocation) == "MySQL";
     }
 
-    private static string? InlineMySqlFamily(IInvocationOperation invocation)
+    private static string? InlineMySqlFamily(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
-        IOperation? current = invocation.Instance;
-        while (current is IInvocationOperation call)
-        {
-            current = call.Instance;
-        }
-
-        if (current is not IObjectCreationOperation creation
-            || creation.Type?.ToDisplayString() != "SqlQueryBuilderAot.SqlQueryBuilder")
-        {
-            return null;
-        }
-
-        foreach (var argument in creation.Arguments)
-        {
-            if (Unwrap(argument.Value) is IObjectCreationOperation dialect)
-            {
-                var database = dialect.Type?.ToDisplayString() switch
-                {
-                    "SqlQueryBuilderAot.Dialects.MySqlDialect" => "MySQL",
-                    "SqlQueryBuilderAot.Dialects.MariaDbDialect" => "MariaDB",
-                    _ => null,
-                };
-                if (database is not null)
-                {
-                    return database;
-                }
-            }
-        }
-
-        return null;
+        var database = KnownDialect(context, invocation);
+        return database is "MySQL" or "MariaDB" ? database : null;
     }
 
     /// <summary>Gets or sets the AnalyzeGrouping value.</summary>
@@ -334,7 +332,9 @@ public sealed partial class QueryAnalyzer
     private static void AnalyzeGrouping(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax build)
     {
         var selected = new List<(string Name, Location Location)>();
+        var ordered = new List<(string Name, Location Location)>();
         var grouped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hasGrouping = false;
         var aggregate = false;
         ExpressionSyntax current = build;
@@ -350,10 +350,20 @@ public sealed partial class QueryAnalyzer
                 if (hasGrouping || aggregate)
                 {
                     foreach (var (name, location) in selected)
+                    {
                         if (!grouped.Contains(name))
                         {
                             Report(context, Grouping, location, name);
                         }
+                    }
+
+                    foreach (var (name, location) in ordered)
+                    {
+                        if (!aliases.Contains(name) && !grouped.Contains(name))
+                        {
+                            Report(context, Grouping, location, name);
+                        }
+                    }
                 }
 
                 return;
@@ -362,6 +372,21 @@ public sealed partial class QueryAnalyzer
             if (!IsBuilderMethod(method) || method.Name is "Join" or "JoinSubquery" or "FromSubquery")
             {
                 return;
+            }
+
+            if (method.Name is "Select" or "SelectJsonText" or "SelectSubquery"
+                && context.SemanticModel.GetOperation(call, context.CancellationToken) is IInvocationOperation invocation
+                && Argument(invocation, "alias") is { } alias)
+            {
+                if (!alias.Value.ConstantValue.HasValue)
+                {
+                    return;
+                }
+
+                if (alias.Value.ConstantValue.Value is string name)
+                {
+                    aliases.Add(name);
+                }
             }
 
             if (method.Name == "GroupBy")
@@ -382,7 +407,7 @@ public sealed partial class QueryAnalyzer
                 }
             }
             else if (method.Name is "OrderBy" or "SelectJsonText"
-                && !ReadSingleColumn(context, call, "property", "column", selected))
+                && !ReadSingleColumn(context, call, "property", "column", method.Name == "OrderBy" && method.Parameters.Any(parameter => parameter.Name == "column") ? ordered : selected))
             {
                 return;
             }

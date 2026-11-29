@@ -13,6 +13,131 @@ using SqlQueryBuilderAot.Interfaces;
 
 public sealed partial class SqlQueryBuilderTests
 {
+    /// <summary>Checks dialect restrictions on limited membership subqueries, including typed and grouped predicates.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <param name="negated">Whether to use NOT IN.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task LimitedMembershipSubqueriesRespectDialect(bool cached, bool negated)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
+            var named = factory.CreateSelect().Select("Id").From("Users");
+            var typed = factory.CreateSelect<UserRow>().Select([row => row.Id]);
+            Action<ISelectQueryBuilder> configure = sub => sub.Select("Id").From("Users").Limit(1);
+            Action<ISelectQueryBuilder<UserRow>> typedConfigure = sub => sub.Select([row => row.Id]).Limit(1);
+            if (dialect is MySqlDialect or MariaDbDialect)
+            {
+                await Assert.That(() => named.WhereInSubquery("Id", configure, negated)).Throws<NotSupportedException>();
+                await Assert.That(() => typed.WhereInSubquery<UserRow>(row => row.Id, typedConfigure, negated: negated)).Throws<NotSupportedException>();
+                await Assert.That(() => named.Where(group => group.WhereInSubquery("Id", configure, negated))).Throws<NotSupportedException>();
+                await Assert.That(() => typed.Where(group => group.WhereInSubquery<UserRow>(row => row.Id, typedConfigure, negated: negated))).Throws<NotSupportedException>();
+                await Assert.That(named.Build().Parameters.Count).IsEqualTo(0);
+                await Assert.That(typed.Build().Sql).IsEqualTo(named.Build().Sql);
+                var scalar = factory.CreateSelect().Select("Id").From("Users")
+                    .WhereSubquery("Id", WhereOperator.Equal, configure).Build();
+                await Assert.That(scalar.Sql.Contains("LIMIT @p0")).IsTrue();
+                var derived = factory.CreateSelect().Select("Id").From("Users")
+                    .WhereInSubquery("Id", sub => sub.Select("Id").FromSubquery(configure, "page"), negated).Build();
+                await Assert.That(derived.Parameters[0].Value).IsEqualTo(1);
+            }
+            else
+            {
+                var namedQuery = named.WhereInSubquery("Id", configure, negated).Build();
+                var typedQuery = typed.WhereInSubquery<UserRow>(row => row.Id, typedConfigure, negated: negated).Build();
+                await Assert.That(typedQuery.Sql).IsEqualTo(namedQuery.Sql);
+                await Assert.That(namedQuery.Sql.Contains(negated ? " NOT IN (" : " IN (")).IsTrue();
+                await Assert.That(namedQuery.Parameters[0].Value).IsEqualTo(1);
+            }
+        }
+    }
+
+    /// <summary>Checks DISTINCT sorts must select their source expression on PostgreSQL and MySQL.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DistinctOrderingRespectsDialect(bool cached)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
+            var named = factory.CreateSelect().Select("Id").From("Users", "u").Distinct().OrderBy("Name");
+            var typed = factory.CreateSelect<UserRow>().Select([row => row.Id]).Distinct().OrderBy(row => row.Name);
+            if (dialect is PostgreSqlDialect or MySqlDialect)
+            {
+                await Assert.That(() => named.Build()).Throws<InvalidOperationException>();
+                await Assert.That(() => typed.Build()).Throws<InvalidOperationException>();
+                named.Select("Name");
+                typed.Select([row => row.Name]);
+                await Assert.That(named.Build().Sql.Contains(" ORDER BY ")).IsTrue();
+                await Assert.That(typed.Build().Sql.Contains(" ORDER BY ")).IsTrue();
+                await Assert.That(() => factory.CreateSelect().Select(AggregateFunction.Count, "Id")
+                    .From("Users").Distinct().OrderBy("Id").Build()).Throws<InvalidOperationException>();
+            }
+            else
+            {
+                await Assert.That(named.Build().Sql.Contains(" ORDER BY ")).IsTrue();
+                await Assert.That(typed.Build().Sql.Contains(" ORDER BY ")).IsTrue();
+            }
+
+            var selected = factory.CreateSelect().SelectColumn("Id", "u").From("Users", "u").Distinct().OrderBy("Id").Build();
+            await Assert.That(selected.Sql).IsEqualTo(
+                $"SELECT DISTINCT {dialect.QuoteIdentifier("u")}.{dialect.QuoteIdentifier("Id")} FROM {dialect.QuoteIdentifier("Users")} AS {dialect.QuoteIdentifier("u")} ORDER BY {dialect.QuoteIdentifier("u")}.{dialect.QuoteIdentifier("Id")} ASC");
+            var outputAlias = factory.CreateSelect().SelectJsonText("Name", "$.name", "Value")
+                .From("Users", "u").Distinct().OrderBy("Value").Build();
+            await Assert.That(outputAlias.Sql.EndsWith($"ORDER BY {dialect.QuoteIdentifier("Value")} ASC", StringComparison.Ordinal)).IsTrue();
+        }
+    }
+
+    /// <summary>Checks selected aggregate aliases sort without source qualification and preserve cached SQL.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AggregateAliasesCanBeOrdered(bool cached)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
+            foreach (var minimum in new[] { 0, 1 })
+            {
+                var query = factory.CreateSelect().Select("department_id")
+                    .Select(AggregateFunction.Count, alias: "Total")
+                    .From("Users", "u").Where("Id", WhereOperator.GreaterThan, minimum)
+                    .GroupBy("department_id").OrderBy("Total", SortDirection.Descending).Build();
+                await Assert.That(query.Sql.EndsWith($"ORDER BY {dialect.QuoteIdentifier("Total")} DESC", StringComparison.Ordinal)).IsTrue();
+                await Assert.That(query.Parameters[0].Value).IsEqualTo(minimum);
+                await Assert.That(() => factory.CreateSelect().Select("department_id")
+                    .Select(AggregateFunction.Count, alias: "Total").From("Users")
+                    .GroupBy("department_id").OrderBy("Name").Build()).Throws<InvalidOperationException>();
+                if (dialect is SqliteDialect)
+                {
+                    await using var connection = CreateAggregateDatabase();
+                    await using var command = connection.CreateCommand();
+                    SetQuery(command, query);
+                    await using var reader = await command.ExecuteReaderAsync();
+                    await Assert.That(reader.Read()).IsTrue();
+                    await Assert.That(reader.GetInt32(0)).IsEqualTo(10);
+                    await Assert.That(reader.GetInt32(1)).IsEqualTo(minimum == 0 ? 4 : 3);
+                }
+            }
+
+            var typed = factory.CreateSelect<UserRow>().Select(AggregateFunction.Count, alias: "Id").OrderBy(row => row.Id);
+            await Assert.That(() => typed.Build()).Throws<InvalidOperationException>();
+        }
+    }
+
     /// <summary>Checks pagination SQL, parameter order, and changing cached page values across dialects.</summary>
     /// <param name="cached">Whether to use SQL caching.</param>
     /// <returns>A task representing the asynchronous test.</returns>

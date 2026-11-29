@@ -110,7 +110,34 @@ internal static class SqlPrettyPrinter
                 clause = "SELECT";
                 NewLine(BodyIndent(level, clause));
             }
-            else if (text is "WHERE" or "HAVING" or "SET" or "VALUES" or "RETURNING" or "LIMIT" or "OFFSET"
+            else if (text == "ON" && next == "CONFLICT")
+            {
+                NewLine(level);
+                Append(token);
+                Append(tokens[++index]);
+                clause = "CONFLICT";
+            }
+            else if (text == "ON" && next == "DUPLICATE" && index + 3 < tokens.Count
+                && tokens[index + 2].Text == "KEY" && tokens[index + 3].Text == "UPDATE")
+            {
+                NewLine(level);
+                Append(token);
+                Append(tokens[++index]);
+                Append(tokens[++index]);
+                Append(tokens[++index]);
+                clause = "SET";
+                NewLine(BodyIndent(level, clause));
+            }
+            else if (text == "DO" && next == "UPDATE" && index + 2 < tokens.Count && tokens[index + 2].Text == "SET")
+            {
+                Append(token);
+                Append(tokens[++index]);
+                Append(tokens[++index]);
+                clause = "SET";
+                NewLine(BodyIndent(level, clause));
+            }
+            else if (text is "WHERE" or "HAVING" or "SET" or "RETURNING" or "LIMIT" or "OFFSET"
+                || (text == "VALUES" && !(clause == "SET" && next == "("))
                 || (text is "GROUP" or "ORDER" && next == "BY"))
             {
                 NewLine(level);

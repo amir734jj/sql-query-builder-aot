@@ -51,6 +51,15 @@ public interface IInsertTargetQueryBuilder
 /// </summary>
 public interface ISingleRowInsertQueryBuilder
 {
+    /// <summary>Selects a PostgreSQL/SQLite conflict target; an empty list is allowed only for DoNothing.</summary>
+    /// <param name="columns">The unique-key columns.</param>
+    /// <returns>A conflict-action builder.</returns>
+    IInsertConflictQueryBuilder OnConflict(params string[] columns);
+
+    /// <summary>Updates on any duplicate key in MySQL/MariaDB, without selecting a particular unique key.</summary>
+    /// <returns>A builder for the update assignments.</returns>
+    IUpsertSetQueryBuilder OnDuplicateKeyUpdate();
+
     /// <summary>Inserts another serialized JSON document.</summary>
     /// <param name="column">The JSON column.</param>
     /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
@@ -104,6 +113,15 @@ public interface IInsertColumnsQueryBuilder
 /// </summary>
 public interface IMultiRowInsertQueryBuilder
 {
+    /// <summary>Selects a PostgreSQL/SQLite conflict target for each inserted row.</summary>
+    /// <param name="columns">The unique-key columns; an empty list is allowed only for DoNothing.</param>
+    /// <returns>A conflict-action builder.</returns>
+    IInsertConflictQueryBuilder OnConflict(params string[] columns);
+
+    /// <summary>Updates each duplicate row in MySQL/MariaDB without selecting a particular unique key.</summary>
+    /// <returns>A builder for the update assignments.</returns>
+    IUpsertSetQueryBuilder OnDuplicateKeyUpdate();
+
     /// <summary>
     /// Adds another row in column order, for example <c>VALUES (@p0), (@p1)</c>.
     /// </summary>
@@ -182,6 +200,15 @@ public interface IInsertQueryBuilder<
 public interface ISingleRowInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Selects mapped PostgreSQL/SQLite unique-key properties as the conflict target.</summary>
+    /// <param name="properties">The target properties; an empty list is allowed only for DoNothing.</param>
+    /// <returns>A conflict-action builder.</returns>
+    IInsertConflictQueryBuilder<T> OnConflict(params Expression<Func<T, object?>>[] properties);
+
+    /// <summary>Updates on any duplicate key in MySQL/MariaDB.</summary>
+    /// <returns>A builder for the mapped update assignments.</returns>
+    IUpsertSetQueryBuilder<T> OnDuplicateKeyUpdate();
+
     /// <summary>Inserts another serialized JSON document into a mapped property.</summary>
     /// <param name="property">The mapped JSON property.</param>
     /// <param name="json">Serialized JSON text; null means SQL NULL.</param>
@@ -240,6 +267,15 @@ public interface IInsertColumnsQueryBuilder<
 public interface IMultiRowInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
+    /// <summary>Selects mapped PostgreSQL/SQLite unique-key properties as the conflict target.</summary>
+    /// <param name="properties">The target properties; an empty list is allowed only for DoNothing.</param>
+    /// <returns>A conflict-action builder.</returns>
+    IInsertConflictQueryBuilder<T> OnConflict(params Expression<Func<T, object?>>[] properties);
+
+    /// <summary>Updates each duplicate row in MySQL/MariaDB.</summary>
+    /// <returns>A builder for the mapped update assignments.</returns>
+    IUpsertSetQueryBuilder<T> OnDuplicateKeyUpdate();
+
     /// <summary>
     /// Adds more rows using the selected property values.
     /// </summary>

@@ -5,6 +5,7 @@ namespace SqlQueryBuilderAot.Builders;
 using System.Linq.Expressions;
 using System.Reflection;
 using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.Rendering;
@@ -13,7 +14,8 @@ using SqlQueryBuilderAot.Utilities;
 
 /// <summary>Gets or sets the StringInsertQueryBuilder value.</summary>
 internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTargetQueryBuilder,
-    ISingleRowInsertQueryBuilder, IInsertColumnsQueryBuilder, IMultiRowInsertQueryBuilder, IInsertReturningQueryBuilder
+    ISingleRowInsertQueryBuilder, IInsertColumnsQueryBuilder, IMultiRowInsertQueryBuilder, IInsertReturningQueryBuilder,
+    IInsertConflictQueryBuilder, IUpsertSetQueryBuilder, IUpsertUpdateQueryBuilder
 {
     /// <summary>Gets or sets the field value.</summary>
     private readonly QueryBuilderContext context;
@@ -32,6 +34,8 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
 
     /// <summary>Gets or sets the field value.</summary>
     private TableName? table;
+
+    private InsertConflictClause? conflict;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StringInsertQueryBuilder"/> class.
@@ -56,7 +60,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     /// <returns>The operation result.</returns>
     public IInsertColumnsQueryBuilder Columns(params string[] columns)
     {
-        if (this.rows.Count > 0 || this.returning.Count > 0)
+        if (this.rows.Count > 0 || this.returning.Count > 0 || this.conflict is not null)
         {
             throw new InvalidOperationException("Insert columns cannot be changed after adding rows.");
         }
@@ -72,7 +76,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
             throw new ArgumentException("At least one insert column is required.", nameof(columns));
         }
 
-        var names = new HashSet<string>(this.columns, StringComparer.Ordinal);
+        var names = new HashSet<string>(this.columns, SqlIdentifier.ColumnComparer(this.context.Dialect));
         foreach (var column in columns)
         {
             Guard.NotNullOrWhiteSpace(column);
@@ -102,9 +106,9 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
             throw new InvalidOperationException("Insert columns must be specified before adding rows.");
         }
 
-        if (this.returning.Count > 0)
+        if (this.returning.Count > 0 || this.conflict is not null)
         {
-            throw new InvalidOperationException("Insert rows cannot be added after RETURNING.");
+            throw new InvalidOperationException("Insert rows cannot be added after a conflict action or RETURNING.");
         }
 
         if (values.Length == 0)
@@ -127,9 +131,9 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     /// <returns>The operation result.</returns>
     public ISingleRowInsertQueryBuilder Value(string column, object? value)
     {
-        if (this.returning.Count > 0)
+        if (this.returning.Count > 0 || this.conflict is not null)
         {
-            throw new InvalidOperationException("Insert values cannot be added after RETURNING.");
+            throw new InvalidOperationException("Insert values cannot be added after a conflict action or RETURNING.");
         }
 
         if (this.columns.Count > 0 || this.rows.Count > 0)
@@ -138,7 +142,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
         }
 
         Guard.NotNullOrWhiteSpace(column);
-        if (this.assignments.Any(assignment => assignment.Column == column))
+        if (this.assignments.Any(assignment => SqlIdentifier.ColumnComparer(this.context.Dialect).Equals(assignment.Column, column)))
         {
             throw new ArgumentException("Duplicate insert columns are not supported.", nameof(column));
         }
@@ -155,10 +159,88 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     }
 
     /// <inheritdoc />
+    public IInsertConflictQueryBuilder OnConflict(params string[] columns)
+    {
+        this.ValidateConflictStart();
+        if (this.context.Dialect is not (SqliteDialect or PostgreSqlDialect))
+        {
+            throw new NotSupportedException("ON CONFLICT is supported only by the built-in PostgreSQL and SQLite dialects.");
+        }
+
+        Guard.NotNull(columns);
+        var target = columns.Length == 0 ? [] : ConstraintColumns.Validate(columns, SqlIdentifier.ColumnComparer(this.context.Dialect));
+        this.conflict = new InsertConflictClause(target, InsertConflictAction.Pending, []);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertSetQueryBuilder OnDuplicateKeyUpdate()
+    {
+        this.ValidateConflictStart();
+        if (this.context.Dialect is not (MySqlDialect or MariaDbDialect))
+        {
+            throw new NotSupportedException("ON DUPLICATE KEY UPDATE is supported only by the built-in MySQL and MariaDB dialects.");
+        }
+
+        this.conflict = new InsertConflictClause(null, InsertConflictAction.Update, []);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IInsertReturningQueryBuilder DoNothing()
+    {
+        var clause = this.PendingConflict();
+        this.conflict = clause with { Action = InsertConflictAction.Nothing };
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertSetQueryBuilder DoUpdate()
+    {
+        var clause = this.PendingConflict();
+        if (clause.Columns is not { Length: > 0 })
+        {
+            throw new InvalidOperationException("DO UPDATE requires a nonempty conflict target.");
+        }
+
+        this.conflict = clause with { Action = InsertConflictAction.Update };
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertUpdateQueryBuilder Set(string column, object? value)
+    {
+        var clause = this.UpdateConflict();
+        Guard.NotNullOrWhiteSpace(column);
+        this.ValidateUpdateColumns(clause, [column]);
+        this.conflict = clause with { Assignments = clause.Assignments.Append(new InsertUpdateAssignment(column, value, false)).ToArray() };
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertUpdateQueryBuilder SetFromInserted(params string[] columns)
+    {
+        var clause = this.UpdateConflict();
+        var comparer = SqlIdentifier.ColumnComparer(this.context.Dialect);
+        var names = ConstraintColumns.Validate(columns, comparer);
+        this.ValidateUpdateColumns(clause, names);
+        var inserted = this.InsertColumns();
+        var additions = names.Select(name =>
+        {
+            var source = inserted.FirstOrDefault(column => comparer.Equals(column, name))
+                ?? throw new ArgumentException($"Column '{name}' must appear in the INSERT list.", nameof(columns));
+            return new InsertUpdateAssignment(source, null, true);
+        }).ToArray();
+        this.conflict = clause with { Assignments = clause.Assignments.Concat(additions).ToArray() };
+        return this;
+    }
+
+    /// <inheritdoc />
     /// <param name="columns">The columns value.</param>
     /// <returns>The operation result.</returns>
     public IInsertReturningQueryBuilder Returning(params string[] columns)
     {
+        this.ValidateConflictComplete();
         ReturningColumns.Add(this.returning, columns);
         return this;
     }
@@ -172,13 +254,15 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
             throw new InvalidOperationException("A table must be specified.");
         }
 
+        this.ValidateConflictComplete();
         if (this.assignments.Count > 0)
         {
             return this.context.BuildInsert(
                 this.table,
                 this.assignments.Select(assignment => assignment.Column).ToArray(),
                 [this.assignments.Select(assignment => assignment.Value).ToArray()],
-                this.returning);
+                this.returning,
+                this.conflict);
         }
 
         if (this.columns.Count == 0 || this.rows.Count == 0)
@@ -191,7 +275,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
             throw new InvalidOperationException("Every values row must match the number of insert columns.");
         }
 
-        return this.context.BuildInsert(this.table, this.columns, this.rows, this.returning);
+        return this.context.BuildInsert(this.table, this.columns, this.rows, this.returning, this.conflict);
     }
 
     /// <summary>Sets an explicitly mapped insert target.</summary>
@@ -206,5 +290,53 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
 
         this.table = table;
         return this;
+    }
+
+    private IReadOnlyList<string> InsertColumns() =>
+        this.assignments.Count > 0 ? this.assignments.Select(assignment => assignment.Column).ToArray() : this.columns;
+
+    private void ValidateConflictStart()
+    {
+        if (this.conflict is not null || this.returning.Count > 0)
+        {
+            throw new InvalidOperationException("A conflict action must be selected once, before RETURNING.");
+        }
+
+        if (this.assignments.Count == 0 && this.rows.Count == 0)
+        {
+            throw new InvalidOperationException("Insert values must be supplied before selecting a conflict action.");
+        }
+    }
+
+    private InsertConflictClause PendingConflict() =>
+        this.conflict is { Action: InsertConflictAction.Pending } clause
+            ? clause
+            : throw new InvalidOperationException("Select ON CONFLICT before choosing its action.");
+
+    private InsertConflictClause UpdateConflict() =>
+        this.conflict is { Action: InsertConflictAction.Update } clause && this.returning.Count == 0
+            ? clause
+            : throw new InvalidOperationException("Update assignments require a conflict-update action before RETURNING.");
+
+    private void ValidateUpdateColumns(InsertConflictClause clause, string[] columns)
+    {
+        var comparer = SqlIdentifier.ColumnComparer(this.context.Dialect);
+        if (columns.Any(column => clause.Assignments.Any(assignment => comparer.Equals(assignment.Column, column))))
+        {
+            throw new ArgumentException("Duplicate conflict-update columns are not supported.", nameof(columns));
+        }
+    }
+
+    private void ValidateConflictComplete()
+    {
+        if (this.conflict is { Action: InsertConflictAction.Pending })
+        {
+            throw new InvalidOperationException("ON CONFLICT requires DO NOTHING or DO UPDATE.");
+        }
+
+        if (this.conflict is { Action: InsertConflictAction.Update, Assignments.Length: 0 })
+        {
+            throw new InvalidOperationException("A conflict update requires at least one assignment.");
+        }
     }
 }

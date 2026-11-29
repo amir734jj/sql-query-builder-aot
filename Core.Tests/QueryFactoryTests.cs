@@ -16,6 +16,18 @@ using SqlQueryBuilderAot.Interfaces;
 /// <summary>Gets or sets the QueryFactoryTests value.</summary>
 public sealed class QueryFactoryTests
 {
+    /// <summary>Checks custom dialects cannot accidentally generate built-in upsert clause structures.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task CustomDialectsRejectUpserts()
+    {
+        var insert = new SqlQueryBuilder(new FailingLiteralDialect(), new MemoryQueryCache(), new DictionaryMetadataCache())
+            .CreateInsert().Into("Rows").Value("Id", 1);
+        await Assert.That(() => insert.OnConflict("Id")).Throws<NotSupportedException>();
+        await Assert.That(() => insert.OnDuplicateKeyUpdate()).Throws<NotSupportedException>();
+        await Assert.That(insert.Build().Sql).IsEqualTo("INSERT INTO \"Rows\" (\"Id\") VALUES (@p0)");
+    }
+
     /// <summary>Checks explicit schemas, escaped identifier parts, and every typed table target.</summary>
     /// <param name="database">The dialect to test.</param>
     /// <param name="cached">Whether to cache rendered SQL.</param>

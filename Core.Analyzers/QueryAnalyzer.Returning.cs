@@ -15,7 +15,7 @@ public sealed partial class QueryAnalyzer
             return;
         }
 
-        if (UsesInlineMySql(invocation))
+        if (UsesInlineMySql(context, invocation))
         {
             Report(context, Returning, invocation.Syntax.GetLocation(), "MySQL does not support RETURNING");
             return;

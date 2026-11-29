@@ -12,6 +12,338 @@ using SqlQueryBuilderAot.Interfaces;
 
 public sealed partial class SqlQueryBuilderTests
 {
+    /// <summary>Checks mapped and string multi-row upserts, explicit values, RETURNING, previews, and cached rebinding.</summary>
+    /// <param name="cached">Whether to cache SQL shapes.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task UpsertsRenderAndBindAcrossDialects(bool cached)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
+            IBuiltQuery? first = null;
+            foreach (var revision in new[] { 30, 40 })
+            {
+                var incoming = revision == 30 ? "O'Brien @p6" : "Changed";
+                var typed = factory.CreateInsert<UserRow>().Columns(row => row.Id, row => row.Name, row => row.DepartmentId)
+                    .Values([new UserRow { Id = 1, Name = incoming, DepartmentId = 10 }, new UserRow { Id = 2, Name = "Grace", DepartmentId = 20 }]);
+                var named = factory.CreateInsert().Into("Users").Columns("Id", "Name", "department_id")
+                    .Values(1, incoming, 10).Values(2, "Grace", 20);
+                var typedAction = dialect is MySqlDialect or MariaDbDialect
+                    ? typed.OnDuplicateKeyUpdate()
+                    : typed.OnConflict(row => row.Id).DoUpdate();
+                var namedAction = dialect is MySqlDialect or MariaDbDialect
+                    ? named.OnDuplicateKeyUpdate()
+                    : named.OnConflict("Id").DoUpdate();
+                var typedUpdate = typedAction.SetFromInserted(row => row.Name).Set(row => row.DepartmentId, revision);
+                var namedUpdate = namedAction.SetFromInserted("Name").Set("department_id", revision);
+                var query = dialect is MySqlDialect ? typedUpdate.Build() : typedUpdate.Returning(row => row.Id).Build();
+                var namedQuery = dialect is MySqlDialect ? namedUpdate.Build() : namedUpdate.Returning("Id").Build();
+                var id = dialect.QuoteIdentifier("Id");
+                var name = dialect.QuoteIdentifier("Name");
+                var department = dialect.QuoteIdentifier("department_id");
+                var table = dialect.QuoteIdentifier("Users");
+                var action = dialect is MySqlDialect or MariaDbDialect
+                    ? $" ON DUPLICATE KEY UPDATE {name} = VALUES({name}), {department} = @p6"
+                    : $" ON CONFLICT ({id}) DO UPDATE SET {name} = excluded.{name}, {department} = @p6";
+                var returning = dialect is MySqlDialect ? string.Empty : $" RETURNING {id}";
+                await Assert.That(query.Sql).IsEqualTo(
+                    $"INSERT INTO {table} ({id}, {name}, {department}) VALUES (@p0, @p1, @p2), (@p3, @p4, @p5)" + action + returning);
+                await Assert.That(namedQuery.Sql).IsEqualTo(query.Sql);
+                await Assert.That(query.Parameters.Count).IsEqualTo(7);
+                await Assert.That(query.Parameters[1].Value).IsEqualTo(incoming);
+                await Assert.That(query.Parameters[6].Name).IsEqualTo("@p6");
+                await Assert.That(query.Parameters[6].Value).IsEqualTo(revision);
+                await Assert.That(query.ToString(false)).IsEqualTo(
+                    $"INSERT INTO {table} ({id}, {name}, {department}) VALUES (1, '{incoming.Replace("'", "''")}', 10), (2, 'Grace', 20)"
+                    + action.Replace("@p6", revision.ToString()) + returning);
+                if (first is not null)
+                {
+                    await Assert.That(first.Parameters[1].Value).IsEqualTo("O'Brien @p6");
+                    await Assert.That(first.Parameters[6].Value).IsEqualTo(30);
+                    if (cached)
+                    {
+                        await Assert.That(ReferenceEquals(first.Sql, query.Sql)).IsTrue();
+                    }
+                }
+
+                first = query;
+            }
+        }
+    }
+
+    /// <summary>Checks single/multi-row upserts update only conflicts and return actual SQLite results.</summary>
+    /// <param name="typed">Whether to use mapped properties.</param>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task SqliteUpsertsExecuteInsertedAndExplicitValues(bool typed, bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE Users (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL UNIQUE, department_id INTEGER); INSERT INTO Users VALUES (1, 'Original', 5)";
+        command.ExecuteNonQuery();
+        var query = typed
+            ? factory.CreateInsert<UserRow>().Columns(row => row.Id, row => row.Name, row => row.DepartmentId)
+                .Values([new UserRow { Id = 1, Name = "Updated", DepartmentId = 10 }, new UserRow { Id = 2, Name = "Inserted", DepartmentId = 20 }])
+                .OnConflict(row => row.Id).DoUpdate().SetFromInserted(row => row.Name).Set(row => row.DepartmentId, 99)
+                .Returning(row => row.Id, row => row.Name, row => row.DepartmentId).Build()
+            : factory.CreateInsert().Into("Users").Columns("Id", "Name", "department_id").Values(1, "Updated", 10).Values(2, "Inserted", 20)
+                .OnConflict("Id").DoUpdate().SetFromInserted("Name").Set("department_id", 99).Returning("Id", "Name", "department_id").Build();
+        SetQuery(command, query);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            var rows = new List<string>();
+            while (reader.Read())
+            {
+                rows.Add($"{reader.GetInt32(0)}:{reader.GetString(1)}:{reader.GetInt32(2)}");
+            }
+
+            rows.Sort(StringComparer.Ordinal);
+            await Assert.That(string.Join(",", rows)).IsEqualTo("1:Updated:99,2:Inserted:20");
+        }
+
+        var explicitOnly = typed
+            ? factory.CreateInsert<UserRow>().Value(row => row.Id, 1).Value(row => row.Name, "Ignored")
+                .OnConflict(row => row.Id).DoUpdate().Set(row => row.DepartmentId, 42).Returning(row => row.Name).Build()
+            : factory.CreateInsert().Into("Users").Value("Id", 1).Value("Name", "Ignored")
+                .OnConflict("Id").DoUpdate().Set("department_id", 42).Returning("Name").Build();
+        SetQuery(command, explicitOnly);
+        await Assert.That(command.ExecuteScalar()).IsEqualTo("Updated");
+        command.CommandText = "SELECT department_id FROM Users WHERE Id = 1";
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(42);
+        var nothing = typed
+            ? factory.CreateInsert<UserRow>().Value(row => row.Id, 1).Value(row => row.Name, "NotWritten")
+                .OnConflict(row => row.Id).DoNothing().Returning(row => row.Id).Build()
+            : factory.CreateInsert().Into("Users").Value("Id", 1).Value("Name", "NotWritten")
+                .OnConflict("Id").DoNothing().Returning("Id").Build();
+        SetQuery(command, nothing);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            await Assert.That(reader.Read()).IsFalse();
+        }
+
+        var anyConflict = factory.CreateInsert().Into("Users").Value("Id", 3).Value("Name", "Updated")
+            .OnConflict().DoNothing().Build();
+        SetQuery(command, anyConflict);
+        await Assert.That(command.ExecuteNonQuery()).IsEqualTo(0);
+        var notNull = factory.CreateInsert().Into("Users").Value("Id", 4).Value("Name", null)
+            .OnConflict().DoNothing().Build();
+        SetQuery(command, notNull);
+        await Assert.That(() => command.ExecuteNonQuery()).Throws<SqliteException>();
+        var wrongTarget = factory.CreateInsert().Into("Users").Value("Id", 3).Value("Name", "Updated")
+            .OnConflict("Id").DoNothing().Build();
+        SetQuery(command, wrongTarget);
+        await Assert.That(() => command.ExecuteNonQuery()).Throws<SqliteException>();
+    }
+
+    /// <summary>Checks conflict actions and assignment kinds have distinct cached SQL shapes.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task UpsertCacheShapesDistinguishActionsTargetsAndAssignments()
+    {
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+        var plain = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada").Build();
+        var nothing = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada").OnConflict("Id").DoNothing().Build();
+        var any = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada").OnConflict().DoNothing().Build();
+        var other = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada").OnConflict("Name").DoNothing().Build();
+        var incoming = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada")
+            .OnConflict("Id").DoUpdate().SetFromInserted("Name").Build();
+        var explicitValue = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada")
+            .OnConflict("Id").DoUpdate().Set("Name", null).Build();
+        await Assert.That(new[] { plain.Sql, nothing.Sql, any.Sql, other.Sql, incoming.Sql, explicitValue.Sql }.Distinct().Count()).IsEqualTo(6);
+        await Assert.That(explicitValue.Parameters[2].Value).IsEqualTo(DBNull.Value);
+        var again = factory.CreateInsert().Into("Rows").Value("Id", 2).Value("Name", "Grace")
+            .OnConflict("Id").DoUpdate().Set("Name", "Changed").Build();
+        await Assert.That(ReferenceEquals(explicitValue.Sql, again.Sql)).IsTrue();
+        await Assert.That(again.Parameters[2].Value).IsEqualTo("Changed");
+        var firstOrder = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada")
+            .OnConflict("Id").DoUpdate().Set("Name", "Changed").Set("Other", 7).Build();
+        var reversed = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada")
+            .OnConflict("Id").DoUpdate().Set("Other", 8).Set("Name", "Different").Build();
+        await Assert.That(firstOrder.Sql.EndsWith("\"Name\" = @p2, \"Other\" = @p3", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(reversed.Sql.EndsWith("\"Other\" = @p2, \"Name\" = @p3", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(reversed.Parameters[2].Value).IsEqualTo(8);
+        await Assert.That(reversed.Parameters[3].Value).IsEqualTo("Different");
+        var excluded = factory.CreateInsert().Into("excluded").Value("Id", 1).Value("Name", "Ada")
+            .OnConflict("Id").DoUpdate().SetFromInserted("Name").Build();
+        await Assert.That(excluded.Sql).IsEqualTo(
+            "INSERT INTO \"excluded\" AS \"upsert_target\" (\"Id\", \"Name\") VALUES (@p0, @p1) ON CONFLICT (\"Id\") DO UPDATE SET \"Name\" = excluded.\"Name\"");
+    }
+
+    /// <summary>Checks dialect guards, incomplete actions, duplicates, and retained builder references.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task UpsertValidationIsAtomicAndPreservesInsertStages()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+        var insert = factory.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada");
+        var plain = insert.Build();
+        await Assert.That(() => insert.OnConflict("Id", "id")).Throws<ArgumentException>();
+        await Assert.That(() => insert.OnConflict(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => insert.OnDuplicateKeyUpdate()).Throws<NotSupportedException>();
+        await Assert.That(insert.Build().Sql).IsEqualTo(plain.Sql);
+        var target = new[] { "Id" };
+        var conflict = insert.OnConflict(target);
+        target[0] = "Changed";
+        await Assert.That(() => insert.Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => insert.Value("Other", 2)).Throws<InvalidOperationException>();
+        await Assert.That(() => insert.OnConflict("Id")).Throws<InvalidOperationException>();
+        var update = conflict.DoUpdate();
+        await Assert.That(() => insert.Build()).Throws<InvalidOperationException>();
+        await Assert.That(() => update.SetFromInserted("Name", "Missing")).Throws<ArgumentException>();
+        await Assert.That(() => update.SetFromInserted()).Throws<ArgumentException>();
+        await Assert.That(() => update.Set(" ", 1)).Throws<ArgumentException>();
+        var ready = update.SetFromInserted("name");
+        var snapshot = ready.Build();
+        await Assert.That(snapshot.Sql).IsEqualTo(
+            "INSERT INTO \"Rows\" (\"Id\", \"Name\") VALUES (@p0, @p1) ON CONFLICT (\"Id\") DO UPDATE SET \"Name\" = excluded.\"Name\"");
+        await Assert.That(() => ready.Set("NAME", "Changed")).Throws<ArgumentException>();
+        await Assert.That(() => ready.SetFromInserted("Id", "Name")).Throws<ArgumentException>();
+        await Assert.That(ready.Build().Sql).IsEqualTo(snapshot.Sql);
+        ready.Set("Other", null).Returning("Id");
+        await Assert.That(() => ready.Set("Another", 3)).Throws<InvalidOperationException>();
+        await Assert.That(snapshot.Parameters.Count).IsEqualTo(2);
+        var empty = factory.CreateInsert().Into("Rows").Value("Id", 1).OnConflict();
+        await Assert.That(() => empty.DoUpdate()).Throws<InvalidOperationException>();
+        await Assert.That(empty.DoNothing().Build().Sql.EndsWith("ON CONFLICT DO NOTHING", StringComparison.Ordinal)).IsTrue();
+        var multi = factory.CreateInsert().Into("Rows").Columns("Id").Values(1);
+        multi.OnConflict("Id").DoNothing();
+        await Assert.That(() => multi.Values(2)).Throws<InvalidOperationException>();
+        var typed = factory.CreateInsert<MappedRow>().Value(row => row.Id, 1).Value(row => row.Name, "Ada");
+        await Assert.That(() => typed.OnConflict(row => row.Ignored)).Throws<ArgumentException>();
+        var typedUpdate = typed.OnConflict(row => row.Id).DoUpdate();
+        await Assert.That(() => typedUpdate.Set(row => row.Ignored, "Ignored")).Throws<ArgumentException>();
+        await Assert.That(() => typedUpdate.SetFromInserted(row => row.Name, row => row.Ignored)).Throws<ArgumentException>();
+        await Assert.That(typedUpdate.SetFromInserted(row => row.Name).Build().Sql).IsEqualTo(
+            "INSERT INTO \"mapped\"\"rows\" (\"row_id\", \"display\"\"name\") VALUES (@p0, @p1) ON CONFLICT (\"row_id\") DO UPDATE SET \"display\"\"name\" = excluded.\"display\"\"name\"");
+        foreach (var dialect in new ISqlDialect[] { new MySqlDialect(), new MariaDbDialect() })
+        {
+            var mysql = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache())
+                .CreateInsert().Into("Rows").Value("Id", 1);
+            await Assert.That(() => mysql.OnConflict("Id")).Throws<NotSupportedException>();
+            var mysqlUpdate = mysql.OnDuplicateKeyUpdate();
+            await Assert.That(() => mysql.Build()).Throws<InvalidOperationException>();
+            var complete = mysqlUpdate.Set("Other", "Changed");
+            await Assert.That(() => complete.Set("OTHER", "Duplicate")).Throws<ArgumentException>();
+            if (dialect is MySqlDialect)
+            {
+                await Assert.That(() => complete.Returning("Id").Build()).Throws<NotSupportedException>();
+            }
+        }
+
+        var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache())
+            .CreateInsert().Into("Rows").Value("Name", "Ada").Value("name", "Grace")
+            .OnConflict("Name", "name").DoUpdate().SetFromInserted("Name", "name").Build();
+        await Assert.That(postgres.Sql.EndsWith("\"Name\" = excluded.\"Name\", \"name\" = excluded.\"name\"", StringComparison.Ordinal)).IsTrue();
+    }
+
+    /// <summary>Checks upsert debug previews format conflict clauses and VALUES column references.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task UpsertPreviewsFormatConflictClauses()
+    {
+        var sqlite = Queries.CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada")
+            .OnConflict("Id").DoUpdate().SetFromInserted("Name").Set("Other", "Changed").Build();
+        await Assert.That(sqlite.ToString(true)).IsEqualTo(
+            """
+            INSERT INTO "Rows" ("Id", "Name")
+            VALUES
+                (1, 'Ada')
+            ON CONFLICT ("Id") DO UPDATE SET
+                "Name" = excluded."Name",
+                "Other" = 'Changed'
+            """.ReplaceLineEndings(Environment.NewLine));
+        var mysql = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache())
+            .CreateInsert().Into("Rows").Value("Id", 1).Value("Name", "Ada")
+            .OnDuplicateKeyUpdate().SetFromInserted("Name").Set("Other", "Changed").Build();
+        await Assert.That(mysql.ToString(true)).IsEqualTo(
+            """
+            INSERT INTO `Rows` (`Id`, `Name`)
+            VALUES
+                (1, 'Ada')
+            ON DUPLICATE KEY UPDATE
+                `Name` = VALUES(`Name`),
+                `Other` = 'Changed'
+            """.ReplaceLineEndings(Environment.NewLine));
+    }
+
+    /// <summary>Checks SQLite's ASCII-only case folding does not merge distinct Unicode columns.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task SqliteWritesPreserveDistinctUnicodeColumns()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+        var insert = factory.CreateInsert().Into("Rows").Columns("\u00C4", "\u00E4").Values(1, 2).Build();
+        var update = factory.CreateUpdate().Table("Rows").Set("\u00C4", 3).Set("\u00E4", 4).AllowAllRows().Build();
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE Rows (\"\u00C4\" INTEGER, \"\u00E4\" INTEGER)";
+        command.ExecuteNonQuery();
+        SetQuery(command, insert);
+        command.ExecuteNonQuery();
+        SetQuery(command, update);
+        command.ExecuteNonQuery();
+        command.CommandText = "SELECT \"\u00C4\", \"\u00E4\" FROM Rows";
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(3);
+        await Assert.That(reader.GetInt32(1)).IsEqualTo(4);
+    }
+
+    /// <summary>Checks duplicate writes respect column-name case rules without partially changing builders.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CaseOnlyDuplicateWriteColumnsRespectDialect(bool cached)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache());
+            var insert = factory.CreateInsert().Into("Users").Value("Name", "first");
+            var columns = factory.CreateInsert().Into("Users").Columns("Name");
+            var update = factory.CreateUpdate().Table("Users").Set("Name", "first");
+            if (dialect is PostgreSqlDialect)
+            {
+                insert.Value("name", "second");
+                columns.Columns("name");
+                update.Set("name", "second");
+                await Assert.That(insert.Build().Sql).IsEqualTo("INSERT INTO \"Users\" (\"Name\", \"name\") VALUES (@p0, @p1)");
+                await Assert.That(columns.Values("first", "second").Build().Sql).IsEqualTo(insert.Build().Sql);
+                await Assert.That(update.AllowAllRows().Build().Sql).IsEqualTo("UPDATE \"Users\" SET \"Name\" = @p0, \"name\" = @p1");
+            }
+            else
+            {
+                await Assert.That(() => insert.Value("name", "second")).Throws<ArgumentException>();
+                await Assert.That(() => columns.Columns("Other", "name")).Throws<ArgumentException>();
+                await Assert.That(() => factory.CreateInsert().Into("Users").Columns("Name", "name")).Throws<ArgumentException>();
+                await Assert.That(() => update.Set("name", "second")).Throws<ArgumentException>();
+                await Assert.That(() => update.SetJsonPath("name", "$.value", "1")).Throws<ArgumentException>();
+                var name = dialect.QuoteIdentifier("Name");
+                var table = dialect.QuoteIdentifier("Users");
+                await Assert.That(insert.Build().Sql).IsEqualTo($"INSERT INTO {table} ({name}) VALUES (@p0)");
+                await Assert.That(columns.Values("first").Build().Sql).IsEqualTo(insert.Build().Sql);
+                var query = update.AllowAllRows().Build();
+                await Assert.That(query.Sql).IsEqualTo($"UPDATE {table} SET {name} = @p0");
+                await Assert.That(query.Parameters[0].Value).IsEqualTo("first");
+            }
+        }
+    }
+
     /// <summary>Checks returning lists and their order distinguish cached SQL while values stay per-query.</summary>
     /// <param name="update">Whether to build UPDATE instead of DELETE.</param>
     /// <returns>A task representing the asynchronous test.</returns>

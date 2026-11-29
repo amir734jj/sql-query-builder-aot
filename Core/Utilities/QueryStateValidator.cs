@@ -2,6 +2,8 @@
 
 namespace SqlQueryBuilderAot.Utilities;
 
+using SqlQueryBuilderAot.Dialects;
+using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
 using SqlQueryBuilderAot.States;
 
@@ -29,7 +31,8 @@ internal static class QueryStateValidator
     /// </summary>
     /// <param name="query">The query value.</param>
     /// <param name="forExists">The for exists value.</param>
-    internal static void Validate(QueryState query, bool forExists)
+    /// <param name="dialect">The SQL dialect.</param>
+    internal static void Validate(QueryState query, bool forExists, ISqlDialect dialect)
     {
         if (query.Offset is not null && query.Limit is null)
         {
@@ -70,7 +73,8 @@ internal static class QueryStateValidator
             }
         }
 
-        if (grouped && query.OrderBy.Any(order => !query.GroupBy.Contains(order.Column)))
+        if (grouped && query.OrderBy.Any(order =>
+            GetOrderByAlias(query, order.Column, dialect) is null && !query.GroupBy.Contains(order.Column)))
         {
             throw new InvalidOperationException("Non-aggregate sort columns must appear in GROUP BY.");
         }
@@ -80,6 +84,34 @@ internal static class QueryStateValidator
         {
             throw new InvalidOperationException("Every non-aggregate HAVING column must appear in GROUP BY.");
         }
+
+        if (query.Distinct && dialect is PostgreSqlDialect or MySqlDialect)
+        {
+            var comparer = SqlIdentifier.ColumnComparer(dialect);
+            foreach (var (column, _) in query.OrderBy)
+            {
+                if (GetOrderByAlias(query, column, dialect) is null && !query.Columns.Any(expression =>
+                    expression is { Aggregate: null, Arithmetic: null, Subquery: null, JsonPath: null, Column: { } selected }
+                    && comparer.Equals(selected.Name, column.Name)
+                    && comparer.Equals(selected.Alias ?? query.Alias, column.Alias ?? query.Alias)))
+                {
+                    throw new InvalidOperationException("SELECT DISTINCT requires ORDER BY columns to appear in the SELECT list for PostgreSQL and MySQL.");
+                }
+            }
+        }
+    }
+
+    /// <summary>Resolves an unqualified sort name to a selected output alias.</summary>
+    /// <param name="query">The query being sorted.</param>
+    /// <param name="column">The sort column.</param>
+    /// <param name="dialect">The SQL dialect.</param>
+    /// <returns>The output alias, or null for a source-column sort.</returns>
+    internal static string? GetOrderByAlias(QueryState query, ColumnReference column, ISqlDialect dialect)
+    {
+        return column.Alias is null
+            ? query.Columns.FirstOrDefault(expression => expression.Alias is not null
+                && SqlIdentifier.ColumnComparer(dialect).Equals(expression.Alias, column.Name))?.Alias
+            : null;
     }
 
     private static void ValidateGroupedCorrelation(WhereTerm[] terms, QueryState outer)

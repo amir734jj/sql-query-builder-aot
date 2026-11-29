@@ -10,7 +10,7 @@ A .NET Standard 2.1 SQL builder with Native AOT support.
 - **Dialects:** SQLite, PostgreSQL, MySQL, and MariaDB 13.0+.
 - **Statements:**
   - SELECT
-  - INSERT
+  - INSERT (including upserts)
   - UPDATE
   - DELETE
   - CREATE TABLE
@@ -120,6 +120,8 @@ var page = queryBuilder.CreateSelect<User>()
 
 - Counts must be non-negative; `Limit(0)` returns no rows.
 - `Offset` requires `Limit` before building, for portability across all supported dialects.
+- MySQL/MariaDB reject `Limit` directly inside an IN/NOT IN subquery. Use a limited
+  FROM subquery inside the membership subquery instead.
 - Repeated calls replace the previous count. Use `OrderBy` for predictable pages.
 - Pagination in a subquery applies to that subquery; pagination after a typed projection
   applies to the outer query.
@@ -280,12 +282,6 @@ Run the cross-library comparison in Release mode:
 ```bash
 dotnet run -c Release --project Benchmark/Benchmark.csproj -- --iterationCount 30 --warmupCount 5 --launchCount 1 --filter '*LibraryComparisonBenchmarks*'
 ```
-
-- The [benchmark workflow](.github/workflows/benchmark.yml) updates results after
-  pushes to the default branch.
-- Actions needs permission to push to that branch, including under branch protection rules.
-- Newer pushes supersede in-progress runs; results commits use `[skip ci]`.
-- In the charts, AOT means SQL-Query-Builder-AOT. Lower time and allocation are better.
 
 <details>
 <summary>Benchmark results and charts</summary>
@@ -506,7 +502,8 @@ var filtered = postgres.CreateSelect().Select("Id")
 <details>
 <summary>Compile-time query diagnostics</summary>
 
-The package includes these compiler warnings:
+The package rejects provably invalid queries with these compiler errors by default
+(previous versions reported warnings):
 
 | ID | Checks |
 | --- | --- |
@@ -518,12 +515,30 @@ The package includes these compiler warnings:
 | `SQLAOT006` | Invalid joins, correlations, and inline MySQL/MariaDB `FULL JOIN` calls. |
 | `SQLAOT007` | Empty/invalid RETURNING columns, duplicate mapped columns in a fluent chain, and inline MySQL RETURNING calls. |
 | `SQLAOT008` | Invalid constant sort directions. |
+| `SQLAOT009` | Invalid identifiers, direct-property selectors, null/empty column lists and callbacks, negative pagination, enum values, and unsupported JSON paths. |
+| `SQLAOT010` | Duplicate write/index/constraint columns, INSERT row arity, incoming upsert columns, incomplete queries, OFFSET without LIMIT, and invalid DISTINCT ordering. |
+| `SQLAOT011` | Known dialect mismatches for upserts, schema operations, partial indexes, and LIMIT inside MySQL/MariaDB membership subqueries. |
+| `SQLAOT012` | Invalid column type options, defaults, local constraint references, foreign-key arity, and auto-increment definitions. |
 
-To make a warning an error:
+To temporarily downgrade a diagnostic:
 
 ```ini
-dotnet_diagnostic.SQLAOT003.severity = error
+dotnet_diagnostic.SQLAOT003.severity = warning
 ```
+
+Staged APIs also make incomplete INSERT/upsert and unfiltered UPDATE/DELETE chains
+uncompilable without an explicit cast. Compiler diagnostics inspect constant arguments
+and inline fluent chains; dialect checks also recognize locally initialized factories
+that are never reassigned. Unknown values, mutable retained builders, custom dialect
+capabilities, database versions, and live table/unique-key definitions remain runtime
+checks. Runtime guards are preserved even when compiler validation succeeds.
+
+JSON path grammar and SQLite ASCII identifier folding are shared by runtime validation
+and the analyzer so the two cannot silently accept different syntax or column identities.
+Both reference the internal [Common project](Common/Common.csproj), targeting
+`netstandard2.0` for compiler-host compatibility. The NuGet package includes its assembly
+alongside both the runtime library and the analyzer; no separate Common package is needed.
+Native AOT compiles the runtime dependency into the application.
 
 <details>
 <summary>SQLAOT001: unmapped properties</summary>
@@ -531,13 +546,13 @@ dotnet_diagnostic.SQLAOT003.severity = error
 Good:
 
 ```csharp
-queryBuilder.CreateSelect<User>().Select(user => user.Name);
+queryBuilder.CreateSelect<User>().Select([user => user.Name]);
 ```
 
 Bad:
 
 ```csharp
-queryBuilder.CreateSelect<User>().Select(user => user.Hidden);
+queryBuilder.CreateSelect<User>().Select([user => user.Hidden]);
 ```
 
 `Hidden` must not have `[NotMapped]` when used in a typed selector. The diagnostic also
@@ -609,7 +624,7 @@ Good:
 queryBuilder.CreateSelect<User>()
     .WhereInSubquery<Department>(
         user => user.DepartmentId,
-        subquery => subquery.Select(department => department.Id));
+        subquery => subquery.Select([department => department.Id]));
 ```
 
 Bad:
@@ -635,7 +650,7 @@ Good:
 
 ```csharp
 queryBuilder.CreateSelect<User>()
-    .Select(user => user.DepartmentId)
+    .Select([user => user.DepartmentId])
     .Select(AggregateFunction.Count)
     .GroupBy(user => user.DepartmentId);
 ```
@@ -963,6 +978,10 @@ var totals = queryBuilder.CreateSelect<User>()
 - Omit the column selector for `COUNT(*)`.
 - Counting a column excludes nulls.
 - Non-aggregate selected/ordered columns must appear in GROUP BY.
+- String-based `OrderBy` can reference selected output aliases, including aggregate
+  aliases such as `Total`; output aliases are not qualified with the source table.
+- PostgreSQL/MySQL `Distinct` queries must select every ordering expression.
+  Selecting a JSON or aggregate output alias also permits ordering by that alias.
 - Outer columns used to correlate a scalar selection must also appear in GROUP BY.
 - Repeated HAVING conditions use AND.
 
@@ -1021,11 +1040,74 @@ var delete = queryBuilder.CreateDelete<User>()
 
 - String targets use `Into` for INSERT, `Table` for UPDATE, and `From` for DELETE.
 - Multi-row inserts write only selected columns; every row must match them.
+- Duplicate INSERT/SET columns are rejected case-insensitively for SQLite
+  (ASCII letters only), MySQL, and MariaDB. PostgreSQL distinguishes quoted names
+  such as `Name` and `name`.
 - RETURNING requires SQLite 3.35.0+, PostgreSQL, or MariaDB 13.0+; MySQL throws.
 - Execute RETURNING statements as queries: UPDATE returns updated rows; DELETE returns deleted rows.
 - Repeated `Returning` calls append to one clause; duplicates are rejected.
 - `AllowAllRows()` permits unfiltered UPDATE/DELETE; it does not remove existing filters.
 - Grouped filters and EXISTS also work with UPDATE/DELETE.
+
+</details>
+
+<details>
+<summary>Upserts: insert new rows or update conflicting rows</summary>
+
+PostgreSQL and SQLite select the unique-key columns explicitly:
+
+```csharp
+var upsert = queryBuilder.CreateInsert<User>()
+    .Value(user => user.Id, 1)
+    .Value(user => user.Name, "Ada")
+    .OnConflict(user => user.Id).DoUpdate()
+    .SetFromInserted(user => user.Name)
+    .Set(user => user.DepartmentId, (int?)42)
+    .Returning(user => user.Id)
+    .Build();
+// INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1)
+// ON CONFLICT ("Id") DO UPDATE SET "Name" = excluded."Name", "DepartmentId" = @p2
+// RETURNING "Id"
+```
+
+MySQL and MariaDB react to any duplicate primary/unique key, rather than a
+chosen conflict target:
+
+```csharp
+var mysql = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+var upsert = mysql.CreateInsert().Into("Users")
+    .Value("Id", 1).Value("Name", "Ada")
+    .OnDuplicateKeyUpdate()
+    .SetFromInserted("Name")
+    .Set("DepartmentId", 42)
+    .Build();
+// INSERT INTO `Users` (`Id`, `Name`) VALUES (@p0, @p1)
+// ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`), `DepartmentId` = @p2
+```
+
+- Both typed and string APIs work with single-row and multi-row inserts.
+- `SetFromInserted` copies each conflicting row's incoming column values. These
+  columns must appear in the INSERT list. `Set` supplies independent, parameterized
+  update values; its destination need not appear in that list.
+- Update values apply only to conflicting rows, not newly inserted rows.
+- PostgreSQL/SQLite `OnConflict(...).DoNothing()` skips conflicts with that target.
+  `OnConflict().DoNothing()` skips any primary/unique-key conflict. It does not
+  suppress NOT NULL, CHECK, or foreign-key errors.
+- `DoUpdate` requires a nonempty target backed by a primary/unique key. The database
+  validates the live key; partial-index predicates, named constraints, update filters,
+  and arbitrary update expressions are not supported.
+- MySQL/MariaDB do not offer this targeted API or `DoNothing`; unsupported dialect
+  combinations throw. Avoid duplicate-key upserts when multiple unique keys can
+  identify different rows.
+- Select one conflict action after supplying insert rows and before RETURNING.
+  Update assignments must be nonempty and cannot repeat a destination column.
+- RETURNING follows normal INSERT support: PostgreSQL, SQLite 3.35.0+, and MariaDB;
+  MySQL rejects it. Skipped rows are not returned.
+- SQLite upserts require 3.24.0+. MySQL incoming-column references use `VALUES(column)`
+  for compatibility with the existing 8.0.13+ baseline; MySQL deprecated this syntax
+  in 8.0.20. MariaDB continues to support it.
+- Native database rules apply to triggers, affected-row counts, and multiple input
+  rows conflicting with the same stored row. Upserts are built-in-dialect-only.
 
 </details>
 
@@ -1553,5 +1635,4 @@ Unsupported features:
 - UNION
 - Arbitrary SQL expressions
 - Self/repeated joins
-- Upserts
 - OUTPUT

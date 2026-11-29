@@ -62,7 +62,7 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder, IUpdateSet
         }
 
         Guard.NotNullOrWhiteSpace(column);
-        if (this.assignments.Any(assignment => assignment.Column == column))
+        if (this.assignments.Any(assignment => SqlIdentifier.ColumnComparer(this.state.Context.Dialect).Equals(assignment.Column, column)))
         {
             throw new ArgumentException("Duplicate SET columns are not supported.", nameof(column));
         }
@@ -90,7 +90,7 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder, IUpdateSet
         JsonPath.Parse(path);
         Guard.NotNull(json);
         JsonExpressions.ValidateWrite(json, this.state.Context.Dialect);
-        var index = this.assignments.FindIndex(assignment => assignment.Column == column);
+        var index = this.assignments.FindIndex(assignment => SqlIdentifier.ColumnComparer(this.state.Context.Dialect).Equals(assignment.Column, column));
         JsonExpression? source = null;
         if (index >= 0)
         {
@@ -107,7 +107,7 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder, IUpdateSet
             : new JsonExpression.SetPath(source, path, json);
         if (index >= 0)
         {
-            this.assignments[index] = (column, expression);
+            this.assignments[index] = (this.assignments[index].Column, expression);
         }
         else
         {

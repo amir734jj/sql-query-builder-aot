@@ -15,7 +15,8 @@ using SqlQueryBuilderAot.Utilities;
 internal sealed class TypedInsertQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> :
     IInsertQueryBuilder<T>, ISingleRowInsertQueryBuilder<T>, IInsertColumnsQueryBuilder<T>,
-    IMultiRowInsertQueryBuilder<T>, IInsertReturningQueryBuilder<T>
+    IMultiRowInsertQueryBuilder<T>, IInsertReturningQueryBuilder<T>,
+    IInsertConflictQueryBuilder<T>, IUpsertSetQueryBuilder<T>, IUpsertUpdateQueryBuilder<T>
 {
     private readonly QueryBuilderContext context;
 
@@ -96,6 +97,48 @@ internal sealed class TypedInsertQueryBuilder<
     }
 
     /// <inheritdoc />
+    public IInsertConflictQueryBuilder<T> OnConflict(params Expression<Func<T, object?>>[] properties)
+    {
+        this.builder.OnConflict(this.ColumnNames(properties));
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertSetQueryBuilder<T> OnDuplicateKeyUpdate()
+    {
+        this.builder.OnDuplicateKeyUpdate();
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IInsertReturningQueryBuilder<T> DoNothing()
+    {
+        this.builder.DoNothing();
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertSetQueryBuilder<T> DoUpdate()
+    {
+        this.builder.DoUpdate();
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertUpdateQueryBuilder<T> Set<TValue>(Expression<Func<T, TValue>> property, TValue value)
+    {
+        this.builder.Set(ModelMetadata<T>.GetColumnName(property, this.context.Cache), value);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IUpsertUpdateQueryBuilder<T> SetFromInserted(params Expression<Func<T, object?>>[] properties)
+    {
+        this.builder.SetFromInserted(this.ColumnNames(properties));
+        return this;
+    }
+
+    /// <inheritdoc />
     public IInsertReturningQueryBuilder<T> Returning(params Expression<Func<T, object?>>[] properties)
     {
         Guard.NotNull(properties);
@@ -108,5 +151,11 @@ internal sealed class TypedInsertQueryBuilder<
     public IBuiltQuery Build()
     {
         return this.builder.Build();
+    }
+
+    private string[] ColumnNames(Expression<Func<T, object?>>[] properties)
+    {
+        Guard.NotNull(properties);
+        return properties.Select(property => ModelMetadata<T>.GetColumnName(property, this.context.Cache)).ToArray();
     }
 }

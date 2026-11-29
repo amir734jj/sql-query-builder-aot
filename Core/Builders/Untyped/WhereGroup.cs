@@ -4,6 +4,7 @@ namespace SqlQueryBuilderAot.Builders;
 
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces;
 using SqlQueryBuilderAot.Models;
@@ -170,6 +171,12 @@ internal sealed class WhereGroup : IWhereGroup
     /// <param name="isOr">The is or value.</param>
     internal void AddPredicate(WherePredicate predicate, bool isOr = false)
     {
+        if (this.context.Dialect is MySqlDialect or MariaDbDialect
+            && predicate is WhereSubqueryPredicate { Keyword: "IN" or "NOT IN", Query.Limit: not null })
+        {
+            throw new NotSupportedException("MySQL and MariaDB do not support LIMIT in IN or NOT IN subqueries.");
+        }
+
         this.terms.Add(new WhereTerm(isOr, predicate));
     }
 

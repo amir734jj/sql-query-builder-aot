@@ -135,7 +135,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
             this.source,
             this.limit,
             this.offset);
-        QueryStateValidator.Validate(query, forExists: false);
+        QueryStateValidator.Validate(query, forExists: false, this.context.Dialect);
         return this.context.BuildSelect(query);
     }
 

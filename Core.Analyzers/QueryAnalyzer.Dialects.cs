@@ -1,0 +1,137 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Analyzers;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+using SqlQueryBuilderAot.Utilities;
+
+public sealed partial class QueryAnalyzer
+{
+    private static bool IsFactoryMethod(IMethodSymbol method) =>
+        method.ContainingAssembly.Name == "SqlQueryBuilderAot"
+        && method.ContainingType.ToDisplayString() == "SqlQueryBuilderAot.SqlQueryBuilder"
+        && method.Name.StartsWith("Create", StringComparison.Ordinal);
+
+    private static IEnumerable<IInvocationOperation> BuilderCalls(IInvocationOperation invocation)
+    {
+        IOperation? current = invocation;
+        while (current is not null && Unwrap(current) is IInvocationOperation call
+            && (IsBuilderMethod(call.TargetMethod) || IsFactoryMethod(call.TargetMethod)))
+        {
+            yield return call;
+            current = call.Instance;
+        }
+    }
+
+    private static string? KnownDialect(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        var root = BuilderCalls(invocation).Last();
+        var factory = root.Instance is null ? null : Unwrap(root.Instance);
+        if (factory is ILocalReferenceOperation local
+            && local.Local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken) is VariableDeclaratorSyntax { Initializer: { } initializer })
+        {
+            var scope = (SyntaxNode?)initializer.FirstAncestorOrSelf<BaseMethodDeclarationSyntax>()
+                ?? initializer.SyntaxTree.GetRoot(context.CancellationToken);
+            if (scope.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(assignment =>
+                assignment.Left.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(identifier =>
+                    SymbolEqualityComparer.Default.Equals(context.SemanticModel.GetSymbolInfo(identifier, context.CancellationToken).Symbol, local.Local)))
+                || scope.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefOrOutKeyword.RawKind != 0
+                    && SymbolEqualityComparer.Default.Equals(context.SemanticModel.GetSymbolInfo(argument.Expression, context.CancellationToken).Symbol, local.Local)))
+            {
+                return null;
+            }
+
+            factory = context.SemanticModel.GetOperation(initializer.Value, context.CancellationToken);
+        }
+
+        if (factory is not IObjectCreationOperation creation
+            || creation.Type?.ToDisplayString() != "SqlQueryBuilderAot.SqlQueryBuilder")
+        {
+            return null;
+        }
+
+        var dialect = creation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "dialect");
+        var value = dialect is null ? null : Unwrap(dialect.Value);
+        return value?.Type?.ToDisplayString() switch
+        {
+            "SqlQueryBuilderAot.Dialects.SqliteDialect" => "SQLite",
+            "SqlQueryBuilderAot.Dialects.PostgreSqlDialect" => "PostgreSQL",
+            "SqlQueryBuilderAot.Dialects.MySqlDialect" => "MySQL",
+            "SqlQueryBuilderAot.Dialects.MariaDbDialect" => "MariaDB",
+            _ => value is IObjectCreationOperation ? "Custom" : null,
+        };
+    }
+
+    private static void AnalyzeDialect(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        var database = KnownDialect(context, invocation);
+        var method = invocation.TargetMethod;
+        var name = method.Name;
+        var family = method.ContainingType.Name;
+        string? error = null;
+        if (name == "OnConflict" && database is "MySQL" or "MariaDB" or "Custom")
+        {
+            error = "ON CONFLICT requires the built-in PostgreSQL or SQLite dialect";
+        }
+        else if (name == "OnDuplicateKeyUpdate" && database is "PostgreSQL" or "SQLite" or "Custom")
+        {
+            error = "ON DUPLICATE KEY UPDATE requires the built-in MySQL or MariaDB dialect";
+        }
+        else if (family.StartsWith("ICreateIndex", StringComparison.Ordinal))
+        {
+            if (name == "IfNotExists" && database == "MySQL")
+            {
+                error = "MySQL does not support CREATE INDEX IF NOT EXISTS";
+            }
+            else if (name is "Where" or "OrWhere" && database is "MySQL" or "MariaDB")
+            {
+                error = $"{database} does not support partial indexes";
+            }
+        }
+        else if (family == "IDropIndexQueryBuilder" && name == "IfExists" && database == "MySQL")
+        {
+            error = "MySQL does not support DROP INDEX IF EXISTS";
+        }
+        else if (family.StartsWith("IAlterTable", StringComparison.Ordinal))
+        {
+            if (database == "SQLite" && name is "ChangeColumn" or "ChangeColumnType" or "AddPrimaryKey" or "AddUnique" or "AddForeignKey" or "AddCheck" or "DropConstraint")
+            {
+                error = $"SQLite does not support {name} without rebuilding the table";
+            }
+            else if (database is "MySQL" or "MariaDB" && name is "ChangeColumnType" or "SetNullable")
+            {
+                error = $"{database} requires ChangeColumn with a complete column definition";
+            }
+        }
+
+        if (error is null && database == "Custom" && name == "Build"
+            && (family.StartsWith("IAlterTable", StringComparison.Ordinal) || family.StartsWith("ICreateIndex", StringComparison.Ordinal)
+                || family.StartsWith("IDrop", StringComparison.Ordinal)))
+        {
+            error = "Schema statements require a built-in dialect";
+        }
+
+        if (error is not null)
+        {
+            Report(context, Dialect, invocation.Syntax.GetLocation(), error);
+        }
+    }
+
+    private static bool SameColumn(string left, string right, string? database)
+    {
+        if (database is "MySQL" or "MariaDB")
+        {
+            return StringComparer.OrdinalIgnoreCase.Equals(left, right);
+        }
+
+        if (database != "SQLite")
+        {
+            return StringComparer.Ordinal.Equals(left, right);
+        }
+
+        return AsciiIdentifier.Equals(left, right);
+    }
+}

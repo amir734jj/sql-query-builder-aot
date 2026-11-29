@@ -32,7 +32,7 @@ public sealed partial class QueryAnalyzer
             return;
         }
 
-        if (name is not ("Where" or "AndWhere" or "OrWhere" or "Having" or "WhereJsonText"))
+        if (name is not ("Where" or "AndWhere" or "OrWhere" or "Having" or "WhereJsonText" or "AddCheck"))
         {
             return;
         }
@@ -107,7 +107,9 @@ public sealed partial class QueryAnalyzer
                        || initializer.ElementValues.Any(IsNullValue);
             }
 
-            return array.DimensionSizes.Length == 1 && ConstantInt(array.DimensionSizes[0]) == 0;
+            return array.DimensionSizes.Length == 1 && (ConstantInt(array.DimensionSizes[0]) == 0
+                || (ConstantInt(array.DimensionSizes[0]) is > 0 && array.Type is IArrayTypeSymbol arrayType
+                    && (arrayType.ElementType.IsReferenceType || arrayType.ElementType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })));
         }
 
         if (value is ICollectionExpressionOperation collection)
@@ -128,8 +130,9 @@ public sealed partial class QueryAnalyzer
 
     private static void AnalyzeOrdering(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
-        if (invocation.TargetMethod.Name == "OrderBy"
+        if (invocation.TargetMethod.Name is "OrderBy" or "Column"
             && Argument(invocation, "direction") is { } direction
+            && direction.Parameter?.Type.ToDisplayString() == "SqlQueryBuilderAot.Enums.SortDirection"
             && ConstantInt(direction.Value) is < 0 or > 1)
         {
             context.ReportDiagnostic(Diagnostic.Create(Ordering, direction.Syntax.GetLocation()));

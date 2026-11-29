@@ -1,0 +1,289 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace Core.Analyzers;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+
+public sealed partial class QueryAnalyzer
+{
+    private static void AnalyzeShape(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        var calls = BuilderCalls(invocation).ToArray();
+        var root = calls[calls.Length - 1];
+        var complete = IsFactoryMethod(root.TargetMethod);
+        var name = invocation.TargetMethod.Name;
+        var family = invocation.TargetMethod.ContainingType.Name;
+        var database = KnownDialect(context, invocation);
+        string? error = null;
+        if (name is "From" or "FromSubquery" && calls.Skip(1).Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery"))
+        {
+            error = "The source cannot be changed after adding joins";
+        }
+        else if (name == "Select" && Argument(invocation, "projection") is not null
+            && calls.Skip(1).Any(call => call.TargetMethod.Name is "Select" or "SelectColumn" or "SelectSubquery" or "SelectJsonText"))
+        {
+            error = "A typed projection must be the first selection";
+        }
+        else if (name == "DoUpdate" && calls.Skip(1).FirstOrDefault()?.TargetMethod.Name == "OnConflict"
+            && TryColumns(calls[1], out var target) && target.Length == 0)
+        {
+            error = "DO UPDATE requires a nonempty conflict target";
+        }
+        else if (name == "SetFromInserted" && complete && root.TargetMethod.Name == "CreateInsert"
+            && TryColumns(invocation, out var incoming) && TryInsertedColumns(calls, out var inserted))
+        {
+            var missing = incoming.FirstOrDefault(column => !inserted.Any(source => database is null
+                ? StringComparer.OrdinalIgnoreCase.Equals(source, column)
+                : SameColumn(source, column, database)));
+            if (missing is not null)
+            {
+                error = $"Incoming column '{missing}' must appear in the INSERT list";
+            }
+        }
+        else if (name == "Values" && Argument(invocation, "values") is { } values)
+        {
+            var count = KnownSequenceLength(values.Value);
+            if (count is not null)
+            {
+                if (count == 0)
+                {
+                    error = "INSERT requires at least one value";
+                }
+                else if (complete && TryInsertedColumns(calls, out var columns) && columns.Length != count)
+                {
+                    error = "Every INSERT row must match the number of columns";
+                }
+            }
+        }
+        else if (name == "Values" && Argument(invocation, "rows") is { } rows)
+        {
+            var elements = ColumnElements(rows.Value);
+            if (!elements.IsDefault && (elements.Length == 0 || elements.Any(IsNullValue)))
+            {
+                error = "INSERT requires nonempty rows without null row objects";
+            }
+            else if (Unwrap(rows.Value) is IArrayCreationOperation
+                { Initializer: null, Type: IArrayTypeSymbol { ElementType.IsReferenceType: true } }
+                && KnownSequenceLength(rows.Value) is > 0)
+            {
+                error = "INSERT rows must not contain default null row objects";
+            }
+        }
+
+        if (error is null && name is "Value" or "ValueJson" or "Columns" or "Set" or "SetJson" or "SetJsonPath" or "SetFromInserted" or "Column" or "OnConflict"
+            or "PrimaryKey" or "Unique" or "ForeignKey" or "AddPrimaryKey" or "AddUnique" or "AddForeignKey"
+            && TryColumns(invocation, out var current) && current.All(column => !string.IsNullOrWhiteSpace(column)))
+        {
+            var tableOrIndex = family.StartsWith("ICreateTable", StringComparison.Ordinal) || family.StartsWith("ICreateIndex", StringComparison.Ordinal);
+            var constraint = name is "PrimaryKey" or "Unique" or "ForeignKey" or "AddPrimaryKey" or "AddUnique" or "AddForeignKey";
+            var write = family.Contains("Insert") || family.StartsWith("IUpsert", StringComparison.Ordinal) || family.StartsWith("IUpdate", StringComparison.Ordinal);
+            if (tableOrIndex || constraint || write)
+            {
+                var previous = new List<string>();
+                foreach (var call in calls.Skip(1))
+                {
+                    var earlier = call.TargetMethod.Name;
+                    var sameList = name switch
+                    {
+                        "Value" or "ValueJson" or "Columns" => earlier is "Value" or "ValueJson" or "Columns",
+                        "Set" or "SetJson" or "SetFromInserted" => earlier is "Set" or "SetJson" or "SetJsonPath" or "SetFromInserted",
+                        "SetJsonPath" => earlier == "Set",
+                        "Column" => earlier == "Column",
+                        _ => false,
+                    };
+                    if (sameList && TryColumns(call, out var names))
+                    {
+                        previous.AddRange(names);
+                    }
+                }
+
+                foreach (var column in current)
+                {
+                    if (previous.Any(existing => tableOrIndex || constraint ? StringComparer.OrdinalIgnoreCase.Equals(existing, column) : SameColumn(existing, column, database)))
+                    {
+                        error = $"Duplicate or incompatible assignment for column '{column}'";
+                        break;
+                    }
+
+                    previous.Add(column);
+                }
+            }
+        }
+
+        if (error is null && complete && name == "Build")
+        {
+            error = ValidateCompleteShape(context, invocation, calls, root, database);
+        }
+
+        if (error is null && complete && root.TargetMethod.Name == "CreateSelect" && root.TargetMethod.TypeArguments.Length == 1
+            && root.TargetMethod.TypeArguments[0] is INamedTypeSymbol source && family != "IProjectedSelectQueryBuilder"
+            && name is "Build" or "Where" or "OrderBy")
+        {
+            foreach (var reference in name == "Build" ? calls : calls.Take(1))
+            {
+                foreach (var parameter in reference.TargetMethod.Parameters.Where(parameter => parameter.Name is "property" or "properties"))
+                {
+                    var selector = parameter.Type is IArrayTypeSymbol array ? array.ElementType : parameter.Type;
+                    if (selector is INamedTypeSymbol { Name: "Expression", TypeArguments.Length: 1 } expression
+                        && expression.TypeArguments[0] is INamedTypeSymbol { TypeArguments.Length: > 1 } function
+                        && function.TypeArguments[0] is INamedTypeSymbol model
+                        && !SymbolEqualityComparer.Default.Equals(source, model)
+                        && !calls.Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery" && call.TargetMethod.TypeArguments.Length == 1
+                            && SymbolEqualityComparer.Default.Equals(model, call.TargetMethod.TypeArguments[0])))
+                    {
+                        error = $"Model '{model.Name}' must be joined before it can be referenced";
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (error is not null)
+        {
+            Report(context, Shape, invocation.Syntax.GetLocation(), error);
+        }
+    }
+
+    private static bool TryInsertedColumns(IEnumerable<IInvocationOperation> calls, out string[] columns)
+    {
+        var names = new List<string>();
+        foreach (var call in calls.Where(call => call.TargetMethod.Name is "Value" or "ValueJson" or "Columns"))
+        {
+            if (!TryColumns(call, out var selected))
+            {
+                columns = [];
+                return false;
+            }
+
+            names.AddRange(selected);
+        }
+
+        columns = names.ToArray();
+        return true;
+    }
+
+    private static string? ValidateCompleteShape(
+        SyntaxNodeAnalysisContext context,
+        IInvocationOperation invocation,
+        IInvocationOperation[] calls,
+        IInvocationOperation root,
+        string? database)
+    {
+        var kind = root.TargetMethod.Name;
+        var hasTable = root.TargetMethod.IsGenericMethod || calls.Any(call => call.TargetMethod.Name is "Table" or "Into" or "From" or "FromSubquery");
+        if (kind is "CreateSelect" or "CreateIndex" or "CreateTable" or "CreateDropTable" && !hasTable)
+        {
+            return "A table must be specified";
+        }
+
+        if (kind == "CreateDropIndex" && !hasTable && database is "MySQL" or "MariaDB")
+        {
+            return $"{database} DROP INDEX requires the indexed table";
+        }
+
+        if (kind == "CreateDropIndex"
+            && !root.TargetMethod.IsGenericMethod
+            && Argument(root, "schema")?.Value.ConstantValue is { HasValue: true, Value: string indexSchema }
+            && calls.FirstOrDefault(call => call.TargetMethod.Name == "Table") is { } indexedTable
+            && Argument(indexedTable, "schema")?.Value.ConstantValue is { HasValue: true, Value: string tableSchema }
+            && indexSchema != tableSchema)
+        {
+            return "The index and table schemas must match";
+        }
+
+        if (kind == "CreateIndex" && !calls.Any(call => call.TargetMethod.Name == "Column"))
+        {
+            return "CREATE INDEX requires at least one column";
+        }
+
+        if (kind == "CreateTable" && !calls.Any(call => call.TargetMethod.Name == "Column"))
+        {
+            return "CREATE TABLE requires at least one column";
+        }
+
+        if (kind == "CreateSelect")
+        {
+            if (calls.Any(call => call.TargetMethod.Name == "Offset") && !calls.Any(call => call.TargetMethod.Name == "Limit"))
+            {
+                return "OFFSET requires LIMIT";
+            }
+
+            var selections = calls.Where(call => call.TargetMethod.Name is "Select" or "SelectColumn" or "SelectSubquery" or "SelectJsonText").ToArray();
+            if (selections.Length == 0)
+            {
+                return "SELECT requires at least one column";
+            }
+
+            if (database is "PostgreSQL" or "MySQL" && calls.Any(call => call.TargetMethod.Name == "Distinct"))
+            {
+                var names = new List<string>();
+                foreach (var selection in selections)
+                {
+                    if (Argument(selection, "projection") is not null || Argument(selection, "expression") is not null)
+                    {
+                        return null;
+                    }
+
+                    if (Argument(selection, "alias") is { } selectedAlias && !Unwrap(selectedAlias.Value).ConstantValue.HasValue)
+                    {
+                        return null;
+                    }
+
+                    if (Argument(selection, "alias")?.Value.ConstantValue is { HasValue: true, Value: string alias })
+                    {
+                        names.Add(alias);
+                    }
+
+                    if (selection.TargetMethod.Name is "Select" or "SelectColumn" && Argument(selection, "function") is null)
+                    {
+                        if (!TryColumns(selection, out var selected))
+                        {
+                            return null;
+                        }
+
+                        names.AddRange(selected);
+                    }
+                }
+
+                foreach (var order in calls.Where(call => call.TargetMethod.Name == "OrderBy"))
+                {
+                    if (TryColumns(order, out var ordered) && ordered.Any(column => !names.Any(selected => SameColumn(column, selected, database))))
+                    {
+                        return "SELECT DISTINCT requires ORDER BY columns to appear in the SELECT list";
+                    }
+                }
+            }
+        }
+
+        if (kind == "CreateInsert")
+        {
+            if (calls.Any(call => call.TargetMethod.Name == "OnConflict")
+                && !calls.Any(call => call.TargetMethod.Name is "DoNothing" or "DoUpdate"))
+            {
+                return "ON CONFLICT requires DO NOTHING or DO UPDATE";
+            }
+
+            if (calls.Any(call => call.TargetMethod.Name is "DoUpdate" or "OnDuplicateKeyUpdate")
+                && !calls.Any(call => call.TargetMethod.Name is "Set" or "SetFromInserted"))
+            {
+                return "A conflict update requires at least one assignment";
+            }
+        }
+
+        if (kind == "CreateUpdate" && !calls.Any(call => call.TargetMethod.Name is "Set" or "SetJson" or "SetJsonPath"))
+        {
+            return "UPDATE requires at least one assignment";
+        }
+
+        if (kind is "CreateUpdate" or "CreateDelete"
+            && !calls.Any(call => call.TargetMethod.Name is "Where" or "AndWhere" or "OrWhere" or "WhereJsonText" or "WhereExists"
+                or "WhereNotExists" or "OrWhereExists" or "OrWhereNotExists" or "WhereSubquery" or "WhereInSubquery" or "AllowAllRows"))
+        {
+            return "UPDATE and DELETE require a filter or explicit AllowAllRows";
+        }
+
+        return null;
+    }
+}

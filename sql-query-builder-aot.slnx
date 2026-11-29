@@ -3,6 +3,7 @@
   <Project Path="Core.IntegrationTests/Core.IntegrationTests.csproj" />
   <Project Path="Core.Analyzers/Core.Analyzers.csproj" />
   <Project Path="Benchmark/Benchmark.csproj" />
+  <Project Path="Common/Common.csproj" />
   <Project Path="Core.Analyzers.Tests/Core.Analyzers.Tests.csproj" />
   <Project Path="Core/Core.csproj" />
   <Project Path="Playground\Playground.csproj" />
