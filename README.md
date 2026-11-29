@@ -5,9 +5,17 @@
 [![NuGet Status](https://img.shields.io/nuget/v/SqlQueryBuilderAot.svg)](https://www.nuget.org/packages/SqlQueryBuilderAot/)
 
 
-A .NET Standard 2.1 SQL builder with SQLite, PostgreSQL, and MySQL dialects and Native AOT
-support. Build SELECT, INSERT, UPDATE, DELETE, and CREATE TABLE statements.
-It generates SQL and parameters; execution stays with [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database provider.
+A .NET Standard 2.1 SQL builder with Native AOT support.
+
+- **Dialects:** SQLite, PostgreSQL, and MySQL.
+- **Statements:**
+  - SELECT
+  - INSERT
+  - UPDATE
+  - DELETE
+  - CREATE TABLE
+- **Output:** SQL and parameters; execution stays with
+  [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database provider.
 
 ## Why this library?
 
@@ -23,9 +31,13 @@ It generates SQL and parameters; execution stays with [Dapper.AOT](https://githu
 
 ## Runtime compatibility
 
-Core targets **netstandard2.1**, supporting .NET Core 3.0+ and .NET 5+, but
-**not legacy .NET Framework**. Native AOT compatibility is verified in a .NET 10
-consumer. `DateOnly`, `TimeOnly`, and `Half` are supported when available in the runtime.
+- Core targets **netstandard2.1**: .NET Core 3.0+ and .NET 5+,
+  **not legacy .NET Framework**.
+- Native AOT compatibility is verified in a .NET 10 consumer.
+- Additional scalar types are supported when available in the runtime:
+  - `DateOnly`
+  - `TimeOnly`
+  - `Half`
 
 ## Quick start
 
@@ -62,14 +74,13 @@ public class User
 }
 ```
 
-`Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
-database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
-The following independent examples use the same `queries` factory and `User`
-model, and show SQLite SQL. Other dialects may generate different SQL. Some
-examples use C# 12 syntax, including collection expressions.
-
-Names default to class/property names; `[Table]` and `[Column]` override them.
-Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
+- `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
+  database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
+- Examples are independent and reuse the `queries` factory and `User` model.
+- SQL examples use SQLite; other dialects may generate different SQL.
+- Some examples use C# 12 syntax, including collection expressions.
+- Names default to class/property names; `[Table]` and `[Column]` override them.
+- Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
 
 All factories have typed and string-based versions:
 
@@ -92,23 +103,28 @@ var nextIds = queries.CreateSelect<User>()
 // SELECT ("Id" + @p0) AS "NextId" FROM "Users"
 ```
 
-Existing arithmetic projections support numeric properties, literal constants,
-and `+`, `-`, `*`, and `/`. These operators follow database semantics, which
-can differ from C# in division and overflow. The alias does not create a C#
-property.
+- **Arithmetic:** numeric properties and literal constants support:
+  - `+`
+  - `-`
+  - `*`
+  - `/`
+- These operators follow database semantics, which can differ from C# in division
+  and overflow. The alias does not create a C# property.
 
 SQLite, PostgreSQL, and MySQL also support restricted expressions intended to
-preserve C# behavior for correctly mapped values. Modulo requires an `int` or
-`long` property or literal and a positive literal divisor. Widening integer
-casts to `int` or `long` are supported; narrowing and
-floating-point casts are rejected. Negation and `Math.Abs` require an operand
-proven not to overflow, such as a widening cast or supported modulo expression.
-Coalescing supports strings and integral values; conditional expressions support
-those result types and comparisons of non-nullable `int` or `long` properties
-and literals. Operands in these forms must themselves be supported safe
-expressions. Other forms, including captured variables and arbitrary method
-calls, are rejected. The database columns must contain values valid for their
-mapped C# property types.
+preserve C# behavior for correctly mapped values:
+
+- **Modulo:** an `int` or `long` property or literal with a positive literal divisor.
+- **Casts:** widening integer casts to `int` or `long`; narrowing and
+  floating-point casts are rejected.
+- **Negation and `Math.Abs`:** operands proven not to overflow, such as a widening
+  cast or supported modulo expression.
+- **Coalescing:** strings and integral values.
+- **Conditional expressions:** string or integral results and comparisons of
+  non-nullable `int` or `long` properties and literals.
+- Operands must themselves be supported safe expressions. Captured variables,
+  arbitrary method calls, and other unsupported forms are rejected.
+- Database columns must contain values valid for their mapped C# property types.
 
 Use an anonymous type or a result model to reference projected properties:
 
@@ -124,21 +140,18 @@ var projected = queries.CreateSelect<User>()
 // @p0 = 1, @p1 = 1
 ```
 
-The first typed projection snapshots the source query and creates a subquery;
-subsequent `Where`, `OrderBy`, and `Select` reference projected properties. If
-the second `Select` is omitted, all projected properties are returned. Source
-joins, filters, and grouping must be configured before this projection.
-Unsupported expressions are rejected. Result models need public properties
-matching the initializer.
-
-To select a single source property without a typed
-projection, use `.Select([user => user.Name])`. This disambiguates it from the
-typed projection overload. Multiple source properties remain
-`.Select(user => user.Id, user => user.Name)`.
-Native AOT preserves public projection properties through the typed overload.
-C# emits expression-tree APIs marked as trimming-sensitive for object projections,
-so publishing code containing these lambdas can still produce IL2026 warnings;
-test the published application for each projection shape.
+- The first typed projection snapshots the source query and creates a subquery.
+  Subsequent `Where`, `OrderBy`, and `Select` reference projected properties.
+- Omit the second `Select` to return all projected properties.
+- Configure source joins, filters, and grouping before the projection.
+- Unsupported expressions are rejected. Result models need public properties
+  matching the initializer.
+- For a single source property without a typed projection, use
+  `.Select([user => user.Name])` to disambiguate the overload.
+- For multiple source properties, use `.Select(user => user.Id, user => user.Name)`.
+- Native AOT preserves public projection properties through the typed overload.
+  Object-projection lambdas can still produce IL2026 warnings because C# emits
+  trimming-sensitive expression-tree APIs; test each published projection shape.
 
 </details>
 
@@ -165,11 +178,16 @@ var grace = queries.CreateSelect<User>()
 // grace.Parameters: @p0 = "Grace"
 ```
 
-The second query reuses the cached SQL for the same shape; each query keeps its
-own parameter values. Keys include the dialect, tables, columns, operators,
-joins, subqueries, and parameter counts, but not parameter values. `NULL` can
-change the query shape. CREATE TABLE defaults are SQL literals and are included
-in the key.
+- The second query reuses cached SQL for the same shape; each query keeps its own
+  parameter values.
+- Cache keys include:
+  - Dialect
+  - Tables and columns
+  - Operators
+  - Joins and subqueries
+  - Parameter counts, but not parameter values
+- `NULL` can change the query shape.
+- CREATE TABLE defaults are SQL literals and are included in the key.
 
 Choose an eviction strategy or disable SQL caching:
 
@@ -181,9 +199,12 @@ var noCache = new NoCacheQueryCache();        // Does not retain SQL.
 var queries = new SelectQueryBuilder(new SqliteDialect(), fifo);
 ```
 
-LRU and FIFO are thread-safe, default to 10 entries, and require a positive
-`maxSize`. SQL caching is bypassed for custom dialects. Benchmark your workload:
-caching may be slower for simple queries.
+- LRU and FIFO are thread-safe, default to 10 entries, and require a positive `maxSize`.
+- SQL caching is bypassed for custom dialects.
+- Benchmark your workload: caching may be slower for simple queries.
+
+<details>
+<summary>Metadata caching and custom eviction strategies</summary>
 
 Model metadata uses a separate cache, even with `NoCacheQueryCache`. Share it
 between factories when needed:
@@ -213,11 +234,15 @@ public sealed class MostRecentlyUsedCache(int maxSize = 10) : BoundedQueryCache(
 }
 ```
 
-Strategy callbacks run under the cache lock: don't reenter the cache, retain
-the keys, or wait on other cache users. For a fully custom SQL cache, implement
-[IQueryCache](Core/Interfaces/IQueryCache.cs) with thread-safe, ordinal string
-keys and string values. Returning a different SQL string instance on each hit
-may cause rendering to run again.
+- Strategy callbacks run under the cache lock. Do not:
+  - Reenter the cache
+  - Retain the keys
+  - Wait on other cache users
+- For a fully custom SQL cache, implement [IQueryCache](Core/Interfaces/IQueryCache.cs)
+  with thread-safe, ordinal string keys and string values.
+- Returning a different SQL string instance on each hit may cause rendering to run again.
+
+</details>
 
 ## Benchmarks
 
@@ -227,12 +252,14 @@ Run the cross-library comparison in Release mode:
 dotnet run -c Release --project Benchmark/Benchmark.csproj -- --iterationCount 30 --warmupCount 5 --launchCount 1 --filter '*LibraryComparisonBenchmarks*'
 ```
 
-The [benchmark workflow](.github/workflows/benchmark.yml) updates the results
-below after pushes to the default branch. Publishing requires Actions to have
-permission to push to that branch, including any branch protection rules.
-Newer pushes supersede in-progress runs. The results commit uses `[skip ci]`
-to avoid triggering another run. In the charts, AOT means
-SQL-Query-Builder-AOT. Lower time and allocation are better.
+- The [benchmark workflow](.github/workflows/benchmark.yml) updates results after
+  pushes to the default branch.
+- Actions needs permission to push to that branch, including under branch protection rules.
+- Newer pushes supersede in-progress runs; results commits use `[skip ci]`.
+- In the charts, AOT means SQL-Query-Builder-AOT. Lower time and allocation are better.
+
+<details>
+<summary>Benchmark results and charts</summary>
 
 <!-- benchmark-results:start -->
 Results for [commit `6090d3716525`](https://github.com/amir734jj/sql-query-builder-aot/commit/6090d371652515f34d4d212563de16533cd8b158):
@@ -285,14 +312,16 @@ xychart-beta vertical
 ```
 <!-- benchmark-results:end -->
 
-The table shows mean query-generation time and managed allocation per operation
-(1 KB = 1024 bytes), not total RAM usage.
-These are warm, parameterized SQLite queries; no database execution is timed.
-Dapper.SqlBuilder uses handwritten SQL fragments and defers provider parameter
-creation, while EF Core creates and disposes a `DbCommand`. Their APIs do
-different work, so these numbers aren't a complete library comparison. This
-is a snapshot, not an AOT benchmark; results vary by machine and workload.
-See [the comparison code](Benchmark/LibraryComparisonBenchmarks.cs).
+- The table shows mean query-generation time and managed allocation per operation
+  (1 KB = 1024 bytes), not total RAM usage.
+- Queries are warm, parameterized SQLite queries; no database execution is timed.
+- Dapper.SqlBuilder uses handwritten SQL fragments and defers provider parameter creation.
+- EF Core creates and disposes a `DbCommand`.
+- These APIs do different work, so the numbers are not a complete library comparison.
+- This is a snapshot, not an AOT benchmark; results vary by machine and workload.
+  See [the comparison code](Benchmark/LibraryComparisonBenchmarks.cs).
+
+</details>
 
 To compare this library's cache strategies, including rotating and mixed
 hot/cold query shapes:
@@ -303,8 +332,55 @@ dotnet run -c Release --project Benchmark/Benchmark.csproj -- --filter '*QueryBu
 
 ## Filtering and SELECT features
 
-`WhereOperator` supports `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`,
-`LessThan`, `LessThanOrEqual`, `Like`, `In`, `Between`, `IsNull`, and `IsNotNull`.
+Supported SELECT features:
+
+- WHERE comparisons and grouped AND/OR conditions
+- IN collections
+- JOINs and EXISTS
+- IN and scalar subqueries
+- FROM and JOIN subqueries
+- GROUP BY, aggregates, and HAVING
+- ORDER BY and DISTINCT
+
+<details>
+<summary>WHERE and IN examples and supported operators</summary>
+
+- **WHERE comparison**
+
+  ```csharp
+  var filtered = queries.CreateSelect<User>()
+      .Select(user => user.Id, user => user.Name)
+      .Where(user => user.Id, WhereOperator.GreaterThan, 10)
+      .AndWhere(user => user.Name, WhereOperator.Like, "Ada%")
+      .Build();
+  // SELECT "Id", "Name" FROM "Users" WHERE "Id" > @p0 AND "Name" LIKE @p1
+  // @p0 = 10, @p1 = "Ada%"
+  ```
+
+- **IN collection**
+
+  ```csharp
+  var selectedIds = queries.CreateSelect<User>()
+      .Select([user => user.Id])
+      .Where(user => user.Id, WhereOperator.In, new[] { 1, 2, 3 })
+      .Build();
+  // SELECT "Id" FROM "Users" WHERE "Id" IN (@p0, @p1, @p2)
+  // @p0 = 1, @p1 = 2, @p2 = 3
+  ```
+
+`WhereOperator` supports:
+
+- `Equal`
+- `NotEqual`
+- `GreaterThan`
+- `GreaterThanOrEqual`
+- `LessThan`
+- `LessThanOrEqual`
+- `Like`
+- `In`
+- `Between`
+- `IsNull`
+- `IsNotNull`
 
 - `Where` / `AndWhere` combine with AND; `OrWhere` adds OR.
 - Null equality becomes `IS NULL`; null inequality becomes `IS NOT NULL`.
@@ -312,6 +388,8 @@ dotnet run -c Release --project Benchmark/Benchmark.csproj -- --filter '*QueryBu
 - `Between` is inclusive; `Like` requires a string.
 - Repeated `OrderBy` calls append keys; ascending is the default.
 - `Distinct()` applies to the complete projection.
+
+</details>
 
 <details>
 <summary>Compile-time query diagnostics</summary>
@@ -332,11 +410,10 @@ For example, `Math.Abs(user.Id)` warns because it can overflow. Consider
 `Math.Abs((long)user.Id)` instead. Configure severity using standard
 `.editorconfig` settings, for example `dotnet_diagnostic.SQLAOT003.severity = error`.
 
-The analyzer checks directly visible expressions and simple fluent chains; it
-does not execute callbacks or follow mutable builders and cannot validate the
-live database schema. Runtime validation remains necessary. The analyzer runs
-only in the compiler and is not included in the application's Native AOT
-runtime dependencies.
+- Checks directly visible expressions and simple fluent chains.
+- Does not execute callbacks, follow mutable builders, or validate the live database schema.
+- Runtime validation remains necessary.
+- Runs only in the compiler, not in the application's Native AOT runtime dependencies.
 
 </details>
 
@@ -360,9 +437,19 @@ var filtered = queries.CreateSelect<User>().Select([user => user.Id])
 <details>
 <summary>JOINs and EXISTS</summary>
 
-JOINs support `Inner`, `Left`, `Right`, `Full`, and `Cross`. Non-cross joins
-require direct-property equality. Joined-model projections may be selected before
-the join; filters and grouping still require the model to be joined first:
+Supported JOIN types:
+
+- `Inner`
+- `Left`
+- `Right`
+- `Full`
+- `Cross`
+
+- Non-cross joins require direct-property equality.
+- Joined-model projections may be selected before the join.
+- Filters and grouping require the model to be joined first.
+
+The following examples use these models:
 
 ```csharp
 [Table("Departments")]
@@ -391,11 +478,17 @@ var joined = queries.CreateSelect<User>().Select([user => user.Id])
 // ON "t0"."DepartmentId" = "t1"."Id"
 ```
 
-`JoinInclusivity.Inclusive` is the default. Pass `Exclusive` to keep only
-unmatched rows for Left/Right/Full joins, evaluated on the final joined result.
-SQLite RIGHT/FULL JOIN requires 3.39+. MySQL does not support FULL JOIN.
+- `JoinInclusivity.Inclusive` is the default.
+- Pass `Exclusive` to keep only unmatched rows for Left/Right/Full joins,
+  evaluated on the final joined result.
+- SQLite RIGHT/FULL JOIN requires 3.39+.
+- MySQL does not support FULL JOIN.
 
-Use `WhereExists`, `WhereNotExists`, and their `OrWhere...` variants:
+EXISTS filters:
+
+- `WhereExists`
+- `WhereNotExists`
+- Their `OrWhere...` variants
 
 ```csharp
 var exists = queries.CreateSelect<User>().Select([user => user.Id])
@@ -417,7 +510,9 @@ Omit the equality callback for an uncorrelated subquery. String subqueries use
 <details>
 <summary>IN, scalar, FROM, and JOIN subqueries</summary>
 
-Subquery callbacks configure a SELECT using the same builder API. For example:
+Subquery callbacks configure a SELECT using the same builder API.
+
+- **IN subquery:** filter by values returned by another query.
 
 ```csharp
 var usersInDepartments = queries.CreateSelect<User>()
@@ -428,7 +523,11 @@ var usersInDepartments = queries.CreateSelect<User>()
     .Build();
 // SELECT "Name" FROM "Users" WHERE "DepartmentId" IN
 // (SELECT "Id" FROM "Departments" WHERE "Name" = @p0)
+```
 
+- **Scalar subquery:** select a correlated aggregate.
+
+```csharp
 var departmentCounts = queries.CreateSelect<User>()
     .Select([user => user.Name])
     .SelectSubquery<Department>(
@@ -438,7 +537,11 @@ var departmentCounts = queries.CreateSelect<User>()
 // SELECT "t0"."Name", (SELECT COUNT(*) FROM "Departments" AS "t0e0"
 // WHERE "t0"."DepartmentId" = "t0e0"."Id") AS "DepartmentCount"
 // FROM "Users" AS "t0"
+```
 
+- **Nested subqueries:** correlate each subquery with its immediate parent.
+
+```csharp
 var departmentCompany = queries.CreateSelect<User>()
     .Select([user => user.Name])
     .SelectSubquery<Department>(departments => departments
@@ -450,7 +553,11 @@ var departmentCompany = queries.CreateSelect<User>()
 // FROM "Companies" AS "t0e0e0" WHERE "t0e0"."CompanyId" = "t0e0e0"."Id")
 // AS "CompanyName" FROM "Departments" AS "t0e0"
 // WHERE "t0"."DepartmentId" = "t0e0"."Id") AS "Company" FROM "Users" AS "t0"
+```
 
+- **FROM subquery:** use a filtered query as the source.
+
+```csharp
 var filteredSource = queries.CreateSelect<User>()
     .FromSubquery<User>(sub => sub.Select(user => user.Id, user => user.Name)
         .Where(user => user.Id, WhereOperator.GreaterThan, 0))
@@ -458,7 +565,11 @@ var filteredSource = queries.CreateSelect<User>()
     .Build();
 // SELECT "t0"."Name" FROM
 // (SELECT "Id", "Name" FROM "Users" WHERE "Id" > @p0) AS "t0"
+```
 
+- **JOIN subquery:** join against a derived table.
+
+```csharp
 var joined = queries.CreateSelect<User>()
     .Select([user => user.Name])
     .Select<Department>(department => department.Name)
@@ -471,40 +582,50 @@ var joined = queries.CreateSelect<User>()
 // ON "t0"."DepartmentId" = "t1"."Id"
 ```
 
-Subquery callbacks can themselves contain subqueries, as in `departmentCompany`.
-There is no fixed library nesting limit; practical depth is limited by the runtime
-and database. Typed correlations connect each subquery to its immediate parent.
+Subquery rules:
 
-`WhereSubquery` compares a column against a scalar subquery using a comparison
-operator. `WhereInSubquery` also accepts `negated: true` for `NOT IN`, and both
-accept `or: true` to combine with OR. They are also available inside condition
-groups, including UPDATE and DELETE filters. SQL `NOT IN` has database-defined
-NULL semantics; a NULL in the subquery can prevent matches.
-
-Scalar and IN subqueries must select exactly one column. The caller must ensure
-a scalar subquery returns at most one row; databases differ in how they handle
-more. Typed scalar and IN subqueries accept an optional direct-property equality
-`on` expression for correlation. Typed subquery filters, correlations, and
-derived joins reference the root model on the outer side. FROM and JOIN
-subqueries are not lateral and cannot reference the outer query. For typed derived tables, the outer or joined
-model's mapped column names must match the subquery output; select all columns
-referenced by the outer query. Derived output columns must have unique names;
-alias computed and aggregate selections.
-
-String-based builders offer the same operations with column names and explicit
-derived-table aliases. A string JOIN takes the outer and derived column names
-for an equality condition, or no columns for a CROSS JOIN. Use `SelectColumn`
-to select a column from a specific joined alias. Subqueries are
-snapshotted when added and share parameter numbering with the outer query.
-These operations are available on SELECT builders before a typed projection;
-the projected builder itself exposes filtering, ordering, and selection.
+- **Nesting:** callbacks can contain subqueries, as in `departmentCompany`.
+  There is no fixed library nesting limit; practical depth depends on the runtime
+  and database. Typed correlations connect each subquery to its immediate parent.
+- **Scalar comparisons:** `WhereSubquery` compares a column against a scalar
+  subquery using a comparison operator.
+- **NOT IN:** `WhereInSubquery` accepts `negated: true`. Database-defined NULL
+  semantics apply; a NULL in the subquery can prevent matches.
+- **OR:** both filter methods accept `or: true`.
+- **Condition groups:** both methods work inside groups, including UPDATE and DELETE filters.
+- **Column count:** scalar and IN subqueries must select exactly one column.
+- **Row count:** callers must ensure scalar subqueries return at most one row;
+  databases differ in how they handle more.
+- **Correlation:** typed scalar and IN subqueries accept an optional direct-property
+  equality `on` expression. Typed subquery filters, correlations, and derived joins
+  reference the root model on the outer side.
+- **Derived tables:** FROM and JOIN subqueries are not lateral and cannot reference
+  the outer query. For typed builders, the outer or joined model's mapped column
+  names must match the output; select every column referenced by the outer query.
+- **Output names:** derived columns must have unique names; alias computed and
+  aggregate selections.
+- **String builders:** use column names and explicit derived-table aliases.
+  A string JOIN takes outer and derived columns for equality, or no columns for CROSS JOIN.
+  Use `SelectColumn` to select from a specific joined alias.
+- **Snapshots:** subqueries are snapshotted when added and share parameter numbering
+  with the outer query.
+- **Typed projections:** add these operations before a typed projection.
+  The projected builder itself exposes filtering, ordering, and selection.
 
 </details>
 
 <details>
 <summary>GROUP BY and aggregates</summary>
 
-Aggregate functions are Count, Sum, Average, Min, and Max:
+Supported aggregate functions:
+
+- `Count`
+- `Sum`
+- `Average`
+- `Min`
+- `Max`
+
+Example with GROUP BY and HAVING:
 
 ```csharp
 var totals = queries.CreateSelect<User>()
@@ -517,15 +638,15 @@ var totals = queries.CreateSelect<User>()
 // GROUP BY "Name" HAVING COUNT(*) > @p0 ORDER BY "Name" ASC
 ```
 
-`Select` and `Having` accept a function and column selector, for example
-`Select(AggregateFunction.Sum, user => user.Id, alias: "TotalIds")`.
-For `COUNT(*)`, use `Select(AggregateFunction.Count)` or
-`Having(AggregateFunction.Count, operator, value)` without a column.
-`Having(column, operator, value)` filters a grouped column without an aggregate;
-the column must appear in `GroupBy`.
-Counting a column excludes nulls.
-Non-aggregate selected/ordered columns must appear in GROUP BY.
-Repeated HAVING conditions use AND.
+- `Select` and `Having` accept a function and column selector, for example
+  `Select(AggregateFunction.Sum, user => user.Id, alias: "TotalIds")`.
+- For `COUNT(*)`, use `Select(AggregateFunction.Count)` or
+  `Having(AggregateFunction.Count, operator, value)` without a column.
+- `Having(column, operator, value)` filters a grouped column without an aggregate;
+  the column must appear in `GroupBy`.
+- Counting a column excludes nulls.
+- Non-aggregate selected/ordered columns must appear in GROUP BY.
+- Repeated HAVING conditions use AND.
 
 </details>
 
@@ -537,6 +658,8 @@ UPDATE requires at least one `Set` before the filter.
 <details>
 <summary>INSERT, UPDATE, and DELETE examples</summary>
 
+- **Single-row INSERT with RETURNING**
+
 ```csharp
 var insert = queries.CreateInsert<User>()
     .Value(user => user.Name, "Ada")
@@ -544,44 +667,58 @@ var insert = queries.CreateInsert<User>()
     .Build();
 // INSERT INTO "Users" ("Name") VALUES (@p0) RETURNING "Id"
 // @p0 = "Ada"
+```
 
+- **Multi-row INSERT**
+
+```csharp
 var multiRowInsert = queries.CreateInsert<User>()
     .Columns(user => user.Id, user => user.Name)
     .Values([new User { Id = 1, Name = "Ada" }, new User { Id = 2, Name = "Grace" }])
     .Build();
 // INSERT INTO "Users" ("Id", "Name")
 // VALUES (@p0, @p1), (@p2, @p3)
+```
 
+- **UPDATE with WHERE**
+
+```csharp
 var update = queries.CreateUpdate<User>()
     .Set(user => user.Name, "Ada Lovelace")
     .Where(user => user.Id, WhereOperator.Equal, 1)
     .Build();
 // UPDATE "Users" SET "Name" = @p0 WHERE "Id" = @p1
+```
 
+- **DELETE with WHERE**
+
+```csharp
 var delete = queries.CreateDelete<User>()
     .Where(user => user.Id, WhereOperator.Equal, 2)
     .Build();
 // DELETE FROM "Users" WHERE "Id" = @p0
 ```
 
-String targets use `CreateInsert().Into(...)`, `CreateUpdate().Table(...)`,
-and `CreateDelete().From(...)`. Chained `Value(column, value)` calls insert one row.
-For multiple typed rows, select `Columns` and pass models to `Values`;
-only the selected properties are inserted. Values are captured when `Values`
-is called. The string-based builder uses `Columns` and `Values`, and each row
-must match the insert columns. Specify the string target with `Into` first.
-The fluent interfaces separate single-row and multi-row styles, require columns
-before rows, and expose `Build` only after values are supplied. `Returning` comes
-after the values. Retained earlier stages cannot be used to mix styles or alter
-rows after `Returning`.
-`Returning` requests inserted columns from SQLite (3.35.0 or later) and PostgreSQL;
-execute the built query as a query to read the returned rows. MySQL does not
-support INSERT RETURNING. Custom dialects can
-implement `IInsertReturningDialect` when they support the same syntax.
-
-`AllowAllRows()` preserves existing filters; callers remain responsible for
-predicates and transactions. Neither builder exposes `Build` until a filter or
-`AllowAllRows()` is supplied. Both support groups and EXISTS through group callbacks.
+- **String targets:**
+  - `CreateInsert().Into(...)`
+  - `CreateUpdate().Table(...)`
+  - `CreateDelete().From(...)`
+- **Single-row inserts:** chain `Value(column, value)` calls.
+- **Multiple typed rows:** select `Columns` and pass models to `Values`.
+  Only selected properties are inserted; values are captured when `Values` is called.
+- **Multiple string-based rows:** specify `Into` first, then `Columns` and `Values`.
+  Each row must match the insert columns.
+- **Fluent stages:** single-row and multi-row styles are separate. Columns precede
+  rows; `Build` is exposed only after values are supplied.
+- **RETURNING:** comes after values. Retained earlier stages cannot mix styles or
+  alter rows after `Returning`.
+  - Supported by SQLite 3.35.0+ and PostgreSQL; execute as a query to read returned rows.
+  - Not supported by MySQL.
+  - Custom dialects can implement `IInsertReturningDialect` for the same syntax.
+- **UPDATE/DELETE safety:** `Build` requires a filter or `AllowAllRows()`.
+  `AllowAllRows()` preserves existing filters; callers remain responsible for
+  predicates and transactions.
+- **Grouped filters and EXISTS:** supported by UPDATE and DELETE through group callbacks.
 
 </details>
 
@@ -614,15 +751,28 @@ The string builder requires a table and at least one column before `Build`.
 - SQLite does not enforce text length or decimal precision/scale.
 - `IfNotExists()` does not migrate existing schemas; ALTER TABLE is not supported.
 
-Inference respects `[Table]`, `[Column]`, `[NotMapped]`, `[Key]`, `[Required]`,
-`[StringLength]` / `[MaxLength]`, `[DatabaseGenerated(Identity)]`, and `[DefaultValue]`.
-Initializers are not defaults. Reference properties are nullable unless Required
-or keys, regardless of C# nullable annotations.
-Prefer StringLength for AOT: the MaxLength constructor can cause a trimming warning.
+Supported model attributes:
 
-Typed `Column(property, type, ...)` overrides inferred type/size options;
-other schema methods also accept selectors. Unique/foreign keys are configured
-fluently, not inferred from navigation properties; mark non-scalar properties NotMapped.
+- `[Table]`
+- `[Column]`
+- `[NotMapped]`
+- `[Key]`
+- `[Required]`
+- `[StringLength]`
+- `[MaxLength]`
+- `[DatabaseGenerated(DatabaseGeneratedOption.Identity)]`
+- `[DefaultValue]`
+
+Inference rules:
+
+- Initializers are not defaults.
+- Reference properties are nullable unless marked `[Required]` or used as keys,
+  regardless of C# nullable annotations.
+- Prefer `[StringLength]` for AOT: the `[MaxLength]` constructor can cause a trimming warning.
+- Typed `Column(property, type, ...)` overrides inferred type/size options;
+  other schema methods also accept selectors.
+- Configure unique/foreign keys fluently; they are not inferred from navigation properties.
+- Mark non-scalar properties `[NotMapped]`.
 
 </details>
 
@@ -637,37 +787,66 @@ Built-in dialects are stateless and reusable:
 | GUID / date-time | TEXT | UUID / native date-time types | CHAR(36) / DATETIME(6) |
 | Text length | TEXT; not enforced | VARCHAR(n) | VARCHAR(n) |
 
-SQLite and PostgreSQL use double-quoted identifiers; MySQL uses backticks. All use
-named `@p0` parameters. Execute PostgreSQL queries through Npgsql and MySQL queries
-through a compatible provider such as MySqlConnector, directly or through Dapper.
+- SQLite and PostgreSQL use double-quoted identifiers; MySQL uses backticks.
+- All dialects use named `@p0` parameters.
+- Execute PostgreSQL queries through Npgsql.
+- Execute MySQL queries through a compatible provider such as MySqlConnector.
+- Providers can be used directly or through Dapper.
 
-Use `new MySqlDialect()` for MySQL 8.0.13 or later. MySQL rejects `FULL JOIN`,
-`INSERT ... RETURNING`, timezone-aware timestamps, and intervals. The builder
-also rejects keys on unbounded `TEXT` or `BLOB`, since index prefixes are not
-supported. MySQL date and datetime defaults support years 1000–9999; time and
-datetime defaults support microsecond precision. Decimal precision and scale
-are limited to 65 and 30 respectively. Database settings,
-index-size limits, and existing schemas may impose additional restrictions.
+<details>
+<summary>MySQL compatibility and limits</summary>
+
+Use `new MySqlDialect()` for MySQL 8.0.13 or later.
+
+- Unsupported:
+  - `FULL JOIN`
+  - `INSERT ... RETURNING`
+  - Timezone-aware timestamps
+  - Intervals
+  - Keys on unbounded `TEXT` or `BLOB` (index prefixes are not supported)
+- Date and datetime defaults support years 1000–9999.
+- Time and datetime defaults support microsecond precision.
+- Decimal precision is limited to 65; scale is limited to 30.
+- Database settings, index-size limits, and existing schemas may impose additional restrictions.
+
+</details>
 
 <details>
 <summary>Custom dialects</summary>
 
-Implement [ISqlDialect](Core/Interfaces/ISqlDialect.cs) to customize identifier
-quoting, parameter names, column types, schema literals, and generated-key clauses.
-Parameter names include their SQL marker and use a zero-based index shared across
-subqueries. Set `AutoIncrementIncludesPrimaryKey` if the generated-key clause
-declares the primary key. Custom dialects must escape SQL correctly and throw for
-unsupported features; they customize SQL details, not clause structure.
-Implement `IJoinTypeDialect` to reject unsupported join types.
+Implement [ISqlDialect](Core/Interfaces/ISqlDialect.cs) to customize:
+
+- Identifier quoting
+- Parameter names
+- Column types
+- Schema literals
+- Generated-key clauses
+
+Custom dialect rules:
+
+- Parameter names include their SQL marker and use a zero-based index shared across subqueries.
+- Set `AutoIncrementIncludesPrimaryKey` if the generated-key clause declares the primary key.
+- Escape SQL correctly and throw for unsupported features.
+- Customize SQL details, not clause structure.
+- Implement `IJoinTypeDialect` to reject unsupported join types.
 
 </details>
 
 ## Debugging and limitations
 
-`query.ToString()` substitutes values for a **debug-only** preview.
-It does not change SQL/parameters and may expose sensitive data.
-Always execute `query.Sql` with `query.Parameters`, not the preview.
-Unsupported preview values and non-finite numbers throw.
+- `query.ToString()` substitutes values for a **debug-only** preview.
+- The preview does not change SQL/parameters and may expose sensitive data.
+- Always execute `query.Sql` with `query.Parameters`, not the preview.
+- Unsupported preview values and non-finite numbers throw.
 
-Unsupported features include pagination, CTEs/UNION, arbitrary SQL expressions,
-self/repeated joins, schema-qualified identifiers, upserts, UPDATE/DELETE RETURNING, and OUTPUT.
+Unsupported features:
+
+- Pagination
+- CTEs
+- UNION
+- Arbitrary SQL expressions
+- Self/repeated joins
+- Schema-qualified identifiers
+- Upserts
+- UPDATE/DELETE RETURNING
+- OUTPUT
