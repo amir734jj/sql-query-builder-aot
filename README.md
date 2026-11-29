@@ -229,18 +229,34 @@ Newer pushes supersede in-progress runs. The results commit uses `[skip ci]`
 to avoid triggering another run.
 
 <!-- benchmark-results:start -->
-Results for [commit `bdb7b24bc7f0`](https://github.com/amir734jj/sql-query-builder-aot/commit/bdb7b24bc7f07188998fbddbff8f4d32219d53c8):
-AMD EPYC 7763, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon), .NET 10.0.15 (10.0.15, 10.0.1526.53008),
+Results for [commit `ef4978021ace`](https://github.com/amir734jj/sql-query-builder-aot/commit/ef4978021acee245489ad79cb9f062820543e4bb):
+AMD EPYC 9V45, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon), .NET 10.0.15 (10.0.15, 10.0.1526.53008),
 SDK 11.0.100, BenchmarkDotNet 0.15.8.
-One launch, 5 warmups, 10 measurements; mean time and managed allocation per operation.
+One launch, 5 warmups, 30 measurements; mean time and managed allocation per operation.
 
 | Library | Simple SELECT | Correlated EXISTS |
 | --- | --: | --: |
-| This library, no SQL cache | 3.02 us / 4.56 KB | 7.92 us / 10.30 KB |
-| This library, LRU cache hit | 3.83 us / 5.36 KB | 8.39 us / 10.15 KB |
-| SqlKata | 7.79 us / 14.23 KB | 37.56 us / 59.15 KB |
-| Dapper.SqlBuilder | 0.32 us / 1.04 KB | 0.47 us / 1.87 KB |
-| EF Core SQLite | 18.23 us / 8.06 KB | 50.44 us / 17.01 KB |
+| This library, no SQL cache | 1.61 us / 4.56 KB | 3.95 us / 10.30 KB |
+| This library, LRU cache hit | 1.94 us / 5.36 KB | 4.23 us / 10.15 KB |
+| SqlKata | 3.99 us / 14.30 KB | 20.09 us / 59.28 KB |
+| Dapper.SqlBuilder | 0.17 us / 1.04 KB | 0.25 us / 1.87 KB |
+| EF Core SQLite | 7.24 us / 8.18 KB | 16.30 us / 17.01 KB |
+
+```mermaid
+xychart-beta horizontal
+    title "Simple SELECT"
+    x-axis ["Builder uncached", "Builder LRU", "SqlKata", "Dapper", "EF Core"]
+    y-axis "Mean time (us)" 0 --> 8
+    bar [1.60710882489435, 1.93649991430555, 3.99004389762878, 0.165544070994412, 7.23862995437096]
+```
+
+```mermaid
+xychart-beta horizontal
+    title "Correlated EXISTS"
+    x-axis ["Builder uncached", "Builder LRU", "SqlKata", "Dapper", "EF Core"]
+    y-axis "Mean time (us)" 0 --> 21
+    bar [3.9472166826884, 4.22798889745077, 20.0940458129883, 0.245745649449031, 16.3020663004557]
+```
 <!-- benchmark-results:end -->
 
 The graphs show mean query-generation time in microseconds (lower is better).
