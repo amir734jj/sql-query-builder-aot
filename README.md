@@ -1,9 +1,8 @@
 # sql-query-builder-aot
 
-```
 [![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml)
+[![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/benchmark.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/benchmark.yml)
 [![NuGet Status](https://img.shields.io/nuget/v/SqlQueryBuilderAot.svg)](https://www.nuget.org/packages/SqlQueryBuilderAot/)
-```
 
 
 A .NET Standard 2.1 SQL builder with SQLite, PostgreSQL, and MySQL dialects and Native AOT
