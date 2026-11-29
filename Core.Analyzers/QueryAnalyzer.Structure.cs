@@ -181,9 +181,10 @@ public sealed partial class QueryAnalyzer
                 }
             }
 
-            if (error is null && join == 3 && UsesInlineMySql(invocation))
+            var database = InlineMySqlFamily(invocation);
+            if (error is null && join == 3 && database is not null)
             {
-                error = "MySQL does not support FULL JOIN";
+                error = $"{database} does not support FULL JOIN";
             }
 
             if (error is not null)
@@ -290,16 +291,41 @@ public sealed partial class QueryAnalyzer
     /// <returns>The operation result.</returns>
     private static bool UsesInlineMySql(IInvocationOperation invocation)
     {
+        return InlineMySqlFamily(invocation) == "MySQL";
+    }
+
+    private static string? InlineMySqlFamily(IInvocationOperation invocation)
+    {
         IOperation? current = invocation.Instance;
         while (current is IInvocationOperation call)
         {
             current = call.Instance;
         }
 
-        return current is IObjectCreationOperation creation
-            && creation.Type?.ToDisplayString() == "SqlQueryBuilderAot.SelectQueryBuilder"
-            && creation.Arguments.Any(argument => Unwrap(argument.Value) is IObjectCreationOperation dialect
-                && dialect.Type?.ToDisplayString() == "SqlQueryBuilderAot.Dialects.MySqlDialect");
+        if (current is not IObjectCreationOperation creation
+            || creation.Type?.ToDisplayString() != "SqlQueryBuilderAot.SelectQueryBuilder")
+        {
+            return null;
+        }
+
+        foreach (var argument in creation.Arguments)
+        {
+            if (Unwrap(argument.Value) is IObjectCreationOperation dialect)
+            {
+                var database = dialect.Type?.ToDisplayString() switch
+                {
+                    "SqlQueryBuilderAot.Dialects.MySqlDialect" => "MySQL",
+                    "SqlQueryBuilderAot.Dialects.MariaDbDialect" => "MariaDB",
+                    _ => null,
+                };
+                if (database is not null)
+                {
+                    return database;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Gets or sets the AnalyzeGrouping value.</summary>

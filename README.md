@@ -7,13 +7,14 @@
 
 A .NET Standard 2.1 SQL builder with Native AOT support.
 
-- **Dialects:** SQLite, PostgreSQL, and MySQL.
+- **Dialects:** SQLite, PostgreSQL, MySQL, and MariaDB 13.0+.
 - **Statements:**
   - SELECT
   - INSERT
   - UPDATE
   - DELETE
   - CREATE TABLE
+  - ALTER TABLE
 - **Output:** SQL and parameters; execution stays with
   [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database provider.
 
@@ -26,18 +27,11 @@ A .NET Standard 2.1 SQL builder with Native AOT support.
 - **Extensible dialects:** customize SQL details through `ISqlDialect`, without
   adding database-provider dependencies.
 
-## What this library is NOT:
-- Not an ORM, it's a fancy SQL builder
-
 ## Runtime compatibility
 
 - Core targets **netstandard2.1**: .NET Core 3.0+ and .NET 5+,
   **not legacy .NET Framework**.
 - Native AOT sample and test consumers target .NET 11.
-- Additional scalar types are supported when available in the runtime:
-  - `DateOnly`
-  - `TimeOnly`
-  - `Half`
 
 ## Quick start
 
@@ -76,13 +70,11 @@ public class User
 
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
   database provider; see the [SQLite/Dapper.AOT sample](Sample/Program.cs).
-- Examples are independent and reuse the `queries` factory and `User` model.
-- SQL examples use SQLite; other dialects may generate different SQL.
-- Some examples use C# 12 syntax, including collection expressions.
+- Examples reuse `queries` and `User`; SQL is SQLite unless labeled otherwise.
 - Names default to class/property names; `[Table]` and `[Column]` override them.
 - Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
 
-All factories have typed and string-based versions:
+String-based equivalent:
 
 ```csharp
 var byName = queries.CreateSelect().Select("Id", "Name").From("Users")
@@ -93,8 +85,6 @@ var byName = queries.CreateSelect().Select("Id", "Name").From("Users")
 
 <details>
 <summary>Arithmetic and typed projections</summary>
-
-An aliased numeric selection can use arithmetic:
 
 ```csharp
 var nextIds = queries.CreateSelect<User>()
@@ -108,11 +98,9 @@ var nextIds = queries.CreateSelect<User>()
   - `-`
   - `*`
   - `/`
-- These operators follow database semantics, which can differ from C# in division
-  and overflow. The alias does not create a C# property.
+- Arithmetic follows database division and overflow rules.
 
-SQLite, PostgreSQL, and MySQL also support restricted expressions intended to
-preserve C# behavior for correctly mapped values:
+Also supported with restricted operands:
 
 - **Modulo:** an `int` or `long` property or literal with a positive literal divisor.
 - **Casts:** widening integer casts to `int` or `long`; narrowing and
@@ -122,9 +110,7 @@ preserve C# behavior for correctly mapped values:
 - **Coalescing:** strings and integral values.
 - **Conditional expressions:** string or integral results and comparisons of
   non-nullable `int` or `long` properties and literals.
-- Operands must themselves be supported safe expressions. Captured variables,
-  arbitrary method calls, and other unsupported forms are rejected.
-- Database columns must contain values valid for their mapped C# property types.
+- Captured variables and arbitrary method calls are rejected.
 
 Use an anonymous type or a result model to reference projected properties:
 
@@ -140,18 +126,13 @@ var projected = queries.CreateSelect<User>()
 // @p0 = 1, @p1 = 1
 ```
 
-- The first typed projection snapshots the source query and creates a subquery.
-  Subsequent `Where`, `OrderBy`, and `Select` reference projected properties.
+- Configure source joins, filters, and grouping before projecting.
 - Omit the second `Select` to return all projected properties.
-- Configure source joins, filters, and grouping before the projection.
-- Unsupported expressions are rejected. Result models need public properties
-  matching the initializer.
+- Result-model properties must match the initializer.
 - For a single source property without a typed projection, use
   `.Select([user => user.Name])` to disambiguate the overload.
 - For multiple source properties, use `.Select(user => user.Id, user => user.Name)`.
-- Native AOT preserves public projection properties through the typed overload.
-  Object-projection lambdas can still produce IL2026 warnings because C# emits
-  trimming-sensitive expression-tree APIs; test each published projection shape.
+- Object-projection lambdas can produce IL2026 warnings; verify them when publishing AOT.
 
 </details>
 
@@ -178,16 +159,8 @@ var grace = queries.CreateSelect<User>()
 // grace.Parameters: @p0 = "Grace"
 ```
 
-- The second query reuses cached SQL for the same shape; each query keeps its own
-  parameter values.
-- Cache keys include:
-  - Dialect
-  - Tables and columns
-  - Operators
-  - Joins and subqueries
-  - Parameter counts, but not parameter values
-- `NULL` can change the query shape.
-- CREATE TABLE defaults are SQL literals and are included in the key.
+- Same SQL shape, separate parameter values. `NULL` can change the shape.
+- DDL defaults and CHECK values are literals, so changing them changes cached SQL.
 
 Choose an eviction strategy or disable SQL caching:
 
@@ -199,9 +172,8 @@ var noCache = new NoCacheQueryCache();        // Does not retain SQL.
 var queries = new SelectQueryBuilder(new SqliteDialect(), fifo);
 ```
 
-- LRU and FIFO are thread-safe, default to 10 entries, and require a positive `maxSize`.
+- LRU and FIFO are thread-safe; `maxSize` must be positive (default: 10).
 - SQL caching is bypassed for custom dialects.
-- Benchmark your workload: caching may be slower for simple queries.
 
 <details>
 <summary>Metadata caching and custom eviction strategies</summary>
@@ -240,7 +212,6 @@ public sealed class MostRecentlyUsedCache(int maxSize = 10) : BoundedQueryCache(
   - Wait on other cache users
 - For a fully custom SQL cache, implement [IQueryCache](Core/Interfaces/IQueryCache.cs)
   with thread-safe, ordinal string keys and string values.
-- Returning a different SQL string instance on each hit may cause rendering to run again.
 
 </details>
 
@@ -390,20 +361,16 @@ Supported SELECT features:
 - `Where` / `AndWhere` combine with AND; `OrWhere` adds OR.
 - Equality with `null` or `DBNull.Value` becomes `IS NULL`; inequality becomes `IS NOT NULL`.
 - `In` requires a non-empty collection without `null` or `DBNull.Value` elements.
-- Comparisons and `Between` bounds that require non-null values reject `DBNull.Value` too.
-- `Between` is inclusive; `Like` requires a string.
+- `Between` requires two non-null bounds; `Like` requires a string.
 - Repeated `OrderBy` calls append keys; ascending is the default.
 - `Distinct()` applies to the complete projection.
-- String-based `Select` rejects null, empty, or whitespace column names without
-  changing the existing selection.
 
 </details>
 
 <details>
 <summary>Compile-time query diagnostics</summary>
 
-The NuGet package includes a C# analyzer that reports warnings for statically
-identifiable query errors:
+The package includes these compiler warnings:
 
 | ID | Checks |
 | --- | --- |
@@ -412,13 +379,16 @@ identifiable query errors:
 | `SQLAOT003` | Unsupported projection expressions and duplicate projection aliases. |
 | `SQLAOT004` | Inline scalar and `IN` subqueries with an incorrect number of selected columns. |
 | `SQLAOT005` | Ungrouped selected columns in statically identifiable grouped queries. |
-| `SQLAOT006` | Invalid joins, correlations, and inline MySQL `FULL JOIN` calls. |
+| `SQLAOT006` | Invalid joins, correlations, and inline MySQL/MariaDB `FULL JOIN` calls. |
 | `SQLAOT007` | Empty/invalid RETURNING columns, duplicate mapped columns in a fluent chain, and inline MySQL RETURNING calls. |
 | `SQLAOT008` | Invalid constant sort directions. |
 
-For example, `Math.Abs(user.Id)` warns because it can overflow. Consider
-`Math.Abs((long)user.Id)` instead. Configure severity using standard
-`.editorconfig` settings, for example `dotnet_diagnostic.SQLAOT003.severity = error`.
+`Math.Abs(user.Id)` can overflow; use `Math.Abs((long)user.Id)`.
+To make a warning an error:
+
+```ini
+dotnet_diagnostic.SQLAOT003.severity = error
+```
 
 Examples caught before execution:
 
@@ -427,10 +397,7 @@ Examples caught before execution:
 - `.Where(user => user.Id, WhereOperator.In, (object[])[1, DBNull.Value])`: null IN element.
 - `.OrderBy(user => user.Id, (SortDirection)999)`: invalid direction.
 
-- Checks directly visible expressions and simple fluent chains.
-- Does not execute callbacks, follow mutable builders, or validate the live database schema.
-- Runtime validation remains necessary.
-- Runs only in the compiler, not in the application's Native AOT runtime dependencies.
+- Only directly visible expressions and fluent chains are checked; runtime validation still applies.
 
 </details>
 
@@ -463,8 +430,7 @@ Supported JOIN types:
 - `Cross`
 
 - Non-cross joins require direct-property equality.
-- Joined-model projections may be selected before the join.
-- Filters and grouping require the model to be joined first.
+- Join a model before filtering or grouping its columns.
 
 The following examples use these models:
 
@@ -519,15 +485,12 @@ var exists = queries.CreateSelect<User>().Select([user => user.Id])
 // @p0 = "Engineering"
 ```
 
-Omit the equality callback for an uncorrelated subquery. String subqueries use
-`From` and `WhereColumns` with distinct aliases; group OR filters to preserve correlation.
+Omit the equality callback for an uncorrelated subquery.
 
 </details>
 
 <details>
 <summary>IN, scalar, FROM, and JOIN subqueries</summary>
-
-Subquery callbacks configure a SELECT using the same builder API.
 
 - **IN subquery:** filter by values returned by another query.
 
@@ -599,35 +562,14 @@ var joined = queries.CreateSelect<User>()
 // ON "t0"."DepartmentId" = "t1"."Id"
 ```
 
-Subquery rules:
-
-- **Nesting:** callbacks can contain subqueries, as in `departmentCompany`.
-  There is no fixed library nesting limit; practical depth depends on the runtime
-  and database. Typed correlations connect each subquery to its immediate parent.
-- **Scalar comparisons:** `WhereSubquery` compares a column against a scalar
-  subquery using a comparison operator.
-- **NOT IN:** `WhereInSubquery` accepts `negated: true`. Database-defined NULL
-  semantics apply; a NULL in the subquery can prevent matches.
-- **OR:** both filter methods accept `or: true`.
-- **Condition groups:** both methods work inside groups, including UPDATE and DELETE filters.
-- **Column count:** scalar and IN subqueries must select exactly one column.
-- **Row count:** callers must ensure scalar subqueries return at most one row;
-  databases differ in how they handle more.
-- **Correlation:** typed scalar and IN subqueries accept an optional direct-property
-  equality `on` expression. Typed subquery filters, correlations, and derived joins
-  reference the root model on the outer side.
-- **Derived tables:** FROM and JOIN subqueries are not lateral and cannot reference
-  the outer query. For typed builders, the outer or joined model's mapped column
-  names must match the output; select every column referenced by the outer query.
-- **Output names:** derived columns must have unique names; alias computed and
-  aggregate selections.
-- **String builders:** use column names and explicit derived-table aliases.
-  A string JOIN takes outer and derived columns for equality, or no columns for CROSS JOIN.
-  Use `SelectColumn` to select from a specific joined alias.
-- **Snapshots:** subqueries are snapshotted when added and share parameter numbering
-  with the outer query.
-- **Typed projections:** add these operations before a typed projection.
-  The projected builder itself exposes filtering, ordering, and selection.
+- Scalar and IN subqueries must select exactly one column.
+- Scalar subqueries must return at most one row; use an aggregate when appropriate.
+- `negated: true` generates NOT IN; a NULL in its results can prevent matches.
+- `or: true` adds an OR filter. Group OR conditions to preserve correlation.
+- Typed correlations connect to the immediate parent query.
+- FROM/JOIN subqueries cannot reference the outer query.
+  Their output names must be unique and include every column used outside.
+- Configure subqueries before creating a typed projection.
 
 </details>
 
@@ -642,8 +584,6 @@ Supported aggregate functions:
 - `Min`
 - `Max`
 
-Example with GROUP BY and HAVING:
-
 ```csharp
 var totals = queries.CreateSelect<User>()
     .Select([user => user.Name]).Select(AggregateFunction.Count, alias: "Total")
@@ -655,12 +595,7 @@ var totals = queries.CreateSelect<User>()
 // GROUP BY "Name" HAVING COUNT(*) > @p0 ORDER BY "Name" ASC
 ```
 
-- `Select` and `Having` accept a function and column selector, for example
-  `Select(AggregateFunction.Sum, user => user.Id, alias: "TotalIds")`.
-- For `COUNT(*)`, use `Select(AggregateFunction.Count)` or
-  `Having(AggregateFunction.Count, operator, value)` without a column.
-- `Having(column, operator, value)` filters a grouped column without an aggregate;
-  the column must appear in `GroupBy`.
+- Omit the column selector for `COUNT(*)`.
 - Counting a column excludes nulls.
 - Non-aggregate selected/ordered columns must appear in GROUP BY.
 - Outer columns used to correlate a scalar selection must also appear in GROUP BY.
@@ -719,41 +654,25 @@ var delete = queries.CreateDelete<User>()
 // DELETE FROM "Users" WHERE "Id" = @p0 RETURNING "Id", "Name"
 ```
 
-- **String targets:**
-  - `CreateInsert().Into(...)`
-  - `CreateUpdate().Table(...)`
-  - `CreateDelete().From(...)`
-- **Single-row inserts:** chain `Value(column, value)` calls.
-- **Multiple typed rows:** select `Columns` and pass models to `Values`.
-  Only selected properties are inserted; values are captured when `Values` is called.
-- **Multiple string-based rows:** specify `Into` first, then `Columns` and `Values`.
-  Each row must match the insert columns.
-- **Fluent stages:** single-row and multi-row styles are separate. Columns precede
-  rows; `Build` is exposed only after values are supplied.
-- **INSERT RETURNING:** comes after values. Retained earlier stages cannot mix styles or
-  alter rows after `Returning`.
-  - Supported by SQLite 3.35.0+ and PostgreSQL; execute as a query to read returned rows.
-  - Not supported by MySQL.
-  - Custom dialects can implement `IInsertReturningDialect` for the same syntax.
-- **UPDATE/DELETE RETURNING:** available after a filter or `AllowAllRows()`.
-  - UPDATE returns updated values; DELETE returns deleted values.
-  - SQLite 3.35.0+ and PostgreSQL are supported; MySQL throws `NotSupportedException`.
-  - Execute `Sql` with `Parameters` as a query to read the returned rows.
-  - String builders use `.Returning("Id", "Name")`; typed builders use mapped selectors.
-  - Repeated calls append columns; empty, invalid, and duplicate columns are rejected.
-  - Filters can still be added after `Returning`; write safety remains unchanged.
-  - Custom dialects opt in separately with `IUpdateReturningDialect` and
-    `IDeleteReturningDialect`.
-- **UPDATE/DELETE safety:** `Build` requires a filter or `AllowAllRows()`.
-  `AllowAllRows()` preserves existing filters; callers remain responsible for
-  predicates and transactions.
-- **Grouped filters and EXISTS:** supported by UPDATE and DELETE through group callbacks.
+- String targets use `Into` for INSERT, `Table` for UPDATE, and `From` for DELETE.
+- Multi-row inserts write only selected columns; every row must match them.
+- RETURNING requires SQLite 3.35.0+, PostgreSQL, or MariaDB 13.0+; MySQL throws.
+- Execute RETURNING statements as queries: UPDATE returns updated rows; DELETE returns deleted rows.
+- Repeated `Returning` calls append to one clause; duplicates are rejected.
+- `AllowAllRows()` permits unfiltered UPDATE/DELETE; it does not remove existing filters.
+- Grouped filters and EXISTS also work with UPDATE/DELETE.
 
 </details>
 
 ## CREATE TABLE
 
-Infer mapped scalar properties with `CreateTable<User>()`, or define columns explicitly:
+Infer columns from a model, or define them explicitly:
+
+```csharp
+var inferred = queries.CreateTable<User>().Build();
+// CREATE TABLE "Users" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+// "Name" TEXT NOT NULL, "DepartmentId" INTEGER)
+```
 
 ```csharp
 var schema = queries.CreateTable()
@@ -770,15 +689,61 @@ var schema = queries.CreateTable()
 The string builder requires a table and at least one column before `Build`.
 
 <details>
+<summary>Supported C# property types</summary>
+
+`CreateTable<T>()` infers columns from these class property types:
+
+- `byte`
+- `sbyte`
+- `short`
+- `ushort`
+- `int`
+- `uint`
+- `long`
+- `ulong`
+- `Half`
+- `float`
+- `double`
+- `decimal`
+- `bool`
+- `char`
+- `string`
+- `byte[]`
+- `Guid`
+- `DateOnly`
+- `TimeOnly`
+- `DateTime`
+- `DateTimeOffset`
+- `TimeSpan`
+- Enum types, mapped using their underlying integer type.
+
+Nullable value types are supported (`T?`).
+Mark navigation objects and unsupported collections with `[NotMapped]`.
+MySQL and MariaDB reject `DateTimeOffset` and `TimeSpan` columns.
+
+</details>
+
+<details>
 <summary>Schema options and model inference</summary>
 
 - Primary/unique keys can be composite. Primary keys force NOT NULL.
 - Auto-increment requires a single-column integer primary key with no default.
-- `ForeignKey(["DepartmentId"], "Departments", "Id")` adds a foreign key.
-  Enable `PRAGMA foreign_keys = ON` in SQLite.
-- `Default(column, value)` accepts compatible CLR literals, not raw SQL.
+```csharp
+var defaults = queries.CreateTable().Table("Users")
+    .Column("Id", ColumnType.Integer).PrimaryKey("Id")
+    .Column("DepartmentId", ColumnType.Integer)
+    .Column("Active", ColumnType.Boolean, nullable: false).Default("Active", true)
+    .ForeignKey(["DepartmentId"], "Departments", "Id")
+    .Build();
+// CREATE TABLE "Users" ("Id" INTEGER NOT NULL, "DepartmentId" INTEGER,
+// "Active" INTEGER NOT NULL DEFAULT (1), PRIMARY KEY ("Id"),
+// FOREIGN KEY ("DepartmentId") REFERENCES "Departments" ("Id"))
+```
+
+- Enable `PRAGMA foreign_keys = ON` in SQLite.
+- Defaults are compatible CLR literals, not raw SQL.
 - SQLite does not enforce text length or decimal precision/scale.
-- `IfNotExists()` does not migrate existing schemas; ALTER TABLE is not supported.
+- `IfNotExists()` does not migrate existing tables.
 
 Supported model attributes:
 
@@ -798,34 +763,144 @@ Inference rules:
 - Reference properties are nullable unless marked `[Required]` or used as keys,
   regardless of C# nullable annotations.
 - Prefer `[StringLength]` for AOT: the `[MaxLength]` constructor can cause a trimming warning.
-- Typed `Column(property, type, ...)` overrides inferred type/size options;
-  other schema methods also accept selectors.
-- Configure unique/foreign keys fluently; they are not inferred from navigation properties.
-- Mark non-scalar properties `[NotMapped]`.
+- Override inferred types with `Column(property, type, ...)`.
+- Unique/foreign keys must be configured explicitly.
+
+</details>
+
+## ALTER TABLE
+
+Build one operation per statement:
+
+```csharp
+var add = queries.CreateAlterTable().Table("Users")
+    .AddColumn("Active", ColumnType.Boolean, nullable: false)
+    .Default(true)
+    .Build();
+// SQLite: ALTER TABLE "Users" ADD COLUMN "Active" INTEGER NOT NULL DEFAULT 1
+
+var rename = queries.CreateAlterTable<User>()
+    .RenameColumn(user => user.Name, "DisplayName")
+    .Build();
+// ALTER TABLE "Users" RENAME COLUMN "Name" TO "DisplayName"
+
+var drop = queries.CreateAlterTable().Table("Users")
+    .DropColumn("LegacyCode")
+    .Build();
+// ALTER TABLE "Users" DROP COLUMN "LegacyCode"
+```
+
+- `AddColumn`
+- `DropColumn` (SQLite 3.35.0+)
+- `RenameColumn` (SQLite 3.25.0+)
+- `RenameTable`
+- `ChangeColumn`: type and nullability on PostgreSQL / MySQL / MariaDB.
+- `ChangeColumnType`: type only on PostgreSQL.
+- `SetNullable`: nullability only on PostgreSQL / SQLite 3.53.0+.
+- Add / drop primary-key, unique, foreign-key, and CHECK constraints on PostgreSQL / MySQL / MariaDB.
+
+<details>
+<summary>Column changes, constraints, and dialect limitations</summary>
+
+```csharp
+var postgres = new SelectQueryBuilder(new PostgreSqlDialect(), new LruQueryCache());
+var mysql = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
+
+var change = postgres.CreateAlterTable().Table("Users")
+    .ChangeColumn("Name", ColumnType.Text, nullable: false, length: 200)
+    .Build();
+// ALTER TABLE "Users" ALTER COLUMN "Name" TYPE VARCHAR(200),
+// ALTER COLUMN "Name" SET NOT NULL
+
+var mysqlChange = mysql.CreateAlterTable().Table("Users")
+    .ChangeColumn("Name", ColumnType.Text, nullable: false, length: 200)
+    .Default("Unknown")
+    .Build();
+// ALTER TABLE `Users` MODIFY COLUMN `Name` VARCHAR(200) NOT NULL
+// DEFAULT (CONVERT(X'556E6B6E6F776E' USING utf8mb4))
+
+var typeOnly = postgres.CreateAlterTable().Table("Users")
+    .ChangeColumnType("Id", ColumnType.BigInt).Build();
+// ALTER TABLE "Users" ALTER COLUMN "Id" TYPE BIGINT
+
+var nullable = postgres.CreateAlterTable<User>()
+    .SetNullable(user => user.DepartmentId, true).Build();
+// ALTER TABLE "Users" ALTER COLUMN "DepartmentId" DROP NOT NULL
+
+var primaryKey = postgres.CreateAlterTable().Table("Users")
+    .AddPrimaryKey("pk_users", "Id").Build();
+// ALTER TABLE "Users" ADD CONSTRAINT "pk_users" PRIMARY KEY ("Id")
+
+var unique = postgres.CreateAlterTable<User>()
+    .AddUnique("uq_users_name", user => user.Name)
+    .Build();
+// ALTER TABLE "Users" ADD CONSTRAINT "uq_users_name" UNIQUE ("Name")
+
+var foreignKey = postgres.CreateAlterTable().Table("Users")
+    .AddForeignKey("fk_users_department", ["DepartmentId"], "Departments", "Id")
+    .Build();
+// ALTER TABLE "Users" ADD CONSTRAINT "fk_users_department"
+// FOREIGN KEY ("DepartmentId") REFERENCES "Departments" ("Id")
+
+var check = postgres.CreateAlterTable().Table("Users")
+    .AddCheck("ck_users_age", "Age", WhereOperator.Between, 0, 150)
+    .Build();
+// ALTER TABLE "Users" ADD CONSTRAINT "ck_users_age" CHECK ("Age" BETWEEN 0 AND 150)
+
+var remove = postgres.CreateAlterTable().Table("Users")
+    .DropConstraint("uq_users_name", TableConstraintType.Unique)
+    .Build();
+// ALTER TABLE "Users" DROP CONSTRAINT "uq_users_name"
+
+var mysqlRemove = mysql.CreateAlterTable().Table("Users")
+    .DropConstraint("uq_users_name", TableConstraintType.Unique).Build();
+// ALTER TABLE `Users` DROP INDEX `uq_users_name`
+```
+
+- Update model mappings after renaming a table or column.
+- `Default(value)` returns a new column builder; retain the result.
+- SQLite NOT NULL additions require a non-null literal default.
+- SQLite type changes and standalone constraint changes throw; no table rebuilding.
+- SQLite `SetNullable` requires 3.53.0+.
+- MySQL/MariaDB `ChangeColumn` replaces the full definition; omitted defaults and attributes are lost.
+  Restate defaults. This API does not preserve auto-increment or collation.
+- MySQL/MariaDB require `ChangeColumn` instead of partial type/nullability changes.
+- PostgreSQL type changes require implicit conversion; custom `USING` is unsupported.
+- CHECK supports one column and literal comparisons. MySQL requires 8.0.16+.
+- MySQL/MariaDB primary keys use `DROP PRIMARY KEY`; the supplied name is ignored.
+- Custom dialects throw explicitly for ALTER TABLE.
 
 </details>
 
 ## Dialects
 
-Built-in dialects are stateless and reusable:
+| SQL detail | SQLite | PostgreSQL | MySQL 8.0.13+ | MariaDB 13.0+ |
+| --- | --- | --- | --- | --- |
+| Generated keys | INTEGER PRIMARY KEY AUTOINCREMENT | GENERATED BY DEFAULT AS IDENTITY | AUTO_INCREMENT | AUTO_INCREMENT |
+| Boolean / binary | INTEGER / BLOB | BOOLEAN / BYTEA | BOOLEAN / BLOB | BOOLEAN / BLOB |
+| GUID / date-time | TEXT | UUID / native date-time types | CHAR(36) / DATETIME(6) | UUID / DATETIME(6) |
+| Text length | TEXT; not enforced | VARCHAR(n) | VARCHAR(n) | VARCHAR(n) |
 
-| SQL detail | SQLite | PostgreSQL | MySQL 8.0.13+ |
-| --- | --- | --- | --- |
-| Generated keys | INTEGER PRIMARY KEY AUTOINCREMENT | GENERATED BY DEFAULT AS IDENTITY | AUTO_INCREMENT |
-| Boolean / binary | INTEGER / BLOB | BOOLEAN / BYTEA | BOOLEAN / BLOB |
-| GUID / date-time | TEXT | UUID / native date-time types | CHAR(36) / DATETIME(6) |
-| Text length | TEXT; not enforced | VARCHAR(n) | VARCHAR(n) |
-
-- SQLite and PostgreSQL use double-quoted identifiers; MySQL uses backticks.
-- All dialects use named `@p0` parameters.
-- Execute PostgreSQL queries through Npgsql.
-- Execute MySQL queries through a compatible provider such as MySqlConnector.
-- Providers can be used directly or through Dapper.
+Use Npgsql for PostgreSQL or MySqlConnector for MySQL/MariaDB; both work directly or through Dapper.
 
 <details>
 <summary>MySQL compatibility and limits</summary>
 
-Use `new MySqlDialect()` for MySQL 8.0.13 or later.
+MySQL 8.0.13+:
+
+```csharp
+var mysql = new SelectQueryBuilder(new MySqlDialect(), new LruQueryCache());
+var invoices = mysql.CreateTable().Table("Invoices")
+    .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
+    .Column("Reference", ColumnType.Guid)
+    .Column("Amount", ColumnType.Decimal, precision: 12, scale: 2)
+    .Column("IssuedAt", ColumnType.Timestamp)
+    .Column("Name", ColumnType.Text, length: 100).Unique("Name")
+    .Build();
+// CREATE TABLE `Invoices` (`Id` INTEGER AUTO_INCREMENT NOT NULL,
+// `Reference` CHAR(36), `Amount` DECIMAL(12, 2), `IssuedAt` DATETIME(6),
+// `Name` VARCHAR(100), PRIMARY KEY (`Id`), UNIQUE (`Name`))
+```
 
 - Unsupported:
   - `FULL JOIN`
@@ -836,7 +911,42 @@ Use `new MySqlDialect()` for MySQL 8.0.13 or later.
 - Date and datetime defaults support years 1000–9999.
 - Time and datetime defaults support microsecond precision.
 - Decimal precision is limited to 65; scale is limited to 30.
-- Database settings, index-size limits, and existing schemas may impose additional restrictions.
+
+</details>
+
+<details>
+<summary>MariaDB 13.0+ examples</summary>
+
+```csharp
+var maria = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+
+var insert = maria.CreateInsert<User>()
+    .Value(user => user.Name, "Ada").Returning(user => user.Id).Build();
+// INSERT INTO `Users` (`Name`) VALUES (@p0) RETURNING `Id`
+
+var update = maria.CreateUpdate<User>()
+    .Set(user => user.Name, "Changed").Where(user => user.Id, WhereOperator.Equal, 1)
+    .Returning(user => user.Id, user => user.Name).Build();
+// UPDATE `Users` SET `Name` = @p0 WHERE `Id` = @p1 RETURNING `Id`, `Name`
+
+var delete = maria.CreateDelete<User>()
+    .Where(user => user.Id, WhereOperator.Equal, 2).Returning(user => user.Id).Build();
+// DELETE FROM `Users` WHERE `Id` = @p0 RETURNING `Id`
+
+var schema = maria.CreateTable().Table("Tokens")
+    .Column("Id", ColumnType.Guid).PrimaryKey("Id")
+    .Column("Amount", ColumnType.Decimal, precision: 65, scale: 38).Build();
+// CREATE TABLE `Tokens` (`Id` UUID NOT NULL, `Amount` DECIMAL(65, 38), PRIMARY KEY (`Id`))
+
+var removeCheck = maria.CreateAlterTable().Table("Users")
+    .DropConstraint("ck_users_age", TableConstraintType.Check).Build();
+// ALTER TABLE `Users` DROP CONSTRAINT `ck_users_age`
+```
+
+- Targets **13.0+**: UPDATE RETURNING is not available on older MariaDB versions.
+- `Guid` uses native `UUID`; decimal scale supports up to 38.
+- Unique TEXT/BLOB keys are supported; primary/foreign TEXT/BLOB keys require unsupported index prefixes.
+- FULL JOIN, timezone-aware timestamps, and intervals are unsupported.
 
 </details>
 

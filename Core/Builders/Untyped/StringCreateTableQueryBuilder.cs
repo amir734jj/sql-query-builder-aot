@@ -89,7 +89,7 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     /// <returns>The operation result.</returns>
     public ICreateTableReadyQueryBuilder PrimaryKey(params string[] columns)
     {
-        this.state.PrimaryKey = ValidateNames(columns);
+        this.state.PrimaryKey = ConstraintColumns.Validate(columns);
         return this;
     }
 
@@ -113,7 +113,7 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     /// <returns>The operation result.</returns>
     public ICreateTableReadyQueryBuilder Unique(params string[] columns)
     {
-        this.state.UniqueConstraints.Add(ValidateNames(columns));
+        this.state.UniqueConstraints.Add(ConstraintColumns.Validate(columns));
         return this;
     }
 
@@ -142,8 +142,8 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     public ICreateTableReadyQueryBuilder ForeignKey(string[] columns, string referencedTable, params string[] referencedColumns)
     {
         Guard.NotNullOrWhiteSpace(referencedTable);
-        var names = ValidateNames(columns);
-        var references = ValidateNames(referencedColumns);
+        var names = ConstraintColumns.Validate(columns);
+        var references = ConstraintColumns.Validate(referencedColumns);
         if (names.Length != references.Length)
         {
             throw new ArgumentException("Foreign key and referenced column counts must match.", nameof(referencedColumns));
@@ -189,31 +189,5 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
         };
         ColumnDefinitionValidator.Validate(column);
         this.state.Columns[index] = column;
-    }
-
-    /// <summary>
-    /// Validates a nonempty list of distinct constraint column names.
-    /// </summary>
-    /// <param name="columns">The columns value.</param>
-    /// <returns>The operation result.</returns>
-    private static string[] ValidateNames(string[] columns)
-    {
-        Guard.NotNull(columns);
-        if (columns.Length == 0)
-        {
-            throw new ArgumentException("At least one constraint column is required.", nameof(columns));
-        }
-
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var column in columns)
-        {
-            Guard.NotNullOrWhiteSpace(column);
-            if (!names.Add(column))
-            {
-                throw new ArgumentException("Duplicate constraint columns are not supported.", nameof(columns));
-            }
-        }
-
-        return columns.ToArray();
     }
 }

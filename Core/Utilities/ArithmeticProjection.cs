@@ -52,7 +52,7 @@ internal static class ArithmeticProjection<
             return new ArithmeticColumn(new ColumnReference(name, ProjectionSource: typeof(T)));
         }
 
-        if (dialect is not (SqliteDialect or PostgreSqlDialect or MySqlDialect))
+        if (dialect is not (SqliteDialect or PostgreSqlDialect or MySqlDialect or MariaDbDialect))
         {
             throw new NotSupportedException("This projection expression is not supported by the selected dialect.");
         }

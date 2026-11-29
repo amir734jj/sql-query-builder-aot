@@ -98,6 +98,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Key == y.Key)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Inner, (x, y) => x.Id == y.Id, JoinInclusivity.Exclusive)", "SQLAOT006")]
     [Arguments("new SelectQueryBuilder(new MySqlDialect(), new NoCacheQueryCache()).CreateSelect<User>().Join<Department>(JoinType.Full, (x, y) => x.Id == y.Id)", "SQLAOT006")]
+    [Arguments("new SelectQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache()).CreateSelect<User>().Join<Department>(JoinType.Full, (x, y) => x.Id == y.Id)", "SQLAOT006")]
     public async Task ReportsProvablyInvalidQueries(string query, string expectedId)
     {
         var diagnostics = await Analyze(query);
@@ -120,6 +121,9 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning([\"Id\", \"Name\"])")]
     [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(\"Id\", \"id\")")]
     [Arguments("new SelectQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache()).CreateDelete<User>().AllowAllRows().Returning(x => x.Id)")]
+    [Arguments("new SelectQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache()).CreateInsert<User>().Value(x => x.Name, \"Ada\").Returning(x => x.Id)")]
+    [Arguments("new SelectQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache()).CreateUpdate<User>().Set(x => x.Name, \"Ada\").AllowAllRows().Returning(x => x.Id)")]
+    [Arguments("new SelectQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache()).CreateDelete<User>().AllowAllRows().Returning(x => x.Id)")]
     [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, SortDirection.Descending)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new[] { 1, 2 })")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, 1, 2)")]

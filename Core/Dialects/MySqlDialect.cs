@@ -25,13 +25,7 @@ public sealed class MySqlDialect : IJoinTypeDialect
     /// <inheritdoc />
     public string QuoteIdentifier(string identifier)
     {
-        Guard.NotNullOrWhiteSpace(identifier);
-        if (identifier.Contains('\0'))
-        {
-            throw new ArgumentException("MySQL identifiers cannot contain NUL.", nameof(identifier));
-        }
-
-        return $"`{identifier.Replace("`", "``")}`";
+        return QuoteIdentifierCore(identifier, "MySQL");
     }
 
     /// <inheritdoc />
@@ -55,20 +49,54 @@ public sealed class MySqlDialect : IJoinTypeDialect
     /// <inheritdoc />
     public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
     {
+        return GetColumnTypeCore(type, length, precision, scale, "MySQL", 30);
+    }
+
+    /// <inheritdoc />
+    public string FormatLiteral(object? value)
+    {
+        return FormatLiteralCore(value, "MySQL");
+    }
+
+    /// <summary>Quotes an identifier using shared MySQL-family syntax.</summary>
+    /// <param name="identifier">The identifier.</param>
+    /// <param name="database">The database name used in validation errors.</param>
+    /// <returns>The escaped identifier.</returns>
+    internal static string QuoteIdentifierCore(string identifier, string database)
+    {
+        Guard.NotNullOrWhiteSpace(identifier);
+        if (identifier.Contains('\0'))
+        {
+            throw new ArgumentException($"{database} identifiers cannot contain NUL.", nameof(identifier));
+        }
+
+        return $"`{identifier.Replace("`", "``")}`";
+    }
+
+    /// <summary>Maps shared column syntax while checking database-specific decimal limits.</summary>
+    /// <param name="type">The portable type.</param>
+    /// <param name="length">The text length.</param>
+    /// <param name="precision">The decimal precision.</param>
+    /// <param name="scale">The decimal scale.</param>
+    /// <param name="database">The database name.</param>
+    /// <param name="maximumScale">The supported decimal scale.</param>
+    /// <returns>The SQL type.</returns>
+    internal static string GetColumnTypeCore(ColumnType type, int? length, int? precision, int? scale, string database, int maximumScale)
+    {
         ColumnDefinitionValidator.ValidateType(type, length, precision, scale);
         if (precision > 65)
         {
-            throw new ArgumentOutOfRangeException(nameof(precision), "MySQL supports decimal precision up to 65.");
+            throw new ArgumentOutOfRangeException(nameof(precision), $"{database} supports decimal precision up to 65.");
         }
 
-        if (scale > 30)
+        if (scale > maximumScale)
         {
-            throw new ArgumentOutOfRangeException(nameof(scale), "MySQL supports decimal scale up to 30.");
+            throw new ArgumentOutOfRangeException(nameof(scale), $"{database} supports decimal scale up to {maximumScale}.");
         }
 
         if (length > 65535)
         {
-            throw new ArgumentOutOfRangeException(nameof(length), "MySQL VARCHAR length cannot exceed 65535.");
+            throw new ArgumentOutOfRangeException(nameof(length), $"{database} VARCHAR length cannot exceed 65535.");
         }
 
         return type switch
@@ -87,13 +115,16 @@ public sealed class MySqlDialect : IJoinTypeDialect
             ColumnType.Time => "TIME(6)",
             ColumnType.Timestamp => "DATETIME(6)",
             ColumnType.TimestampWithTimeZone or ColumnType.Interval =>
-                throw new NotSupportedException($"MySQL does not support column type {type}."),
+                throw new NotSupportedException($"{database} does not support column type {type}."),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown column type."),
         };
     }
 
-    /// <inheritdoc />
-    public string FormatLiteral(object? value)
+    /// <summary>Formats a literal using shared MySQL-family syntax.</summary>
+    /// <param name="value">The literal value.</param>
+    /// <param name="database">The database name.</param>
+    /// <returns>The escaped SQL literal.</returns>
+    internal static string FormatLiteralCore(object? value, string database)
     {
         return value switch
         {
@@ -102,11 +133,11 @@ public sealed class MySqlDialect : IJoinTypeDialect
             DateTime { Year: >= 1000 } date when date.Ticks % 10 == 0 =>
                 SqlLiteral.Quote(date.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture)),
             DateTime { Year: < 1000 } =>
-                throw new NotSupportedException("MySQL DATETIME defaults must be in the range 1000-9999."),
-            DateTime => throw new NotSupportedException("MySQL supports at most six fractional digits for date/time defaults."),
-            IFormattable date when PlatformScalarTypes.IsDateOnly(value.GetType()) => FormatDate(date),
-            IFormattable time when PlatformScalarTypes.IsTimeOnly(value.GetType()) => FormatTime(time),
-            DateTimeOffset or TimeSpan => throw new NotSupportedException("MySQL has no equivalent timezone-aware timestamp or interval type."),
+                throw new NotSupportedException($"{database} DATETIME defaults must be in the range 1000-9999."),
+            DateTime => throw new NotSupportedException($"{database} supports at most six fractional digits for date/time defaults."),
+            IFormattable date when PlatformScalarTypes.IsDateOnly(value.GetType()) => FormatDate(date, database),
+            IFormattable time when PlatformScalarTypes.IsTimeOnly(value.GetType()) => FormatTime(time, database),
+            DateTimeOffset or TimeSpan => throw new NotSupportedException($"{database} has no equivalent timezone-aware timestamp or interval type."),
             _ => SqlLiteral.Format(value),
         };
     }
@@ -115,16 +146,18 @@ public sealed class MySqlDialect : IJoinTypeDialect
     /// Rejects TEXT and BLOB keys that would require unsupported index prefixes.
     /// </summary>
     /// <param name="table">The table value.</param>
-    internal static void ValidateTable(CreateTableQueryState table)
+    /// <param name="database">The database name.</param>
+    /// <param name="validateUniqueKeys">Whether unique keys also require index prefixes.</param>
+    internal static void ValidateTable(CreateTableQueryState table, string database = "MySQL", bool validateUniqueKeys = true)
     {
         foreach (var column in table.Columns)
         {
             if ((column.Type == ColumnType.Binary || column is { Type: ColumnType.Text, Length: null })
                 && (table.PrimaryKey.Contains(column.Name)
-                    || table.UniqueConstraints.Any(columns => columns.Contains(column.Name))
+                    || (validateUniqueKeys && table.UniqueConstraints.Any(columns => columns.Contains(column.Name)))
                     || table.ForeignKeys.Any(key => key.Columns.Contains(column.Name))))
             {
-                throw new NotSupportedException("MySQL keys on TEXT or BLOB require an index prefix, which this builder does not support.");
+                throw new NotSupportedException($"{database} keys on TEXT or BLOB require an index prefix, which this builder does not support.");
             }
         }
     }
@@ -144,13 +177,14 @@ public sealed class MySqlDialect : IJoinTypeDialect
     /// Formats a MySQL time default after validating its precision.
     /// </summary>
     /// <param name="time">The time value.</param>
+    /// <param name="database">The database name.</param>
     /// <returns>The operation result.</returns>
-    private static string FormatTime(IFormattable time)
+    private static string FormatTime(IFormattable time, string database)
     {
         var value = time.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
         if (value[value.Length - 1] != '0')
         {
-            throw new NotSupportedException("MySQL supports at most six fractional digits for date/time defaults.");
+            throw new NotSupportedException($"{database} supports at most six fractional digits for date/time defaults.");
         }
 
         return SqlLiteral.Quote(value.Substring(0, value.Length - 1));
@@ -160,13 +194,14 @@ public sealed class MySqlDialect : IJoinTypeDialect
     /// Formats a MySQL date default after validating its supported range.
     /// </summary>
     /// <param name="date">The date value.</param>
+    /// <param name="database">The database name.</param>
     /// <returns>The operation result.</returns>
-    private static string FormatDate(IFormattable date)
+    private static string FormatDate(IFormattable date, string database)
     {
         var value = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (string.CompareOrdinal(value, "1000-01-01") < 0)
         {
-            throw new NotSupportedException("MySQL DATE defaults must be in the range 1000-9999.");
+            throw new NotSupportedException($"{database} DATE defaults must be in the range 1000-9999.");
         }
 
         return SqlLiteral.Quote(value);

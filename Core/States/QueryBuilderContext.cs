@@ -115,9 +115,29 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
         {
             MySqlDialect.ValidateTable(table);
         }
+        else if (this.Dialect is MariaDbDialect)
+        {
+            MySqlDialect.ValidateTable(table, "MariaDB", validateUniqueKeys: false);
+        }
 
         shape.CreateTable(table, this.Dialect);
         return this.Build(shape, () => CreateTableQueryRenderer.Build(table, this.Dialect));
+    }
+
+    /// <summary>Validates and renders an ALTER TABLE snapshot.</summary>
+    /// <param name="table">The schema operation.</param>
+    /// <returns>The rendered statement.</returns>
+    internal IBuiltQuery BuildAlterTable(AlterTableQueryState table)
+    {
+        AlterTableQueryRenderer.Validate(table, this.Dialect);
+        var shape = this.CreateKey("alter-table");
+        if (shape is null)
+        {
+            return AlterTableQueryRenderer.Build(table, this.Dialect);
+        }
+
+        shape.AlterTable(table, this.Dialect);
+        return this.Build(shape, () => AlterTableQueryRenderer.Build(table, this.Dialect));
     }
 
     /// <summary>Gets or sets the CreateKey value.</summary>
@@ -136,6 +156,7 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
             SqliteDialect => "sqlite",
             PostgreSqlDialect => "postgresql",
             MySqlDialect => "mysql",
+            MariaDbDialect => "mariadb",
             _ => null,
         };
         return dialectKey is null ? null : new QueryCacheKey(dialectKey, kind);

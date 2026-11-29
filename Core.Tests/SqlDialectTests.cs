@@ -108,12 +108,16 @@ public sealed class SqlDialectTests
         await Assert.That(new PostgreSqlDialect().FormatLiteral('\'')).IsEqualTo("''''");
     }
 
-    /// <summary>Gets or sets the MySqlDialectRendersQueriesAcrossBuilders value.</summary>
+    /// <summary>Checks shared MySQL-family syntax flows through typed and string builders.</summary>
+    /// <param name="mariaDb">Whether to use MariaDB.</param>
     /// <returns>The operation result.</returns>
     [Test]
-    public async Task MySqlDialectRendersQueriesAcrossBuilders()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task MySqlFamilyDialectsRenderQueriesAcrossBuilders(bool mariaDb)
     {
-        var queries = BuildQueries(new MySqlDialect());
+        ISqlDialect dialect = mariaDb ? new MariaDbDialect() : new MySqlDialect();
+        var queries = BuildQueries(dialect);
         string[] expected =
         [
             "SELECT `Id` FROM `Users` WHERE EXISTS (SELECT 1 FROM `Departments` WHERE `label` = @p0)",
@@ -215,6 +219,111 @@ public sealed class SqlDialectTests
         await Assert.That(() => dialect.FormatLiteral(new TimeOnly(3, 4, 5).Add(TimeSpan.FromTicks(1)))).Throws<NotSupportedException>();
     }
 
+    /// <summary>Checks all three MariaDB RETURNING statements retain parameters and do not enable MySQL RETURNING through shared caches.</summary>
+    /// <param name="typed">Whether to use mapped selectors.</param>
+    /// <param name="cached">Whether to share cached SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task MariaDbReturningWorksWithoutChangingMySqlCapabilities(bool typed, bool cached)
+    {
+        IQueryCache cache = cached ? new LruQueryCache(100) : new NoCacheQueryCache();
+        var factory = new SelectQueryBuilder(new MariaDbDialect(), cache);
+        var insert = typed
+            ? factory.CreateInsert<PlainRow>().Value(row => row.Name, "Ada").Returning(row => row.Id).Build()
+            : factory.CreateInsert().Into("PlainRow").Value("Name", "Ada").Returning("Id").Build();
+        var update = typed
+            ? factory.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").Where(row => row.Id, WhereOperator.Equal, 1).Returning(row => row.Id, row => row.Name).Build()
+            : factory.CreateUpdate().Table("PlainRow").Set("Name", "Changed").Where("Id", WhereOperator.Equal, 1).Returning("Id", "Name").Build();
+        var delete = typed
+            ? factory.CreateDelete<PlainRow>().Where(row => row.Id, WhereOperator.Equal, 2).Returning(row => row.Id, row => row.Name).Build()
+            : factory.CreateDelete().From("PlainRow").Where("Id", WhereOperator.Equal, 2).Returning("Id", "Name").Build();
+        await Assert.That(insert.Sql).IsEqualTo("INSERT INTO `PlainRow` (`Name`) VALUES (@p0) RETURNING `Id`");
+        await Assert.That(update.Sql).IsEqualTo("UPDATE `PlainRow` SET `Name` = @p0 WHERE `Id` = @p1 RETURNING `Id`, `Name`");
+        await Assert.That(delete.Sql).IsEqualTo("DELETE FROM `PlainRow` WHERE `Id` = @p0 RETURNING `Id`, `Name`");
+        await Assert.That(insert.Parameters[0].Value).IsEqualTo("Ada");
+        await Assert.That(update.Parameters.Count).IsEqualTo(2);
+        await Assert.That(update.Parameters[0].Value).IsEqualTo("Changed");
+        await Assert.That(update.Parameters[1].Value).IsEqualTo(1);
+        await Assert.That(delete.Parameters[0].Value).IsEqualTo(2);
+        var repeated = typed
+            ? factory.CreateUpdate<PlainRow>().Set(row => row.Name, "Again").Where(row => row.Id, WhereOperator.Equal, 3).Returning(row => row.Id, row => row.Name).Build()
+            : factory.CreateUpdate().Table("PlainRow").Set("Name", "Again").Where("Id", WhereOperator.Equal, 3).Returning("Id", "Name").Build();
+        await Assert.That(repeated.Sql).IsEqualTo(update.Sql);
+        await Assert.That(repeated.Parameters[0].Value).IsEqualTo("Again");
+        await Assert.That(repeated.Parameters[1].Value).IsEqualTo(3);
+        if (cached)
+        {
+            await Assert.That(ReferenceEquals(repeated.Sql, update.Sql)).IsTrue();
+        }
+
+        var mysql = new SelectQueryBuilder(new MySqlDialect(), cache);
+        await Assert.That(() => mysql.CreateInsert<PlainRow>().Value(row => row.Name, "Ada").Returning(row => row.Id).Build())
+            .Throws<NotSupportedException>().WithMessage("The SQL dialect does not support INSERT RETURNING.");
+        await Assert.That(() => mysql.CreateUpdate<PlainRow>().Set(row => row.Name, "Changed").Where(row => row.Id, WhereOperator.Equal, 1).Returning(row => row.Id, row => row.Name).Build())
+            .Throws<NotSupportedException>().WithMessage("The SQL dialect does not support UPDATE RETURNING.");
+        await Assert.That(() => mysql.CreateDelete<PlainRow>().Where(row => row.Id, WhereOperator.Equal, 2).Returning(row => row.Id, row => row.Name).Build())
+            .Throws<NotSupportedException>().WithMessage("The SQL dialect does not support DELETE RETURNING.");
+    }
+
+    /// <summary>Checks MariaDB schema differences, validation, literal encoding, and cache isolation.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task MariaDbSchemaUsesNativeUuidAndExtendedDecimalScale(bool cached)
+    {
+        IQueryCache cache = cached ? new LruQueryCache(100) : new NoCacheQueryCache();
+        var dialect = new MariaDbDialect();
+        var factory = new SelectQueryBuilder(dialect, cache);
+        var schema = factory.CreateTable().Table("Records")
+            .Column("Id", ColumnType.Integer).PrimaryKey("Id").AutoIncrement("Id")
+            .Column("Token", ColumnType.Guid).Default("Token", Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"))
+            .Column("Amount", ColumnType.Decimal, precision: 65, scale: 38)
+            .Column("Name", ColumnType.Text).Default("Name", "O'Brien").Unique("Name")
+            .Column("Data", ColumnType.Binary).Unique("Data")
+            .Build();
+        await Assert.That(schema.Sql).IsEqualTo(
+            "CREATE TABLE `Records` (`Id` INTEGER AUTO_INCREMENT NOT NULL, `Token` UUID DEFAULT ('01234567-89ab-cdef-0123-456789abcdef'), `Amount` DECIMAL(65, 38), `Name` TEXT DEFAULT (CONVERT(X'4F27427269656E' USING utf8mb4)), `Data` BLOB, PRIMARY KEY (`Id`), UNIQUE (`Name`), UNIQUE (`Data`))");
+        await Assert.That(schema.Parameters.Count).IsEqualTo(0);
+        await Assert.That(factory.CreateTable().Table("Tokens").Column("Token", ColumnType.Guid).Build().Sql)
+            .IsEqualTo("CREATE TABLE `Tokens` (`Token` UUID)");
+        await Assert.That(new SelectQueryBuilder(new MySqlDialect(), cache).CreateTable().Table("Tokens").Column("Token", ColumnType.Guid).Build().Sql)
+            .IsEqualTo("CREATE TABLE `Tokens` (`Token` CHAR(36))");
+        await Assert.That(() => factory.CreateTable().Table("T").Column("Name", ColumnType.Text).PrimaryKey("Name").Build()).Throws<NotSupportedException>();
+        await Assert.That(() => factory.CreateTable().Table("T").Column("Data", ColumnType.Binary).ForeignKey(["Data"], "Parents", "Data").Build()).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Decimal, precision: 65, scale: 39)).Throws<ArgumentOutOfRangeException>().WithParameterName("scale");
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Decimal, precision: 66)).Throws<ArgumentOutOfRangeException>().WithParameterName("precision");
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Guid, length: 36)).Throws<ArgumentException>();
+        await Assert.That(() => dialect.GetColumnType(ColumnType.TimestampWithTimeZone)).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.GetColumnType(ColumnType.Interval)).Throws<NotSupportedException>();
+        await Assert.That(() => dialect.QuoteIdentifier("bad\0name")).Throws<ArgumentException>().WithParameterName("identifier");
+        await Assert.That(() => dialect.GetParameterName(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => dialect.FormatLiteral(new DateTime(2026, 1, 1).AddTicks(1))).Throws<NotSupportedException>();
+        await Assert.That(dialect.FormatLiteral(new DateOnly(2026, 1, 2))).IsEqualTo("'2026-01-02'");
+        await Assert.That(dialect.FormatLiteral(new TimeOnly(3, 4, 5))).IsEqualTo("'03:04:05.000000'");
+    }
+
+    /// <summary>Checks MariaDB supports restricted projections with valid signed casts and rejects FULL JOIN atomically.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task MariaDbRestrictedProjectionsUseSignedCasts()
+    {
+        var factory = new SelectQueryBuilder(new MariaDbDialect(), new LruQueryCache());
+        var cast = factory.CreateSelect<PlainRow>().Select(row => Math.Abs((long)row.Id), "Magnitude").Build();
+        await Assert.That(cast.Sql).IsEqualTo("SELECT ABS(CAST(`Id` AS SIGNED)) AS `Magnitude` FROM `PlainRow`");
+        var modulo = factory.CreateSelect<PlainRow>().Select(row => row.Id % 3, "Remainder").Build();
+        await Assert.That(modulo.Sql).IsEqualTo("SELECT (`Id` % @p0) AS `Remainder` FROM `PlainRow`");
+        await Assert.That(modulo.Parameters[0].Value).IsEqualTo(3);
+        var joined = factory.CreateSelect<PlainRow>().Select([row => row.Id]);
+        await Assert.That(() => joined.Join<UserRow>(JoinType.Full, (row, user) => row.Id == user.Id)).Throws<NotSupportedException>();
+        await Assert.That(joined.Join<UserRow>(JoinType.Left, (row, user) => row.Id == user.Id).Build().Sql.Contains("LEFT JOIN")).IsTrue();
+    }
+
     /// <summary>Gets or sets the InvalidParameterIndexReportsItsName value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
@@ -248,6 +357,23 @@ public sealed class SqlDialectTests
         var factory = new SelectQueryBuilder(new CustomDialect(), new LruQueryCache());
         var insert = factory.CreateInsert().Into("Users").Value("Name", "Ada").Returning("Id");
         await Assert.That(() => insert.Build()).Throws<NotSupportedException>();
+    }
+
+    /// <summary>Checks unsupported custom ALTER TABLE cannot reuse SQL from a built-in dialect.</summary>
+    /// <param name="cached">Whether factories share a SQL cache.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CustomDialectRejectsAlterTableWithAndWithoutCache(bool cached)
+    {
+        IQueryCache cache = cached ? new LruQueryCache() : new NoCacheQueryCache();
+        var builtin = new SelectQueryBuilder(new SqliteDialect(), cache);
+        builtin.CreateAlterTable().Table("Users").AddColumn("Name", ColumnType.Text).Build();
+        builtin.CreateAlterTable().Table("Users").RenameTable("People").Build();
+        var custom = new SelectQueryBuilder(new CustomDialect(), cache).CreateAlterTable().Table("Users");
+        await Assert.That(() => custom.AddColumn("Name", ColumnType.Text).Build()).Throws<NotSupportedException>();
+        await Assert.That(() => custom.RenameTable("People").Build()).Throws<NotSupportedException>();
     }
 
     /// <summary>Gets or sets the CustomDialectRetainsArithmeticButRejectsRestrictedProjectionForms value.</summary>

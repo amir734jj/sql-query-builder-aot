@@ -39,6 +39,22 @@ public sealed class SelectQueryBuilder
         return new StringCreateTableQueryBuilder(this.context);
     }
 
+    /// <summary>Creates a name-based builder for one ALTER TABLE operation.</summary>
+    /// <returns>An ALTER TABLE builder.</returns>
+    public IAlterTableQueryBuilder CreateAlterTable()
+    {
+        return new StringAlterTableQueryBuilder(this.context);
+    }
+
+    /// <summary>Creates a builder for one ALTER TABLE operation on a mapped model.</summary>
+    /// <typeparam name="T">The model identifying the table and columns.</typeparam>
+    /// <returns>A typed ALTER TABLE builder.</returns>
+    public IAlterTableQueryBuilder<T> CreateAlterTable<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()
+    {
+        return new TypedAlterTableQueryBuilder<T>(this.context);
+    }
+
     /// <summary>
     /// Creates a CREATE TABLE builder using the configured dialect and cache.
     /// </summary>

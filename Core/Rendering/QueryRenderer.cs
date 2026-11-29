@@ -203,7 +203,7 @@ internal static class QueryRenderer
             case ArithmeticCast cast:
                 sql.Append("CAST(");
                 AppendArithmetic(sql, parameters, query, cast.Operand, dialect);
-                sql.Append(" AS ").Append(dialect is MySqlDialect ? "SIGNED" : dialect.GetColumnType(cast.Type)).Append(')');
+                sql.Append(" AS ").Append(dialect is MySqlDialect or MariaDbDialect ? "SIGNED" : dialect.GetColumnType(cast.Type)).Append(')');
                 break;
             case ArithmeticFunction function:
                 sql.Append(function.Name).Append('(');

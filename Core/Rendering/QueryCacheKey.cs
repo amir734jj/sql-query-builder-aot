@@ -142,17 +142,7 @@ internal sealed class QueryCacheKey
         {
             // Preserve dialect validation order before formatting a column's default.
             dialect.GetColumnType(column.Type, column.Length, column.Precision, column.Scale);
-            this.Add(column.Name);
-            this.Add((int)column.Type);
-            this.Add(column.Nullable);
-            this.Add(column.Length);
-            this.Add(column.Precision);
-            this.Add(column.Scale);
-            this.Add(column.HasDefault);
-            if (column.HasDefault)
-            {
-                this.Add(dialect.FormatLiteral(column.DefaultValue));
-            }
+            this.Definition(column, dialect);
         }
 
         this.Strings(table.PrimaryKey);
@@ -169,6 +159,85 @@ internal sealed class QueryCacheKey
             this.Strings(foreignKey.Columns);
             this.Add(foreignKey.Table);
             this.Strings(foreignKey.ReferencedColumns);
+        }
+    }
+
+    /// <summary>Appends a schema operation, including literal defaults and CHECK values.</summary>
+    /// <param name="table">The schema snapshot.</param>
+    /// <param name="dialect">The literal-formatting dialect.</param>
+    internal void AlterTable(AlterTableQueryState table, ISqlDialect dialect)
+    {
+        this.Add(table.Table);
+        switch (table.Action)
+        {
+            case AlterTableAction.ColumnChange change:
+                this.Add(change.Add ? "add-column" : "change-column");
+                this.Definition(change.Column, dialect);
+                break;
+            case AlterTableAction.TypeChange type:
+                this.Add("column-type");
+                this.Definition(type.Column, dialect);
+                break;
+            case AlterTableAction.NullabilityChange nullable:
+                this.Add("nullable");
+                this.Add(nullable.Name);
+                this.Add(nullable.Nullable);
+                break;
+            case AlterTableAction.DropColumn drop:
+                this.Add("drop-column");
+                this.Add(drop.Name);
+                break;
+            case AlterTableAction.RenameColumn rename:
+                this.Add("rename-column");
+                this.Add(rename.Name);
+                this.Add(rename.NewName);
+                break;
+            case AlterTableAction.RenameTable rename:
+                this.Add("rename-table");
+                this.Add(rename.Name);
+                break;
+            case AlterTableAction.KeyConstraint key:
+                this.Add("key");
+                this.Add(key.Name);
+                this.Add((int)key.Type);
+                this.Strings(key.Columns);
+                break;
+            case AlterTableAction.ForeignKeyConstraint foreign:
+                this.Add("foreign-key");
+                this.Add(foreign.Name);
+                this.Strings(foreign.Key.Columns);
+                this.Add(foreign.Key.Table);
+                this.Strings(foreign.Key.ReferencedColumns);
+                break;
+            case AlterTableAction.CheckConstraint check:
+                this.Add("check");
+                this.Add(check.Name);
+                this.Add(check.Condition.Expression.Column!.Name);
+                this.Add(check.Condition.Keyword);
+                this.Strings(check.Condition.Values.Select(dialect.FormatLiteral).ToArray());
+                break;
+            case AlterTableAction.DropConstraint drop:
+                this.Add("drop-constraint");
+                this.Add(drop.Name);
+                this.Add((int)drop.Type);
+                break;
+            default:
+                throw new NotSupportedException("Unknown ALTER TABLE operation.");
+        }
+    }
+
+    private void Definition(ColumnDefinition column, ISqlDialect dialect)
+    {
+        this.Add(column.Name);
+        this.Add((int)column.Type);
+        this.Add(column.Nullable);
+        this.Add(column.Length);
+        this.Add(column.Precision);
+        this.Add(column.Scale);
+        this.Add(column.HasDefault);
+        if (column.HasDefault)
+        {
+            this.Add(dialect.FormatLiteral(column.DefaultValue));
         }
     }
 

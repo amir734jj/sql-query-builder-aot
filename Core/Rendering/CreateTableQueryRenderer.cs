@@ -23,6 +23,10 @@ internal static class CreateTableQueryRenderer
         {
             MySqlDialect.ValidateTable(table);
         }
+        else if (dialect is MariaDbDialect)
+        {
+            MySqlDialect.ValidateTable(table, "MariaDB", validateUniqueKeys: false);
+        }
 
         var sql = new StringBuilder("CREATE TABLE ");
         if (table.IfNotExists)
