@@ -1054,7 +1054,11 @@ var delete = queryBuilder.CreateDelete<User>()
 <details>
 <summary>Upserts: insert new rows or update conflicting rows</summary>
 
-PostgreSQL and SQLite select the unique-key columns explicitly:
+The following examples use SQLite unless another dialect is specified.
+`OnConflict` also works with PostgreSQL and generates the same conflict syntax.
+
+<details>
+<summary>Typed upsert: copy an incoming value, set an explicit value, and return the row</summary>
 
 ```csharp
 var upsert = queryBuilder.CreateInsert<User>()
@@ -1063,19 +1067,225 @@ var upsert = queryBuilder.CreateInsert<User>()
     .OnConflict(user => user.Id).DoUpdate()
     .SetFromInserted(user => user.Name)
     .Set(user => user.DepartmentId, (int?)42)
-    .Returning(user => user.Id)
+    .Returning(user => user.Id, user => user.Name, user => user.DepartmentId)
     .Build();
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1)
 // ON CONFLICT ("Id") DO UPDATE SET "Name" = excluded."Name", "DepartmentId" = @p2
-// RETURNING "Id"
+// RETURNING "Id", "Name", "DepartmentId"
+// @p0 = 1, @p1 = "Ada", @p2 = 42
 ```
 
-MySQL and MariaDB react to any duplicate primary/unique key, rather than a
-chosen conflict target:
+If `Id = 1` already exists, its name becomes `"Ada"` and its department becomes
+`42`. Otherwise, a new row is inserted with the table's default department value.
+`Returning` reports the inserted or updated row, not the original row.
+
+</details>
+
+<details>
+<summary>Update only explicit values on conflict</summary>
+
+`SetFromInserted` is optional. The inserted name and the conflict-update name can
+be different:
+
+```csharp
+var explicitUpdate = queryBuilder.CreateInsert().Into("Users")
+    .Value("Id", 1).Value("Name", "Ada")
+    .OnConflict("Id").DoUpdate()
+    .Set("Name", "Ada Lovelace")
+    .Returning("Id", "Name")
+    .Build();
+// INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1)
+// ON CONFLICT ("Id") DO UPDATE SET "Name" = @p2
+// RETURNING "Id", "Name"
+// @p0 = 1, @p1 = "Ada", @p2 = "Ada Lovelace"
+```
+
+</details>
+
+<details>
+<summary>Clear a nullable column only when a row conflicts</summary>
+
+```csharp
+var clearDepartment = queryBuilder.CreateInsert<User>()
+    .Value(user => user.Id, 1).Value(user => user.Name, "Ada")
+    .Value(user => user.DepartmentId, (int?)10)
+    .OnConflict(user => user.Id).DoUpdate()
+    .SetFromInserted(user => user.Name)
+    .Set(user => user.DepartmentId, (int?)null)
+    .Returning(user => user.Id, user => user.DepartmentId)
+    .Build();
+// INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2)
+// ON CONFLICT ("Id") DO UPDATE SET "Name" = excluded."Name", "DepartmentId" = @p3
+// RETURNING "Id", "DepartmentId"
+// @p0 = 1, @p1 = "Ada", @p2 = 10, @p3 = DBNull.Value
+```
+
+A new row receives department `10`; an existing row's department is cleared.
+SQL NULL values are exposed as `DBNull.Value` in the built parameter collection.
+
+</details>
+
+<details>
+<summary>Append incoming assignments and returned columns in separate calls</summary>
+
+```csharp
+var chainedUpsert = queryBuilder.CreateInsert<User>()
+    .Value(user => user.Id, 1).Value(user => user.Name, "Ada")
+    .Value(user => user.DepartmentId, (int?)10)
+    .OnConflict(user => user.Id).DoUpdate()
+    .SetFromInserted(user => user.Name)
+    .SetFromInserted(user => user.DepartmentId)
+    .Returning(user => user.Id)
+    .Returning(user => user.Name, user => user.DepartmentId)
+    .Build();
+// INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2)
+// ON CONFLICT ("Id") DO UPDATE SET
+// "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId"
+// RETURNING "Id", "Name", "DepartmentId"
+// @p0 = 1, @p1 = "Ada", @p2 = 10
+```
+
+Repeated calls append to the same update or RETURNING clause. Each destination
+and returned column must be unique.
+
+</details>
+
+<details>
+<summary>String-based multi-row upsert: copy multiple columns from each incoming row</summary>
+
+```csharp
+var batchUpsert = queryBuilder.CreateInsert().Into("Users")
+    .Columns("Id", "Name", "DepartmentId")
+    .Values(1, "Ada", 10)
+    .Values(2, "Grace", 20)
+    .OnConflict("Id").DoUpdate()
+    .SetFromInserted("Name", "DepartmentId")
+    .Returning("Id", "Name", "DepartmentId")
+    .Build();
+// INSERT INTO "Users" ("Id", "Name", "DepartmentId")
+// VALUES (@p0, @p1, @p2), (@p3, @p4, @p5)
+// ON CONFLICT ("Id") DO UPDATE SET
+// "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId"
+// RETURNING "Id", "Name", "DepartmentId"
+// @p0 = 1, @p1 = "Ada", @p2 = 10, @p3 = 2, @p4 = "Grace", @p5 = 20
+```
+
+Each conflicting row receives its own incoming values. `SetFromInserted` adds
+no parameters; it references values already supplied by the INSERT.
+
+</details>
+
+<details>
+<summary>PostgreSQL: typed batch upsert</summary>
+
+```csharp
+var postgresUpserts = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+var typedBatch = postgresUpserts.CreateInsert<User>()
+    .Columns(user => user.Id, user => user.Name, user => user.DepartmentId)
+    .Values([
+        new User { Id = 1, Name = "Ada", DepartmentId = 10 },
+        new User { Id = 2, Name = "Grace", DepartmentId = 20 }
+    ])
+    .OnConflict(user => user.Id).DoUpdate()
+    .SetFromInserted(user => user.Name, user => user.DepartmentId)
+    .Returning(user => user.Id, user => user.Name, user => user.DepartmentId)
+    .Build();
+// INSERT INTO "Users" ("Id", "Name", "DepartmentId")
+// VALUES (@p0, @p1, @p2), (@p3, @p4, @p5)
+// ON CONFLICT ("Id") DO UPDATE SET
+// "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId"
+// RETURNING "Id", "Name", "DepartmentId"
+// @p0 = 1, @p1 = "Ada", @p2 = 10, @p3 = 2, @p4 = "Grace", @p5 = 20
+```
+
+</details>
+
+<details>
+<summary>Composite conflict target</summary>
+
+This example requires a unique constraint on `(UserId, OrganizationId)`:
+
+```csharp
+var membership = queryBuilder.CreateInsert().Into("Memberships")
+    .Value("UserId", 1).Value("OrganizationId", 7).Value("Role", "Editor")
+    .OnConflict("UserId", "OrganizationId").DoUpdate()
+    .SetFromInserted("Role")
+    .Returning("UserId", "OrganizationId", "Role")
+    .Build();
+// INSERT INTO "Memberships" ("UserId", "OrganizationId", "Role")
+// VALUES (@p0, @p1, @p2)
+// ON CONFLICT ("UserId", "OrganizationId") DO UPDATE SET "Role" = excluded."Role"
+// RETURNING "UserId", "OrganizationId", "Role"
+// @p0 = 1, @p1 = 7, @p2 = "Editor"
+```
+
+</details>
+
+<details>
+<summary>DO NOTHING for a specific unique key, with RETURNING</summary>
+
+```csharp
+var insertIfMissing = queryBuilder.CreateInsert<User>()
+    .Value(user => user.Id, 1).Value(user => user.Name, "Ada")
+    .OnConflict(user => user.Id).DoNothing()
+    .Returning(user => user.Id, user => user.Name)
+    .Build();
+// INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1)
+// ON CONFLICT ("Id") DO NOTHING RETURNING "Id", "Name"
+// @p0 = 1, @p1 = "Ada"
+```
+
+If the ID already exists, nothing is changed and no row is returned.
+Otherwise, the inserted row is returned.
+
+</details>
+
+<details>
+<summary>Insert a batch while skipping existing IDs</summary>
+
+```csharp
+var insertMissingUsers = queryBuilder.CreateInsert().Into("Users")
+    .Columns("Id", "Name")
+    .Values(1, "Ada").Values(2, "Grace")
+    .OnConflict("Id").DoNothing()
+    .Returning("Id", "Name")
+    .Build();
+// INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1), (@p2, @p3)
+// ON CONFLICT ("Id") DO NOTHING RETURNING "Id", "Name"
+// @p0 = 1, @p1 = "Ada", @p2 = 2, @p3 = "Grace"
+```
+
+Only newly inserted rows are returned. Do not assume returned rows follow the
+input order; use their IDs to identify them.
+
+</details>
+
+<details>
+<summary>DO NOTHING for any primary/unique-key conflict</summary>
+
+```csharp
+var skipAnyConflict = queryBuilder.CreateInsert().Into("Users")
+    .Value("Id", 1).Value("Name", "Ada")
+    .OnConflict().DoNothing()
+    .Build();
+// INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1)
+// ON CONFLICT DO NOTHING
+// @p0 = 1, @p1 = "Ada"
+```
+
+An empty conflict target is allowed for `DoNothing`, but not for `DoUpdate`.
+
+</details>
+
+<details>
+<summary>MySQL: ON DUPLICATE KEY UPDATE with incoming and explicit values</summary>
+
+MySQL and MariaDB react to any duplicate primary/unique key rather than a
+chosen conflict target. MySQL does not support `Returning`.
 
 ```csharp
 var mysql = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
-var upsert = mysql.CreateInsert().Into("Users")
+var mysqlUpsert = mysql.CreateInsert().Into("Users")
     .Value("Id", 1).Value("Name", "Ada")
     .OnDuplicateKeyUpdate()
     .SetFromInserted("Name")
@@ -1083,7 +1293,106 @@ var upsert = mysql.CreateInsert().Into("Users")
     .Build();
 // INSERT INTO `Users` (`Id`, `Name`) VALUES (@p0, @p1)
 // ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`), `DepartmentId` = @p2
+// @p0 = 1, @p1 = "Ada", @p2 = 42
 ```
+
+</details>
+
+<details>
+<summary>MySQL: typed multi-row upsert without RETURNING</summary>
+
+This example reuses the `mysql` factory above:
+
+```csharp
+var mysqlBatch = mysql.CreateInsert<User>()
+    .Columns(user => user.Id, user => user.Name, user => user.DepartmentId)
+    .Values([
+        new User { Id = 1, Name = "Ada", DepartmentId = 10 },
+        new User { Id = 2, Name = "Grace", DepartmentId = 20 }
+    ])
+    .OnDuplicateKeyUpdate()
+    .SetFromInserted(user => user.Name)
+    .Set(user => user.DepartmentId, (int?)42)
+    .Build();
+// INSERT INTO `Users` (`Id`, `Name`, `DepartmentId`)
+// VALUES (@p0, @p1, @p2), (@p3, @p4, @p5)
+// ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`), `DepartmentId` = @p6
+// @p0 = 1, @p1 = "Ada", @p2 = 10, @p3 = 2, @p4 = "Grace", @p5 = 20, @p6 = 42
+```
+
+Existing rows receive department `42`; newly inserted rows retain their
+individual department values.
+
+</details>
+
+<details>
+<summary>MariaDB: ON DUPLICATE KEY UPDATE with RETURNING</summary>
+
+```csharp
+var mariaDb = new SqlQueryBuilder(new MariaDbDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+var mariaDbUpsert = mariaDb.CreateInsert().Into("Users")
+    .Value("Id", 1).Value("Name", "Ada").Value("DepartmentId", 10)
+    .OnDuplicateKeyUpdate()
+    .SetFromInserted("Name", "DepartmentId")
+    .Returning("Id", "Name", "DepartmentId")
+    .Build();
+// INSERT INTO `Users` (`Id`, `Name`, `DepartmentId`) VALUES (@p0, @p1, @p2)
+// ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`), `DepartmentId` = VALUES(`DepartmentId`)
+// RETURNING `Id`, `Name`, `DepartmentId`
+// @p0 = 1, @p1 = "Ada", @p2 = 10
+```
+
+</details>
+
+<details>
+<summary>PostgreSQL: replace a JSON document on conflict</summary>
+
+This example reuses `postgresUpserts` and assumes `Events` has an `Id` primary
+key and a JSONB `Payload` column:
+
+```csharp
+var jsonUpsert = postgresUpserts.CreateInsert().Into("Events")
+    .Value("Id", 1)
+    .ValueJson("Payload", """{"active":true,"name":"Ada"}""")
+    .OnConflict("Id").DoUpdate()
+    .SetFromInserted("Payload")
+    .Returning("Id", "Payload")
+    .Build();
+// INSERT INTO "Events" ("Id", "Payload") VALUES (@p0, CAST(@p1 AS JSONB))
+// ON CONFLICT ("Id") DO UPDATE SET "Payload" = excluded."Payload"
+// RETURNING "Id", "Payload"
+// @p0 = 1, @p1 = "{\"active\":true,\"name\":\"Ada\"}"
+```
+
+`SetFromInserted("Payload")` copies the complete converted incoming document;
+it does not merge individual JSON properties.
+
+</details>
+
+<details>
+<summary>SQLite: upsert into a table named excluded</summary>
+
+Assume `excluded` has an `Id` primary key and a `Name` column:
+
+```csharp
+var excludedTableUpsert = queryBuilder.CreateInsert().Into("excluded")
+    .Value("Id", 1).Value("Name", "Ada")
+    .OnConflict("Id").DoUpdate()
+    .SetFromInserted("Name")
+    .Returning("Name")
+    .Build();
+// INSERT INTO "excluded" AS "upsert_target" ("Id", "Name") VALUES (@p0, @p1)
+// ON CONFLICT ("Id") DO UPDATE SET "Name" = excluded."Name"
+// RETURNING "Name"
+// @p0 = 1, @p1 = "Ada"
+```
+
+The generated target alias prevents the table name from shadowing SQLite's
+incoming `excluded` row. SQLite also handles case variants such as `EXCLUDED`.
+
+</details>
+
+**Rules and compatibility**
 
 - Both typed and string APIs work with single-row and multi-row inserts.
 - `SetFromInserted` copies each conflicting row's incoming column values. These
