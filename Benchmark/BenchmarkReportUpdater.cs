@@ -112,10 +112,12 @@ internal static class BenchmarkReportUpdater
             table.AddRow(new MarkdownTableRow(label, FormatResult(simple), FormatResult(correlated)));
         }
 
-        var markdown = new MarkdownDocument().Append(new MarkdownParagraph(summary)).Append(table);
-        AppendChart(markdown, "Simple SELECT", "Simple", results);
-        AppendChart(markdown, "Correlated EXISTS", "Correlated", results);
-        var content = markdown.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');
+        var content = new MarkdownDocument().Append(new MarkdownParagraph(summary)).Append(table)
+            .Append(CreateChart("Simple SELECT - time", "Simple", "Mean time (us)", results, static result => result.Mean / 1000))
+            .Append(CreateChart("Simple SELECT - allocation", "Simple", "Managed allocation (KB/op)", results, static result => result.Allocated / 1024))
+            .Append(CreateChart("Correlated EXISTS - time", "Correlated", "Mean time (us)", results, static result => result.Mean / 1000))
+            .Append(CreateChart("Correlated EXISTS - allocation", "Correlated", "Managed allocation (KB/op)", results, static result => result.Allocated / 1024))
+            .ToString().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');
         return string.Concat(readme.AsSpan(0, start + StartMarker.Length), "\n" + content + "\n", readme.AsSpan(end));
     }
 
@@ -124,43 +126,25 @@ internal static class BenchmarkReportUpdater
         return $"{(result.Mean / 1000).ToString("F2", CultureInfo.InvariantCulture)} us / {(result.Allocated / 1024).ToString("F2", CultureInfo.InvariantCulture)} KB";
     }
 
-    private static void AppendChart(
-        IMarkdownDocument markdown,
+    private static MarkdownCode CreateChart(
         string title,
         string shape,
-        Dictionary<string, (double Mean, double Allocated)> results)
+        string axisTitle,
+        Dictionary<string, (double Mean, double Allocated)> results,
+        Func<(double Mean, double Allocated), double> selectValue)
     {
-        var baseline = results["BuilderUncached" + shape];
-        var times = Methods.Select(method => results[method.Method + shape].Mean / baseline.Mean).ToArray();
-        var allocations = baseline.Allocated == 0
-            ? []
-            : Methods.Select(method => results[method.Method + shape].Allocated / baseline.Allocated).ToArray();
-        if (times.Concat(allocations).Any(value => !double.IsFinite(value)))
-        {
-            throw new InvalidOperationException($"Benchmark ratios are too large to chart for {title}.");
-        }
-
-        var max = Math.Ceiling(times.Concat(allocations).Max()).ToString("0.################", CultureInfo.InvariantCulture);
-        var bars = string.Join(", ", times.Select(value => value.ToString("0.####", CultureInfo.InvariantCulture)));
+        var values = Methods.Select(method => selectValue(results[method.Method + shape])).ToArray();
+        var max = Math.Max(1, Math.Ceiling(values.Max())).ToString("0.################", CultureInfo.InvariantCulture);
+        var bars = string.Join(", ", values.Select(value => value.ToString("0.################", CultureInfo.InvariantCulture)));
         var labels = string.Join(", ", Methods.Select(method => $"\"{method.ChartLabel}\""));
-        var chart = $"""
+        var chart = "%%{init: {'xyChart': {'height': 300}}}%%\n" + $"""
             xychart-beta vertical
                 title "{title}"
                 x-axis [{labels}]
-                y-axis "Relative to AOT uncached" 0 --> {max}
+                y-axis "{axisTitle}" 0 --> {max}
                 bar [{bars}]
             """;
-        if (allocations.Length > 0)
-        {
-            var line = string.Join(", ", allocations.Select(value => value.ToString("0.####", CultureInfo.InvariantCulture)));
-            chart += $"\n    line [{line}]";
-        }
-
-        markdown.Append(new MarkdownCode("mermaid", chart));
-        if (baseline.Allocated == 0)
-        {
-            markdown.Append(new MarkdownParagraph($"{title}: allocation ratios are unavailable because AOT uncached allocated zero bytes."));
-        }
+        return new MarkdownCode("mermaid", chart);
     }
 
     private static string EnvironmentField(JsonElement environment, string name)

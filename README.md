@@ -227,8 +227,7 @@ below after pushes to the default branch. Publishing requires Actions to have
 permission to push to that branch, including any branch protection rules.
 Newer pushes supersede in-progress runs. The results commit uses `[skip ci]`
 to avoid triggering another run. In the charts, AOT means
-SQL-Query-Builder-AOT. Columns show time and the line shows managed allocation,
-each relative to AOT uncached (1x); lower is better.
+SQL-Query-Builder-AOT. Lower time and allocation are better.
 
 <!-- benchmark-results:start -->
 Results for [commit `ef4978021ace`](https://github.com/amir734jj/sql-query-builder-aot/commit/ef4978021acee245489ad79cb9f062820543e4bb):
@@ -245,21 +244,39 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 | EF Core SQLite | 7.24 us / 8.18 KB | 16.30 us / 17.01 KB |
 
 ```mermaid
+%%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
-    title "Simple SELECT"
+    title "Simple SELECT - time"
     x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Relative to AOT uncached" 0 --> 5
-    bar [1, 1.205, 2.4827, 0.103, 4.5041]
-    line [1, 1.1754, 3.136, 0.2281, 1.7939]
+    y-axis "Mean time (us)" 0 --> 8
+    bar [1.60710882489435, 1.93649991430555, 3.99004389762878, 0.165544070994412, 7.23862995437096]
 ```
 
 ```mermaid
+%%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
-    title "Correlated EXISTS"
+    title "Simple SELECT - allocation"
     x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Relative to AOT uncached" 0 --> 6
-    bar [1, 1.0711, 5.0907, 0.0623, 4.13]
-    line [1, 0.9854, 5.7553, 0.1816, 1.6515]
+    y-axis "Managed allocation (KB/op)" 0 --> 15
+    bar [4.56, 5.36, 14.30, 1.04, 8.18]
+```
+
+```mermaid
+%%{init: {'xyChart': {'height': 300}}}%%
+xychart-beta vertical
+    title "Correlated EXISTS - time"
+    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
+    y-axis "Mean time (us)" 0 --> 21
+    bar [3.9472166826884, 4.22798889745077, 20.0940458129883, 0.245745649449031, 16.3020663004557]
+```
+
+```mermaid
+%%{init: {'xyChart': {'height': 300}}}%%
+xychart-beta vertical
+    title "Correlated EXISTS - allocation"
+    x-axis ["AOT uncached", "AOT LRU", "SqlKata", "Dapper", "EF Core"]
+    y-axis "Managed allocation (KB/op)" 0 --> 60
+    bar [10.30, 10.15, 59.28, 1.87, 17.01]
 ```
 <!-- benchmark-results:end -->
 

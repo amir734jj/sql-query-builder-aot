@@ -40,23 +40,26 @@ public sealed class BenchmarkReportUpdaterTests
             .Replace("\"Method\":\"SqlKataSimple\",\"Statistics\":{\"Mean\":4250},\"Memory\":{\"BytesAllocatedPerOperation\":2048", "\"Method\":\"SqlKataSimple\",\"Statistics\":{\"Mean\":4250},\"Memory\":{\"BytesAllocatedPerOperation\":5120", StringComparison.Ordinal)
             .Replace("\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":250},\"Memory\":{\"BytesAllocatedPerOperation\":2048", "\"Method\":\"DapperCorrelated\",\"Statistics\":{\"Mean\":250},\"Memory\":{\"BytesAllocatedPerOperation\":512", StringComparison.Ordinal);
         var result = BenchmarkReportUpdater.Update(Readme, report, "owner/repo", Commit);
-        await Assert.That(result.Split("```mermaid\nxychart-beta vertical", StringSplitOptions.None).Length - 1).IsEqualTo(2);
+        await Assert.That(result.Split("```mermaid\n%%{init: {'xyChart': {'height': 300}}}%%\nxychart-beta vertical", StringSplitOptions.None).Length - 1).IsEqualTo(4);
         await Assert.That(result.Contains("x-axis [\"AOT uncached\", \"AOT LRU\", \"SqlKata\", \"Dapper\", \"EF Core\"]", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(result.Contains("title \"Simple SELECT\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(result.Contains("y-axis \"Relative to AOT uncached\" 0 --> 3\n    bar [1, 1, 2.8333, 1, 1]\n    line [1, 1, 2.5, 1, 1]", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(result.Contains("title \"Correlated EXISTS\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(result.Contains("y-axis \"Relative to AOT uncached\" 0 --> 1\n    bar [1, 1, 1, 0.1667, 1]\n    line [1, 1, 1, 0.25, 1]", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("title \"Simple SELECT - time\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("y-axis \"Mean time (us)\" 0 --> 5\n    bar [1.5, 1.5, 4.25, 1.5, 1.5]", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("title \"Simple SELECT - allocation\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("y-axis \"Managed allocation (KB/op)\" 0 --> 5\n    bar [2, 2, 5, 2, 2]", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("title \"Correlated EXISTS - time\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("y-axis \"Mean time (us)\" 0 --> 2\n    bar [1.5, 1.5, 1.5, 0.25, 1.5]", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("title \"Correlated EXISTS - allocation\"\n    x-axis", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(result.Contains("y-axis \"Managed allocation (KB/op)\" 0 --> 2\n    bar [2, 2, 2, 0.5, 2]", StringComparison.Ordinal)).IsTrue();
     }
 
-    /// <summary>Checks that zero baseline allocation is reported without a misleading ratio.</summary>
+    /// <summary>Checks that zero allocations still produce a valid chart axis.</summary>
     /// <returns>The operation result.</returns>
     [Test]
-    public async Task ZeroBaselineAllocationIsReported()
+    public async Task ZeroAllocationsProduceValidChartRange()
     {
-        var report = CreateReport().Replace("\"Method\":\"BuilderUncachedSimple\",\"Statistics\":{\"Mean\":1500},\"Memory\":{\"BytesAllocatedPerOperation\":2048", "\"Method\":\"BuilderUncachedSimple\",\"Statistics\":{\"Mean\":1500},\"Memory\":{\"BytesAllocatedPerOperation\":0", StringComparison.Ordinal);
+        var report = CreateReport().Replace("\"BytesAllocatedPerOperation\":2048", "\"BytesAllocatedPerOperation\":0", StringComparison.Ordinal);
         var result = BenchmarkReportUpdater.Update(Readme, report, "owner/repo", Commit);
-        await Assert.That(result.Contains("Simple SELECT: allocation ratios are unavailable because AOT uncached allocated zero bytes.", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(result.Split("\n    line [", StringSplitOptions.None).Length - 1).IsEqualTo(1);
+        await Assert.That(result.Split("y-axis \"Managed allocation (KB/op)\" 0 --> 1\n    bar [0, 0, 0, 0, 0]", StringSplitOptions.None).Length - 1).IsEqualTo(2);
     }
 
     /// <summary>Checks that environment fields cannot introduce Markdown separators.</summary>
