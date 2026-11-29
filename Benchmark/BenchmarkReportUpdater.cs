@@ -15,8 +15,8 @@ internal static class BenchmarkReportUpdater
     private const int MeasurementCount = 30;
     private static readonly (string Label, string Method, string ChartLabel)[] Methods =
     [
-        ("This library, no SQL cache", "BuilderUncached", "Builder uncached"),
-        ("This library, LRU cache hit", "BuilderCached", "Builder LRU"),
+        ("This library, no SQL cache", "BuilderUncached", "SQL-Query-Builder-AOT (no cache)"),
+        ("This library, LRU cache hit", "BuilderCached", "SQL-Query-Builder-AOT (LRU)"),
         ("SqlKata", "SqlKata", "SqlKata"),
         ("Dapper.SqlBuilder", "Dapper", "Dapper"),
         ("EF Core SQLite", "EfCore", "EF Core"),

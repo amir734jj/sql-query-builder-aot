@@ -245,7 +245,7 @@ One launch, 5 warmups, 30 measurements; mean time and managed allocation per ope
 ```mermaid
 xychart-beta vertical
     title "Simple SELECT"
-    x-axis ["Builder uncached", "Builder LRU", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["SQL-Query-Builder-AOT (no cache)", "SQL-Query-Builder-AOT (LRU)", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 8
     bar [1.60710882489435, 1.93649991430555, 3.99004389762878, 0.165544070994412, 7.23862995437096]
 ```
@@ -253,7 +253,7 @@ xychart-beta vertical
 ```mermaid
 xychart-beta vertical
     title "Correlated EXISTS"
-    x-axis ["Builder uncached", "Builder LRU", "SqlKata", "Dapper", "EF Core"]
+    x-axis ["SQL-Query-Builder-AOT (no cache)", "SQL-Query-Builder-AOT (LRU)", "SqlKata", "Dapper", "EF Core"]
     y-axis "Mean time (us)" 0 --> 21
     bar [3.9472166826884, 4.22798889745077, 20.0940458129883, 0.245745649449031, 16.3020663004557]
 ```
