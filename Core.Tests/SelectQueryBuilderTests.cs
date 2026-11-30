@@ -801,10 +801,12 @@ public sealed partial class SqlQueryBuilderTests
             .Throws<ArgumentException>();
         await Assert.That(() => typed.OrderByDescending(row => row.Ignored))
             .Throws<ArgumentException>();
-        await Assert.That(() => typed.OrderBy(row => row.Name.Length))
-            .Throws<ArgumentException>();
-        await Assert.That(() => typed.OrderBy(row => row.Id + 1))
-            .Throws<ArgumentException>();
+        await Assert.That(Queries.CreateSelect<MappedRow>().Select([row => row.Id])
+            .OrderBy(row => row.Name.Length).Build().Sql)
+            .IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" ORDER BY LENGTH(\"display\"\"name\") ASC");
+        await Assert.That(Queries.CreateSelect<MappedRow>().Select([row => row.Id])
+            .OrderBy(row => row.Id + 1).Build().Sql)
+            .IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" ORDER BY (\"row_id\" + @p0) ASC");
         await Assert.That(() => typed.OrderBy<int>(null!))
             .Throws<ArgumentNullException>();
         await Assert.That(() => typed.OrderBy((DepartmentRow department) => department.Name))

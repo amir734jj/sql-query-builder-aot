@@ -120,11 +120,34 @@ public sealed partial class QueryAnalyzer
         {
             var property = model.GetSymbolInfo(member, cancellationToken).Symbol as IPropertySymbol;
             var owner = model.GetSymbolInfo(member.Expression, cancellationToken).Symbol;
-            return property is not null && SymbolEqualityComparer.Default.Equals(owner, input) ? null : "Select a direct model property; nested or captured values are not supported";
+            if (property is not null && SymbolEqualityComparer.Default.Equals(owner, input))
+            {
+                return null;
+            }
+
+            var declaringType = property?.ContainingType;
+            if (property?.Name == "Length" && declaringType?.SpecialType == SpecialType.System_String)
+            {
+                return ProjectionError(member.Expression, input, model, true, cancellationToken);
+            }
+
+            if (property?.Name is "Year" or "Month" or "Day" or "Hour" or "Minute" or "Second"
+                && declaringType is not null && IsDateType(declaringType))
+            {
+                return ProjectionError(member.Expression, input, model, true, cancellationToken);
+            }
+
+            return "Select a direct model property; nested or captured values are not supported";
         }
 
         if (expression is BinaryExpressionSyntax binary)
         {
+            if (binary.IsKind(SyntaxKind.AddExpression) && type.SpecialType == SpecialType.System_String)
+            {
+                return ProjectionError(binary.Left, input, model, true, cancellationToken)
+                       ?? ProjectionError(binary.Right, input, model, true, cancellationToken);
+            }
+
             if (binary.IsKind(SyntaxKind.ModuloExpression))
             {
                 if (!IsSignedInteger(type) || !IsSimpleInteger(binary.Left, input, model, cancellationToken)
@@ -189,19 +212,35 @@ public sealed partial class QueryAnalyzer
         if (expression is InvocationExpressionSyntax call)
         {
             var method = model.GetSymbolInfo(call, cancellationToken).Symbol as IMethodSymbol;
-            if (method?.ContainingType.ToDisplayString() != "System.Math" || method.Name != "Abs"
-                || call.ArgumentList.Arguments.Count != 1 || !IsSignedInteger(type))
+            if (method?.ContainingType.ToDisplayString() == "System.Math" && method.Name == "Abs"
+                && call.ArgumentList.Arguments.Count == 1 && IsSignedInteger(type))
             {
-                return "This method call is not supported in a projection";
+                var operand = call.ArgumentList.Arguments[0].Expression;
+                if (!SafeToNegate(operand, method.Parameters[0].Type, input, model, cancellationToken))
+                {
+                    return "Math.Abs may overflow; consider widening the operand first";
+                }
+
+                return ProjectionError(operand, input, model, true, cancellationToken);
             }
 
-            var operand = call.ArgumentList.Arguments[0].Expression;
-            if (!SafeToNegate(operand, method.Parameters[0].Type, input, model, cancellationToken))
+            if (method?.ContainingType.SpecialType == SpecialType.System_String
+                && IsSupportedStringMethod(method, call, model, cancellationToken)
+                && call.Expression is MemberAccessExpressionSyntax { Expression: var receiver })
             {
-                return "Math.Abs may overflow; consider widening the operand first";
+                return ProjectionError(receiver, input, model, true, cancellationToken);
             }
 
-            return ProjectionError(operand, input, model, true, cancellationToken);
+            if (method is not null && IsDateType(method.ContainingType)
+                && method.Name is "AddDays" or "AddMonths" or "AddYears"
+                && call.ArgumentList.Arguments.Count == 1
+                && IsCapturedValue(call.ArgumentList.Arguments[0].Expression, model, cancellationToken)
+                && call.Expression is MemberAccessExpressionSyntax { Expression: var dateReceiver })
+            {
+                return ProjectionError(dateReceiver, input, model, true, cancellationToken);
+            }
+
+            return "This method call is not supported in a projection";
         }
 
         if (expression is ConditionalExpressionSyntax conditional)
@@ -224,6 +263,59 @@ public sealed partial class QueryAnalyzer
         }
 
         return "This expression is not supported in a projection";
+    }
+
+    private static bool IsDateType(ITypeSymbol type) =>
+        type.SpecialType == SpecialType.System_DateTime
+        || type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.DateOnly";
+
+    private static bool IsSupportedStringMethod(
+        IMethodSymbol method, InvocationExpressionSyntax call, SemanticModel model, CancellationToken token)
+    {
+        var arguments = call.ArgumentList.Arguments;
+        if (method.Name is "ToUpper" or "ToLower" or "Trim")
+        {
+            return arguments.Count == 0;
+        }
+
+        if (method.Name == "Substring" && arguments.Count is 1 or 2)
+        {
+            return arguments.All(argument => IsCapturedNonNegativeInt(argument.Expression, model, token));
+        }
+
+        return method.Name is "Contains" or "StartsWith" or "EndsWith"
+            && arguments.Count == 1
+            && method.Parameters[0].Type.SpecialType == SpecialType.System_String
+            && IsCapturedValue(arguments[0].Expression, model, token);
+    }
+
+    private static bool IsCapturedNonNegativeInt(ExpressionSyntax expression, SemanticModel model, CancellationToken token)
+    {
+        var type = model.GetTypeInfo(expression, token).Type;
+        if (type?.SpecialType != SpecialType.System_Int32 || !IsCapturedValue(expression, model, token))
+        {
+            return false;
+        }
+
+        return !model.GetConstantValue(expression, token).HasValue
+            || (model.GetConstantValue(expression, token).Value is int value && value >= 0);
+    }
+
+    private static bool IsCapturedValue(ExpressionSyntax expression, SemanticModel model, CancellationToken token)
+    {
+        if (model.GetConstantValue(expression, token).HasValue)
+        {
+            return true;
+        }
+
+        return expression switch
+        {
+            IdentifierNameSyntax => model.GetSymbolInfo(expression, token).Symbol is ILocalSymbol or IFieldSymbol { IsStatic: false },
+            MemberAccessExpressionSyntax member =>
+                model.GetSymbolInfo(member, token).Symbol is IFieldSymbol { IsStatic: false }
+                && IsCapturedValue(member.Expression, model, token),
+            _ => false,
+        };
     }
 
     /// <summary>Gets or sets the IsSimpleInteger value.</summary>

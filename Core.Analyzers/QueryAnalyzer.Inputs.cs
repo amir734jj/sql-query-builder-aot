@@ -4,6 +4,7 @@ namespace Core.Analyzers;
 
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using SqlQueryBuilderAot.Utilities;
@@ -112,10 +113,11 @@ public sealed partial class QueryAnalyzer
                         break;
                     }
 
-                    if (ColumnLambda(item) is { } lambda && !TryProperty(
-                        lambda, out _, invocation.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder"))
+                    if (ColumnLambda(item) is { } lambda
+                        && !TryProperty(lambda, out _, invocation.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder")
+                        && !SupportsExpressionSelector(context, invocation, lambda))
                     {
-                        error = "Select a direct public instance property of the model";
+                        error = "Select a direct public instance property or supported expression";
                         break;
                     }
                 }
@@ -195,6 +197,21 @@ public sealed partial class QueryAnalyzer
 
         property = null;
         return false;
+    }
+
+    private static bool SupportsExpressionSelector(
+        SyntaxNodeAnalysisContext context, IInvocationOperation invocation, IAnonymousFunctionOperation lambda)
+    {
+        if (invocation.TargetMethod.ContainingType.Name != "ISelectQueryBuilder"
+            || invocation.TargetMethod.Name is not ("Where" or "AndWhere" or "OrWhere" or "OrderBy" or "OrderByDescending")
+            || lambda.Syntax is not LambdaExpressionSyntax syntax
+            || syntax.Body is not ExpressionSyntax body
+            || lambda.Symbol.Parameters.FirstOrDefault() is not { } input)
+        {
+            return false;
+        }
+
+        return ProjectionError(body, input, context.SemanticModel, false, context.CancellationToken) is null;
     }
 
     private static bool IsModelPropertyOwner(IOperation? instance, IParameterSymbol? parameter, bool namedJoin)

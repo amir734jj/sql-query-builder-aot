@@ -16,7 +16,7 @@ using SqlQueryBuilderAot.Models;
 /// <param name="Conditions">The WHERE conditions.</param>
 /// <param name="GroupBy">The grouping columns.</param>
 /// <param name="Having">The HAVING conditions.</param>
-/// <param name="OrderBy">The ordering columns and directions.</param>
+/// <param name="OrderBy">The ordering expressions and directions.</param>
 /// <param name="Source">The optional derived source query.</param>
 /// <param name="Limit">The optional maximum row count.</param>
 /// <param name="Offset">The optional number of rows to skip.</param>
@@ -30,7 +30,7 @@ internal sealed record QueryState(
     WhereTerm[] Conditions,
     ColumnReference[] GroupBy,
     WhereTerm[] Having,
-    (ColumnReference Column, string Direction)[] OrderBy,
+    (SqlExpression Expression, string Direction)[] OrderBy,
     QueryState? Source = null,
     int? Limit = null,
     int? Offset = null);

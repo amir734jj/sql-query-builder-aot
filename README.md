@@ -157,7 +157,30 @@ Also supported with restricted operands:
 - **Coalescing:** strings and integral values.
 - **Conditional expressions:** string or integral results and comparisons of
   non-nullable `int` or `long` properties and literals.
-- Captured variables and arbitrary method calls are rejected.
+- **String expressions:** concatenation with `+`, `ToUpper()`, `ToLower()`,
+  `Trim()`, `Length`, `Substring(start[, length])`, `Contains`, `StartsWith`,
+  and `EndsWith`.
+- **Date expressions:** `DateTime`/`DateOnly` year, month, and day parts;
+  `DateTime` hour, minute, and second parts; and `AddDays`, `AddMonths`, and
+  `AddYears`. Month and year addition clamp to the final day of the target
+  month, matching .NET behavior.
+- Function arguments must be constants or captured fields. Arithmetic operands
+  still require mapped properties or literals; arbitrary method calls are rejected.
+
+Supported expressions also work as typed filter and ordering selectors:
+
+```csharp
+var query = queryBuilder.CreateSelect<User>()
+    .Where(user => user.Name.StartsWith("Ada"), WhereOperator.Equal, true)
+    .OrderBy(user => user.Name.ToUpper())
+    .Select(user => new
+    {
+        Name = user.Name.Trim(),
+        Length = user.Name.Length,
+        NextMonth = user.CreatedAt.AddMonths(1),
+    })
+    .Build();
+```
 
 Use an anonymous type or a result model to reference projected properties:
 
@@ -607,7 +630,7 @@ Bad:
 
 ```csharp
 queryBuilder.CreateSelect<User>()
-    .Select(user => new { Value = user.Name.ToUpper() });
+    .Select(user => new { Value = user.Name.Replace("a", "b") });
 queryBuilder.CreateSelect<User>()
     .Select(user => new { Name = user.Name, name = user.DisplayName });
 ```

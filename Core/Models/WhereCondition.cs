@@ -26,6 +26,17 @@ internal sealed record WhereCondition(SqlExpression Expression, WhereOperator Op
         return Create(new SqlExpression(column), @operator, value, upperBound);
     }
 
+    /// <summary>Creates a condition comparing a translated expression.</summary>
+    /// <param name="arithmetic">The translated expression.</param>
+    /// <param name="operator">The comparison operator.</param>
+    /// <param name="value">The value to compare.</param>
+    /// <param name="upperBound">The optional upper bound.</param>
+    /// <returns>The validated condition.</returns>
+    internal static WhereCondition Create(ArithmeticExpression arithmetic, WhereOperator @operator, object? value, object? upperBound)
+    {
+        return Create(new SqlExpression(null, Arithmetic: arithmetic), @operator, value, upperBound);
+    }
+
     /// <summary>
     /// Validates a comparison and creates its SQL condition and values.
     /// </summary>

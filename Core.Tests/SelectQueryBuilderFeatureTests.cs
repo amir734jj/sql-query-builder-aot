@@ -1482,8 +1482,9 @@ public sealed partial class SqlQueryBuilderTests
         var query = projected.Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"projection\".\"Name\", \"projection\".\"NextId\" FROM (SELECT \"Name\" AS \"Name\", (\"Id\" + @p0) AS \"NextId\" FROM \"Users\") AS \"projection\" WHERE \"projection\".\"Name\" IS NULL ORDER BY \"projection\".\"NextId\" DESC");
-        await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => new { Bad = user.Name!.Length }))
-            .Throws<ArgumentException>();
+        await Assert.That(factory.CreateSelect<UserRow>().Select(user => new { Bad = user.Name!.Length }).Build().Sql)
+            .IsEqualTo(
+                "SELECT \"projection\".\"Bad\" FROM (SELECT CHAR_LENGTH(\"Name\") AS \"Bad\" FROM \"Users\") AS \"projection\"");
         await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => new { }))
             .Throws<ArgumentException>();
         await Assert.That(projected.Build().Sql).IsEqualTo(query.Sql);
@@ -1559,8 +1560,9 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(Queries.CreateSelect<UserRow>()
             .Select(user => user.Id + 1, alias: "Next").Select(AggregateFunction.Count)
             .GroupBy(user => user.Id).Build().Sql.Contains("GROUP BY \"Id\"")).IsTrue();
-        await Assert.That(() => Queries.CreateSelect<UserRow>()
-            .Select(user => user.Name!.Length + 1, alias: "Invalid")).Throws<ArgumentException>();
+        await Assert.That(Queries.CreateSelect<UserRow>()
+            .Select(user => user.Name!.Length + 1, alias: "Length").Build().Sql)
+            .IsEqualTo("SELECT (LENGTH(\"Name\") + @p0) AS \"Length\" FROM \"Users\"");
         await Assert.That(() => Queries.CreateSelect<UserRow>()
             .Select(user => user.Id + 1, alias: string.Empty)).Throws<ArgumentException>();
     }
@@ -1583,8 +1585,150 @@ public sealed partial class SqlQueryBuilderTests
             .Select(user => user.Id + offset, alias: "Value")).Throws<ArgumentException>();
         await Assert.That(() => Queries.CreateSelect<UserRow>()
             .Select(user => user.Id % user.Id, alias: "Value")).Throws<ArgumentException>();
-        await Assert.That(() => Queries.CreateSelect<UserRow>()
-            .Select(user => user.Name + "x", alias: "Value")).Throws<ArgumentException>();
+        var concatenated = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Name + "x", alias: "Value").Build();
+        await Assert.That(concatenated.Sql).IsEqualTo(
+            "SELECT (COALESCE(\"Name\", '') || COALESCE(@p0, '')) AS \"Value\" FROM \"Users\"");
+        await Assert.That(concatenated.Parameters[0].Value).IsEqualTo("x");
+    }
+
+    /// <summary>Checks translated string functions in projections, filters, and ordering.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StringFunctionsTranslateAndExecute(bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
+        var query = factory.CreateSelect<UserRow>()
+            .Where(user => user.Name.Contains("Grace"), WhereOperator.Equal, true)
+            .OrderBy(user => user.Name.ToUpper())
+            .Select(user => new
+            {
+                Upper = user.Name.ToUpper(),
+                Lower = user.Name.ToLower(),
+                Trimmed = user.Name.Trim(),
+                Length = user.Name.Length,
+                Slice = user.Name.Substring(1, 2),
+                Combined = user.Name + "!",
+                StartsWith = user.Name.StartsWith("Gra"),
+                EndsWith = user.Name.EndsWith("ace"),
+            })
+            .Build();
+
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value)))
+            .IsEqualTo("2,2,!,Gra,Gra,ace,ace,ace,Grace,True");
+        await using var connection = CreateJoinDatabase();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetString(0)).IsEqualTo("GRACE");
+        await Assert.That(reader.GetString(1)).IsEqualTo("grace");
+        await Assert.That(reader.GetString(2)).IsEqualTo("Grace");
+        await Assert.That(reader.GetInt32(3)).IsEqualTo(5);
+        await Assert.That(reader.GetString(4)).IsEqualTo("ra");
+        await Assert.That(reader.GetString(5)).IsEqualTo("Grace!");
+        await Assert.That(reader.GetBoolean(6)).IsTrue();
+        await Assert.That(reader.GetBoolean(7)).IsTrue();
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    /// <summary>Checks parameter ordering for nested string predicates in every supported dialect.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task StringFunctionParametersFollowDialectSqlOrder()
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
+            var query = factory.CreateSelect<UserRow>()
+                .Where(user => (user.Name + "!").Contains("A"), WhereOperator.Equal, true)
+                .Select([user => user.Id])
+                .Build();
+            await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value)))
+                .IsEqualTo(dialect is MySqlDialect or MariaDbDialect ? "A,!,True" : "!,A,True");
+        }
+    }
+
+    /// <summary>Checks date parts and month-end-safe arithmetic across SQL dialects.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task DateFunctionsTranslateAndExecuteAcrossDialects()
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
+            var sql = factory.CreateSelect<DateFunctionRow>()
+                .Where(row => row.CreatedAt.Year, WhereOperator.Equal, 2024)
+                .OrderBy(row => row.CreatedAt.AddMonths(1))
+                .Select(row => new
+                {
+                    Year = row.CreatedAt.Year,
+                    Month = row.CreatedAt.Month,
+                    NextMonth = row.CreatedAt.AddMonths(1),
+                    NextYear = row.CreatedAt.AddYears(1),
+                    NextDate = row.DateOnlyValue.AddDays(1),
+                })
+                .Build();
+            await Assert.That(string.Join(",", sql.Parameters.Select(parameter => parameter.Value)))
+                .IsEqualTo(dialect is SqliteDialect
+                    ? "1,1,1,1,1,2024,1,1"
+                    : "1,1,1,2024,1");
+
+            if (dialect is SqliteDialect)
+            {
+                await Assert.That(sql.Sql.Contains("strftime('%Y'")).IsTrue();
+                await Assert.That(sql.Sql.Contains("printf('%+d months'")).IsTrue();
+            }
+            else if (dialect is PostgreSqlDialect)
+            {
+                await Assert.That(sql.Sql.Contains("EXTRACT(YEAR FROM")).IsTrue();
+                await Assert.That(sql.Sql.Contains("INTERVAL '1 month'")).IsTrue();
+            }
+            else
+            {
+                await Assert.That(sql.Sql.Contains("YEAR(")).IsTrue();
+                await Assert.That(sql.Sql.Contains("DATE_ADD(")).IsTrue();
+            }
+        }
+
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using (var setup = connection.CreateCommand())
+        {
+            setup.CommandText = """
+                CREATE TABLE DateFunctionValues (CreatedAt TEXT NOT NULL, DateOnlyValue TEXT NOT NULL);
+                INSERT INTO DateFunctionValues VALUES ('2024-01-31 13:14:15', '2024-01-31');
+                """;
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        var sqliteFactory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+        var query = sqliteFactory.CreateSelect<DateFunctionRow>()
+            .Where(row => row.CreatedAt.Year, WhereOperator.Equal, 2024)
+            .OrderBy(row => row.CreatedAt.AddMonths(1))
+            .Select(row => new
+            {
+                Year = row.CreatedAt.Year,
+                Month = row.CreatedAt.Month,
+                NextMonth = row.CreatedAt.AddMonths(1),
+                NextYear = row.CreatedAt.AddYears(1),
+                NextDate = row.DateOnlyValue.AddDays(1),
+            })
+            .Build();
+        await using var command = connection.CreateCommand();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(2024);
+        await Assert.That(reader.GetInt32(1)).IsEqualTo(1);
+        await Assert.That(reader.GetString(2)).IsEqualTo("2024-02-29 13:14:15");
+        await Assert.That(reader.GetString(3)).IsEqualTo("2025-01-31 13:14:15");
+        await Assert.That(reader.GetString(4)).IsEqualTo("2024-02-01");
+        await Assert.That(reader.Read()).IsFalse();
     }
 
     /// <summary>Gets or sets the JoinedProjectionsResolveAliasesInJoinOrder value.</summary>
@@ -2143,5 +2287,16 @@ public sealed partial class SqlQueryBuilderTests
 
         /// <summary>Gets or sets the Unselected value.</summary>
         public int Unselected { get; set; }
+    }
+
+    /// <summary>Provides date values for date-expression tests.</summary>
+    [Table("DateFunctionValues")]
+    private sealed class DateFunctionRow
+    {
+        /// <summary>Gets or sets the CreatedAt value.</summary>
+        public DateTime CreatedAt { get; set; }
+
+        /// <summary>Gets or sets the DateOnlyValue value.</summary>
+        public DateOnly DateOnlyValue { get; set; }
     }
 }

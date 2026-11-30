@@ -20,7 +20,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
     private readonly List<JoinClause> joins = [];
 
-    private readonly List<(ColumnReference Column, string Direction)> orderBy = [];
+    private readonly List<(SqlExpression Expression, string Direction)> orderBy = [];
 
     private readonly List<ColumnReference> groupBy = [];
 
@@ -430,7 +430,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
                     ArithmeticBinary item => new ArithmeticBinary(item.Operator, ResolveArithmetic(item.Left), ResolveArithmetic(item.Right)),
                     ArithmeticUnary item => new ArithmeticUnary(item.Operator, ResolveArithmetic(item.Operand)),
                     ArithmeticCast item => new ArithmeticCast(ResolveArithmetic(item.Operand), item.Type),
-                    ArithmeticFunction item => new ArithmeticFunction(item.Name, ResolveArithmetic(item.Operand)),
+                    ArithmeticFunction item => new ArithmeticFunction(item.Name, item.Arguments.Select(ResolveArithmetic).ToArray()),
                     ArithmeticCoalesce item => new ArithmeticCoalesce(ResolveArithmetic(item.Left), ResolveArithmetic(item.Right)),
                     ArithmeticConditional item => new ArithmeticConditional(
                         ResolveArithmetic(item.Test), ResolveArithmetic(item.IfTrue), ResolveArithmetic(item.IfFalse)),
@@ -684,14 +684,26 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     /// <param name="direction">The sort direction.</param>
     internal void AddOrderBy(ColumnReference column, SortDirection direction)
     {
-        Guard.NotNullOrWhiteSpace(column.Name);
+        this.AddOrderBy(new SqlExpression(column), direction);
+    }
+
+    /// <summary>Adds a SQL expression and direction to the ORDER BY clause.</summary>
+    /// <param name="expression">The expression to order by.</param>
+    /// <param name="direction">The sort direction.</param>
+    internal void AddOrderBy(SqlExpression expression, SortDirection direction)
+    {
+        if (expression.Column is { } column)
+        {
+            Guard.NotNullOrWhiteSpace(column.Name);
+        }
+
         var keyword = direction switch
         {
             SortDirection.Ascending => "ASC",
             SortDirection.Descending => "DESC",
             _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Unknown sort direction."),
         };
-        this.orderBy.Add((column, keyword));
+        this.orderBy.Add((expression, keyword));
     }
 
     /// <summary>

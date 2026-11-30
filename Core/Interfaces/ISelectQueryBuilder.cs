@@ -660,18 +660,18 @@ public interface ISelectQueryBuilder<
         params Expression<Func<TSource, object?>>[] properties);
 
     /// <summary>
-    /// Adds a property ordering, for example <c>ORDER BY "Name" ASC</c>.
+    /// Adds an ordering by a mapped property or supported expression.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderBy<TValue>(Expression<Func<T, TValue>> property);
 
     /// <summary>
-    /// Adds a descending ordering on a root property.
+    /// Adds a descending ordering by a mapped property or supported expression.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderByDescending<TValue>(Expression<Func<T, TValue>> property);
 
@@ -686,100 +686,100 @@ public interface ISelectQueryBuilder<
     ISelectQueryBuilder<T> Offset(int count);
 
     /// <summary>
-    /// Adds an ordering on a property of a mapped source or joined type.
+    /// Adds an ordering on a mapped source or joined type using a property or supported expression.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderBy<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property);
 
     /// <summary>
-    /// Adds a descending ordering on a mapped source or joined type.
+    /// Adds a descending ordering on a mapped source or joined type using a property or supported expression.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderByDescending<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property);
 
     /// <summary>
-    /// Adds a parameterized property condition using AND, for example <c>WHERE "Id" = @p0</c>.
+    /// Adds a parameterized condition on a mapped property or supported expression using AND.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <param name="operator">The comparison operator.</param>
     /// <param name="value">The value to compare against.</param>
     /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Where<TValue>(
         Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
-    /// Adds a parameterized condition on a property of a mapped source or joined type using AND.
+    /// Adds a parameterized condition on a mapped source or joined type using a property or supported expression.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <param name="operator">The comparison operator.</param>
     /// <param name="value">The value to compare against.</param>
     /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
     /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Where<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
-    /// Adds a parameterized property condition using AND.
+    /// Adds a parameterized condition on a mapped property or supported expression using AND.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <param name="operator">The comparison operator.</param>
     /// <param name="value">The value to compare against.</param>
     /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> AndWhere<TValue>(
         Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
-    /// Adds a parameterized condition on a property of a mapped source or joined type using AND.
+    /// Adds a parameterized condition on a mapped source or joined type using a property or supported expression.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <param name="operator">The comparison operator.</param>
     /// <param name="value">The value to compare against.</param>
     /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
     /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> AndWhere<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
-    /// Adds a parameterized property condition using OR.
+    /// Adds a parameterized condition on a mapped property or supported expression using OR.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <param name="operator">The comparison operator.</param>
     /// <param name="value">The value to compare against.</param>
     /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhere<TValue>(
         Expression<Func<T, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null);
 
     /// <summary>
-    /// Adds a parameterized condition on a property of a mapped source or joined type using OR.
+    /// Adds a parameterized condition on a mapped source or joined type using a property or supported expression.
     /// </summary>
-    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <param name="property">An expression selecting a mapped property or supported expression.</param>
     /// <param name="operator">The comparison operator.</param>
     /// <param name="value">The value to compare against.</param>
     /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
     /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
-    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <typeparam name="TValue">The expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhere<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(

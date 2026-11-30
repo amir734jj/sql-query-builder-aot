@@ -205,7 +205,7 @@ internal partial class TypedSelectQueryBuilder<
         Expression<Func<TSource, TValue>> property)
     {
         var alias = this.GetAlias<TSource>();
-        this.builder.AddOrderBy(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias), SortDirection.Ascending);
+        this.builder.AddOrderBy(this.ParseExpression(property, alias), SortDirection.Ascending);
         return this;
     }
 
@@ -215,7 +215,7 @@ internal partial class TypedSelectQueryBuilder<
         Expression<Func<TSource, TValue>> property)
     {
         var alias = this.GetAlias<TSource>();
-        this.builder.AddOrderBy(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias), SortDirection.Descending);
+        this.builder.AddOrderBy(this.ParseExpression(property, alias), SortDirection.Descending);
         return this;
     }
 
@@ -232,7 +232,8 @@ internal partial class TypedSelectQueryBuilder<
         Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         var alias = this.GetAlias<TSource>();
-        this.builder.AddCondition(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias), @operator, value, upperBound);
+        var expression = this.ParseExpression(property, alias);
+        this.builder.AddPredicate(WhereCondition.Create(expression, @operator, value, upperBound));
         return this;
     }
 
@@ -264,7 +265,9 @@ internal partial class TypedSelectQueryBuilder<
         Expression<Func<TSource, TValue>> property, WhereOperator @operator, object? value = null, object? upperBound = null)
     {
         var alias = this.GetAlias<TSource>();
-        this.builder.AddCondition(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias), @operator, value, upperBound, true);
+        var expression = this.ParseExpression(property, alias);
+        var condition = WhereCondition.Create(expression, @operator, value, upperBound);
+        this.builder.AddPredicate(condition, true);
         return this;
     }
 
@@ -448,4 +451,30 @@ internal partial class TypedSelectQueryBuilder<
     {
         return this.GetAlias(typeof(TSource));
     }
+
+    private SqlExpression ParseExpression<TSource, TValue>(
+        Expression<Func<TSource, TValue>> expression, string alias)
+    {
+        Guard.NotNull(expression);
+        var arithmetic = ArithmeticProjection<TSource>.Parse(
+            expression.Body, expression.Parameters[0], this.context.Cache, this.context.Dialect);
+        var resolved = this.ResolveAlias(arithmetic, alias);
+        return resolved is ArithmeticColumn column
+            ? new SqlExpression(column.Column)
+            : new SqlExpression(null, Arithmetic: resolved);
+    }
+
+    private ArithmeticExpression ResolveAlias(ArithmeticExpression expression, string alias) => expression switch
+    {
+        ArithmeticColumn column => new ArithmeticColumn(new ColumnReference(column.Column.Name, alias)),
+        ArithmeticBinary binary => new ArithmeticBinary(binary.Operator, this.ResolveAlias(binary.Left, alias), this.ResolveAlias(binary.Right, alias)),
+        ArithmeticUnary unary => new ArithmeticUnary(unary.Operator, this.ResolveAlias(unary.Operand, alias)),
+        ArithmeticCast cast => new ArithmeticCast(this.ResolveAlias(cast.Operand, alias), cast.Type),
+        ArithmeticFunction function => new ArithmeticFunction(function.Name, function.Arguments.Select(argument => this.ResolveAlias(argument, alias)).ToArray()),
+        ArithmeticCoalesce coalesce => new ArithmeticCoalesce(this.ResolveAlias(coalesce.Left, alias), this.ResolveAlias(coalesce.Right, alias)),
+        ArithmeticConditional conditional => new ArithmeticConditional(
+            this.ResolveAlias(conditional.Test, alias), this.ResolveAlias(conditional.IfTrue, alias), this.ResolveAlias(conditional.IfFalse, alias)),
+        ArithmeticValue => expression,
+        _ => throw new InvalidOperationException("Unknown arithmetic expression."),
+    };
 }

@@ -13,12 +13,15 @@ internal sealed class QueryCacheKey
 {
     private readonly StringBuilder key = new();
 
+    private readonly string dialect;
+
     /// <summary>Initializes a new instance of the <see cref="QueryCacheKey"/> class.</summary>
     /// <param name="dialect">The built-in dialect identifier.</param>
     /// <param name="kind">The statement kind.</param>
     internal QueryCacheKey(string dialect, string kind)
     {
-        this.Add("sql-query-builder-v1");
+        this.dialect = dialect;
+        this.Add("sql-query-builder-v2");
         this.Add(dialect);
         this.Add(kind);
     }
@@ -110,9 +113,9 @@ internal sealed class QueryCacheKey
 
         this.Terms(query.Having);
         this.Add(query.OrderBy.Length);
-        foreach (var (column, direction) in query.OrderBy)
+        foreach (var (expression, direction) in query.OrderBy)
         {
-            this.Column(column);
+            this.Expression(expression);
             this.Add(direction);
         }
 
@@ -409,7 +412,33 @@ internal sealed class QueryCacheKey
             case ArithmeticFunction function:
                 this.Add("function");
                 this.Add(function.Name);
-                this.Arithmetic(function.Operand);
+                this.Add(function.Arguments.Length);
+                var argumentValueStarts = new int[function.Arguments.Length];
+                var argumentOrder = this.dialect is "mysql" or "mariadb" && function.Name == "STR_CONTAINS"
+                    ? new[] { 1, 0 }
+                    : Enumerable.Range(0, function.Arguments.Length);
+                foreach (var index in argumentOrder)
+                {
+                    argumentValueStarts[index] = this.Values.Count;
+                    this.Arithmetic(function.Arguments[index]);
+                }
+
+                if (function.Name is "STR_STARTS_WITH" or "STR_ENDS_WITH")
+                {
+                    var repeats = this.dialect == "sqlite" && function.Name == "STR_ENDS_WITH" ? 2 : 1;
+                    var argumentValues = this.Values.Skip(argumentValueStarts[1]).ToArray();
+                    for (var index = 0; index < repeats; index++)
+                    {
+                        this.Values.AddRange(argumentValues);
+                    }
+                }
+                else if (this.dialect == "sqlite"
+                    && (function.Name.StartsWith("DATEADD_MONTHS_", StringComparison.Ordinal)
+                        || function.Name.StartsWith("DATEADD_YEARS_", StringComparison.Ordinal)))
+                {
+                    this.Values.AddRange(this.Values.Skip(argumentValueStarts[1]).ToArray());
+                }
+
                 break;
             case ArithmeticCoalesce coalesce:
                 this.Add("coalesce");
@@ -458,7 +487,16 @@ internal sealed class QueryCacheKey
                     break;
                 case WhereCondition condition:
                     this.Add("condition");
-                    this.BasicExpression(condition.Expression);
+                    if (condition.Expression.Arithmetic is { } arithmetic)
+                    {
+                        this.Add("arithmetic");
+                        this.Arithmetic(arithmetic);
+                    }
+                    else
+                    {
+                        this.BasicExpression(condition.Expression);
+                    }
+
                     this.Add((int)condition.Operator);
                     this.Add(condition.Keyword);
                     this.Add(condition.Values.Length);

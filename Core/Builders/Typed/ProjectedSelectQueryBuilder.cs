@@ -25,7 +25,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
 
     private readonly List<WhereTerm> conditions = [];
 
-    private readonly List<(ColumnReference Column, string Direction)> orderBy = [];
+    private readonly List<(SqlExpression Expression, string Direction)> orderBy = [];
 
     private int? limit;
 
@@ -139,7 +139,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     private IProjectedSelectQueryBuilder<T> AddOrderBy<TValue>(Expression<Func<T, TValue>> property, SortDirection direction)
     {
         var keyword = direction == SortDirection.Ascending ? "ASC" : "DESC";
-        this.orderBy.Add((this.GetColumn(property), keyword));
+        this.orderBy.Add((new SqlExpression(this.GetColumn(property)), keyword));
         return this;
     }
 

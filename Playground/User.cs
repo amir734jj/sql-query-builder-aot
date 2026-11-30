@@ -20,6 +20,9 @@ public class User
     /// </summary>
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the user's join date.</summary>
+    public DateOnly JoinDate { get; set; }
+
     /// <summary>Gets or sets the user's tokens.</summary>
     [NotMapped]
     public List<Token> Tokens { get; set; } = [];

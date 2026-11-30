@@ -30,6 +30,8 @@ await connection.OpenAsync();
 var createUsers = queryBuilder.CreateTable<User>()
     .Column(user => user.Id, ColumnType.Integer)
     .Column(user => user.Name, ColumnType.Text, nullable: false)
+    .Column(user => user.JoinDate, ColumnType.Date, nullable: false)
+    .Default(user => user.JoinDate, new DateOnly(2024, 1, 31))
     .PrimaryKey(user => user.Id)
     .IfNotExists()
     .Build();
@@ -191,6 +193,28 @@ var nextIds = queryBuilder.CreateSelect<User>()
     .Where(user => user.Id, WhereOperator.In, sampleIds)
     .Build();
 await ShowRowsAsync("Next IDs", nextIds);
+
+var stringExpressions = queryBuilder.CreateSelect<User>()
+    .Where(user => user.Name.StartsWith("A"), WhereOperator.Equal, true)
+    .OrderBy(user => user.Name.ToUpper())
+    .Select(user => new
+    {
+        Name = user.Name.Trim(),
+        Length = user.Name.Length,
+        Prefix = user.Name.Substring(0, 3),
+    })
+    .Build();
+await ShowRowsAsync("String expressions", stringExpressions);
+
+var dateExpressions = queryBuilder.CreateSelect<User>()
+    .Where(user => user.JoinDate.Year, WhereOperator.Equal, 2024)
+    .Select(user => new
+    {
+        Year = user.JoinDate.Year,
+        NextMonth = user.JoinDate.AddMonths(1),
+    })
+    .Build();
+await ShowRowsAsync("Date expressions", dateExpressions);
 
 var projected = queryBuilder.CreateSelect<User>()
     .Select(user => new { Taha = user.Name, NextId = user.Id + 1 })

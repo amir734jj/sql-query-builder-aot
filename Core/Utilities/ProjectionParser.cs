@@ -43,10 +43,16 @@ internal static class ProjectionParser<
                 throw new ArgumentException("Projected members must be uniquely named public properties.", nameof(projection));
             }
 
-            var directProperty = value is MemberExpression
-                || (value is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
-                    && (conversion.Type == typeof(object)
-                        || Nullable.GetUnderlyingType(conversion.Type) == conversion.Operand.Type));
+            var propertyBody = value;
+            if (value is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
+                && (conversion.Type == typeof(object)
+                    || Nullable.GetUnderlyingType(conversion.Type) == conversion.Operand.Type))
+            {
+                propertyBody = conversion.Operand;
+            }
+
+            var directProperty = propertyBody is MemberExpression { Expression: var owner }
+                && owner == projection.Parameters[0];
             if (!directProperty)
             {
                 result.Add(new SqlExpression(

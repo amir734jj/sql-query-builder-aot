@@ -68,6 +68,10 @@ public sealed class QueryAnalyzerTests
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate().Set(x => x.Name, \"Ada\").Returning(x => x.Id)", "SQLAOT007")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().OrderByDescending(x => x.Hidden)", "SQLAOT001")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.Length, WhereOperator.Equal, 1)", "")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.StartsWith(\"A\"), WhereOperator.Equal, true)", "")]
+    [Arguments("q.CreateSelect<User>().OrderByDescending(x => x.Name.ToUpper())", "")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.CreatedAt.AddMonths(1).Year })", "")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Hidden])", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new int[0])", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new object[2])", "SQLAOT002")]
@@ -90,9 +94,9 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Id % -1 })", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => new { Value = -x.Id })", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => new { Value = (short)x.Id })", "SQLAOT003")]
-    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name.ToUpper() })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name.ToUpper() })", "")]
     [Arguments("q.CreateSelect<User>().Select(x => x.Id % 0, \"Value\")", "SQLAOT003")]
-    [Arguments("q.CreateSelect<User>().Select(x => new Result { Value = x.Name.Length })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new Result { Value = x.Name.Length })", "")]
     [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name == \"Ada\" ? 1 : 0 })", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => new { })", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => new { Name = x.Name, name = x.Name })", "SQLAOT003")]
@@ -159,8 +163,8 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect().Select(new string[2])", "SQLAOT009")]
     [Arguments("q.CreateSelect<User>().Where<Department, int>(x => x.Id, WhereOperator.Equal, 1)", "SQLAOT010")]
     [Arguments("q.CreateSelect<User>().JoinSubquery<OtherDatabase, Department>(JoinType.Left, s => s.Select([x => x.Id]), (a, b) => a.Id == b.Id).Where<OtherDatabase, int>(x => x.Id, WhereOperator.Equal, 1)", "SQLAOT010")]
-    [Arguments("q.CreateSelect<User>().Where(x => x.Name.Length, WhereOperator.Equal, 1)", "SQLAOT009")]
-    [Arguments("q.CreateSelect<User>().OrderBy(x => (long)x.Id)", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.Length, WhereOperator.Equal, 1)", "")]
+    [Arguments("q.CreateSelect<User>().OrderBy(x => (long)x.Id)", "")]
     [Arguments("q.CreateSelect<User>().Where(g => { })", "SQLAOT009")]
     [Arguments("q.CreateSelect<User>().WhereExists<User>(null)", "SQLAOT009")]
     [Arguments("q.CreateSelect<User>().WhereJsonText(x => x.Name, \"$.*\", WhereOperator.Equal, \"Ada\")", "SQLAOT009")]
@@ -479,6 +483,7 @@ public sealed class QueryAnalyzerTests
                 public Guid Key { get; set; }
                 [Column("display_name")] public string Name { get; set; } = "";
                 [Column("display_name")] public string DisplayName { get; set; } = "";
+                public DateTime CreatedAt { get; set; }
                 [NotMapped] public int Hidden { get; set; }
             }
             public sealed class Department { public int Id { get; set; } public Guid Key { get; set; } }

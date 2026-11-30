@@ -74,7 +74,7 @@ internal static class QueryStateValidator
         }
 
         if (grouped && query.OrderBy.Any(order =>
-            GetOrderByAlias(query, order.Column, dialect) is null && !query.GroupBy.Contains(order.Column)))
+            GetOrderByAlias(query, order.Expression, dialect) is null && !IsGrouped(order.Expression, query.GroupBy)))
         {
             throw new InvalidOperationException("Non-aggregate sort columns must appear in GROUP BY.");
         }
@@ -88,12 +88,14 @@ internal static class QueryStateValidator
         if (query.Distinct && dialect is PostgreSqlDialect or MySqlDialect)
         {
             var comparer = SqlIdentifier.ColumnComparer(dialect);
-            foreach (var (column, _) in query.OrderBy)
+            foreach (var (expression, _) in query.OrderBy)
             {
-                if (GetOrderByAlias(query, column, dialect) is null && !query.Columns.Any(expression =>
-                    expression is { Aggregate: null, Arithmetic: null, Subquery: null, JsonPath: null, Column: { } selected }
-                    && comparer.Equals(selected.Name, column.Name)
-                    && comparer.Equals(selected.Alias ?? query.Alias, column.Alias ?? query.Alias)))
+                if (expression.Arithmetic is not null
+                    || expression.Column is not { } column
+                    || (GetOrderByAlias(query, expression, dialect) is null && !query.Columns.Any(selected =>
+                    selected is { Aggregate: null, Arithmetic: null, Subquery: null, JsonPath: null, Column: { } selectedColumn }
+                    && comparer.Equals(selectedColumn.Name, column.Name)
+                    && comparer.Equals(selectedColumn.Alias ?? query.Alias, column.Alias ?? query.Alias))))
                 {
                     throw new InvalidOperationException("SELECT DISTINCT requires ORDER BY columns to appear in the SELECT list for PostgreSQL and MySQL.");
                 }
@@ -103,16 +105,45 @@ internal static class QueryStateValidator
 
     /// <summary>Resolves an unqualified sort name to a selected output alias.</summary>
     /// <param name="query">The query being sorted.</param>
-    /// <param name="column">The sort column.</param>
+    /// <param name="expression">The sort expression.</param>
     /// <param name="dialect">The SQL dialect.</param>
     /// <returns>The output alias, or null for a source-column sort.</returns>
-    internal static string? GetOrderByAlias(QueryState query, ColumnReference column, ISqlDialect dialect)
+    internal static string? GetOrderByAlias(QueryState query, SqlExpression expression, ISqlDialect dialect)
     {
+        if (expression.Arithmetic is not null || expression.Column is not { } column)
+        {
+            return null;
+        }
+
         return column.Alias is null
             ? query.Columns.FirstOrDefault(expression => expression.Alias is not null
                 && SqlIdentifier.ColumnComparer(dialect).Equals(expression.Alias, column.Name))?.Alias
             : null;
     }
+
+    private static bool IsGrouped(SqlExpression expression, ColumnReference[] groupBy)
+    {
+        if (expression.Arithmetic is { } arithmetic)
+        {
+            return IsGrouped(arithmetic, groupBy);
+        }
+
+        return expression.Column is { } column && groupBy.Contains(column);
+    }
+
+    private static bool IsGrouped(ArithmeticExpression expression, ColumnReference[] groupBy) => expression switch
+    {
+        ArithmeticColumn column => groupBy.Contains(column.Column),
+        ArithmeticBinary binary => IsGrouped(binary.Left, groupBy) && IsGrouped(binary.Right, groupBy),
+        ArithmeticUnary unary => IsGrouped(unary.Operand, groupBy),
+        ArithmeticCast cast => IsGrouped(cast.Operand, groupBy),
+        ArithmeticFunction function => function.Arguments.All(argument => IsGrouped(argument, groupBy)),
+        ArithmeticCoalesce coalesce => IsGrouped(coalesce.Left, groupBy) && IsGrouped(coalesce.Right, groupBy),
+        ArithmeticConditional conditional =>
+            IsGrouped(conditional.Test, groupBy) && IsGrouped(conditional.IfTrue, groupBy) && IsGrouped(conditional.IfFalse, groupBy),
+        ArithmeticValue => true,
+        _ => false,
+    };
 
     private static void ValidateGroupedCorrelation(WhereTerm[] terms, QueryState outer)
     {
@@ -161,7 +192,11 @@ internal static class QueryStateValidator
                 ValidateGroupedArithmetic(cast.Operand, groupBy);
                 break;
             case ArithmeticFunction function:
-                ValidateGroupedArithmetic(function.Operand, groupBy);
+                foreach (var argument in function.Arguments)
+                {
+                    ValidateGroupedArithmetic(argument, groupBy);
+                }
+
                 break;
             case ArithmeticCoalesce coalesce:
                 ValidateGroupedArithmetic(coalesce.Left, groupBy);

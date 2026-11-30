@@ -160,13 +160,31 @@ internal static class QueryRenderer
         AppendClause(sql, parameters, query, " HAVING ", query.Having, dialect);
         if (query.OrderBy.Length > 0)
         {
-            sql.Append(" ORDER BY ").AppendJoin(", ", query.OrderBy.Select(order =>
+            sql.Append(" ORDER BY ");
+            for (var index = 0; index < query.OrderBy.Length; index++)
             {
-                var column = QueryStateValidator.GetOrderByAlias(query, order.Column, dialect) is { } alias
-                    ? dialect.QuoteIdentifier(alias)
-                    : FormatColumn(query, order.Column, dialect);
-                return $"{column} {order.Direction}";
-            }));
+                if (index > 0)
+                {
+                    sql.Append(", ");
+                }
+
+                var order = query.OrderBy[index];
+                var alias = QueryStateValidator.GetOrderByAlias(query, order.Expression, dialect);
+                if (alias is not null)
+                {
+                    sql.Append(dialect.QuoteIdentifier(alias));
+                }
+                else if (order.Expression.Arithmetic is { } arithmetic)
+                {
+                    AppendArithmetic(sql, parameters, query, arithmetic, dialect);
+                }
+                else
+                {
+                    sql.Append(FormatExpression(query, order.Expression, dialect));
+                }
+
+                sql.Append(' ').Append(order.Direction);
+            }
         }
 
         if (query.Limit is { } limit)
@@ -223,9 +241,7 @@ internal static class QueryRenderer
                 sql.Append(" AS ").Append(dialect is MySqlDialect or MariaDbDialect ? "SIGNED" : dialect.GetColumnType(cast.Type)).Append(')');
                 break;
             case ArithmeticFunction function:
-                sql.Append(function.Name).Append('(');
-                AppendArithmetic(sql, parameters, query, function.Operand, dialect);
-                sql.Append(')');
+                AppendFunction(sql, parameters, query, function, dialect);
                 break;
             case ArithmeticCoalesce coalesce:
                 sql.Append("COALESCE(");
@@ -246,6 +262,290 @@ internal static class QueryRenderer
             default:
                 throw new InvalidOperationException("Unknown arithmetic expression.");
         }
+    }
+
+    private static void AppendFunction(
+        StringBuilder sql, List<QueryParameter> parameters, QueryState query, ArithmeticFunction function, ISqlDialect dialect)
+    {
+        var args = function.Arguments;
+        switch (function.Name)
+        {
+            case "ABS":
+                sql.Append("ABS(");
+                AppendArithmetic(sql, parameters, query, args[0], dialect);
+                sql.Append(')');
+                break;
+            case "STR_UPPER":
+            case "STR_LOWER":
+            case "STR_TRIM":
+            case "STR_LENGTH":
+                sql.Append(function.Name switch
+                {
+                    "STR_UPPER" => "UPPER(",
+                    "STR_LOWER" => "LOWER(",
+                    "STR_TRIM" => "TRIM(",
+                    _ => dialect is PostgreSqlDialect or MySqlDialect or MariaDbDialect ? "CHAR_LENGTH(" : "LENGTH(",
+                });
+                AppendArithmetic(sql, parameters, query, args[0], dialect);
+                sql.Append(')');
+                break;
+            case "STR_CONCAT":
+                if (dialect is MySqlDialect or MariaDbDialect)
+                {
+                    sql.Append("CONCAT(COALESCE(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(", ''), COALESCE(");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                    sql.Append(", ''))");
+                }
+                else
+                {
+                    sql.Append("(COALESCE(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(", '') || COALESCE(");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                    sql.Append(", ''))");
+                }
+
+                break;
+            case "STR_SUBSTRING":
+                if (dialect is PostgreSqlDialect)
+                {
+                    sql.Append("substring(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(" from ");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                    if (args.Length == 3)
+                    {
+                        sql.Append(" for ");
+                        AppendArithmetic(sql, parameters, query, args[2], dialect);
+                    }
+
+                    sql.Append(')');
+                }
+                else
+                {
+                    sql.Append("substr(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(", ");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                    if (args.Length == 3)
+                    {
+                        sql.Append(", ");
+                        AppendArithmetic(sql, parameters, query, args[2], dialect);
+                    }
+
+                    sql.Append(')');
+                }
+
+                break;
+            case "STR_CONTAINS":
+                if (dialect is PostgreSqlDialect)
+                {
+                    sql.Append("strpos(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(", ");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                }
+                else if (dialect is MySqlDialect or MariaDbDialect)
+                {
+                    sql.Append("LOCATE(BINARY ");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                    sql.Append(", BINARY ");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                }
+                else
+                {
+                    sql.Append("instr(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(", ");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                }
+
+                sql.Append(") > 0");
+                break;
+            case "STR_STARTS_WITH":
+            case "STR_ENDS_WITH":
+                if (dialect is SqliteDialect)
+                {
+                    sql.Append("substr(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(", ");
+                    if (function.Name == "STR_STARTS_WITH")
+                    {
+                        sql.Append('1');
+                    }
+                    else
+                    {
+                        sql.Append("-length(");
+                        AppendArithmetic(sql, parameters, query, args[1], dialect);
+                        sql.Append(')');
+                    }
+
+                    sql.Append(", length(");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                    sql.Append("))");
+                }
+                else
+                {
+                    if (dialect is MySqlDialect or MariaDbDialect)
+                    {
+                        sql.Append("BINARY ");
+                    }
+
+                    sql.Append(function.Name == "STR_STARTS_WITH" ? "left(" : "right(");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(", char_length(");
+                    AppendArithmetic(sql, parameters, query, args[1], dialect);
+                    sql.Append("))");
+                }
+
+                sql.Append(" = ");
+                if (dialect is MySqlDialect or MariaDbDialect)
+                {
+                    sql.Append("BINARY ");
+                }
+
+                AppendArithmetic(sql, parameters, query, args[1], dialect);
+                break;
+            case "DATEPART_YEAR":
+            case "DATEPART_MONTH":
+            case "DATEPART_DAY":
+            case "DATEPART_HOUR":
+            case "DATEPART_MINUTE":
+            case "DATEPART_SECOND":
+                var part = function.Name["DATEPART_".Length..];
+                if (dialect is SqliteDialect)
+                {
+                    var format = part switch
+                    {
+                        "YEAR" => "%Y",
+                        "MONTH" => "%m",
+                        "DAY" => "%d",
+                        "HOUR" => "%H",
+                        "MINUTE" => "%M",
+                        _ => "%S",
+                    };
+                    sql.Append("CAST(strftime('").Append(format).Append("', ");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(") AS INTEGER)");
+                }
+                else if (dialect is PostgreSqlDialect)
+                {
+                    sql.Append("CAST(EXTRACT(").Append(part).Append(" FROM ");
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(") AS INTEGER)");
+                }
+                else
+                {
+                    sql.Append(part).Append('(');
+                    AppendArithmetic(sql, parameters, query, args[0], dialect);
+                    sql.Append(')');
+                }
+
+                break;
+            case "DATEADD_DAYS_DATETIME":
+            case "DATEADD_DAYS_DATEONLY":
+            case "DATEADD_MONTHS_DATETIME":
+            case "DATEADD_MONTHS_DATEONLY":
+            case "DATEADD_YEARS_DATETIME":
+            case "DATEADD_YEARS_DATEONLY":
+                AppendDateAdd(sql, parameters, query, function, dialect);
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown arithmetic function '{function.Name}'.");
+        }
+    }
+
+    private static void AppendDateAdd(
+        StringBuilder sql, List<QueryParameter> parameters, QueryState query, ArithmeticFunction function, ISqlDialect dialect)
+    {
+        var args = function.Arguments;
+        var unit = function.Name.StartsWith("DATEADD_DAYS_", StringComparison.Ordinal)
+            ? "DAY"
+            : function.Name.StartsWith("DATEADD_MONTHS_", StringComparison.Ordinal) ? "MONTH" : "YEAR";
+        var dateOnly = function.Name.EndsWith("_DATEONLY", StringComparison.Ordinal);
+        if (dialect is SqliteDialect)
+        {
+            var dateFunction = dateOnly ? "date(" : "datetime(";
+            if (unit == "DAY")
+            {
+                sql.Append(dateFunction);
+                AppendArithmetic(sql, parameters, query, args[0], dialect);
+                sql.Append(", printf('%+");
+                sql.Append(dateOnly ? "d" : ".17g");
+                sql.Append(" days', ");
+                AppendArithmetic(sql, parameters, query, args[1], dialect);
+                sql.Append("))");
+                return;
+            }
+
+            var months = unit == "YEAR" ? 12 : 1;
+            sql.Append("date(");
+            AppendArithmetic(sql, parameters, query, args[0], dialect);
+            sql.Append(", 'start of month', printf('%+d months', ");
+            AppendArithmetic(sql, parameters, query, args[1], dialect);
+            if (months == 12)
+            {
+                sql.Append(" * 12");
+            }
+
+            sql.Append("), printf('%+d days', min(CAST(strftime('%d', ");
+            AppendArithmetic(sql, parameters, query, args[0], dialect);
+            sql.Append(") AS INTEGER) - 1, CAST(strftime('%d', date(");
+            AppendArithmetic(sql, parameters, query, args[0], dialect);
+            sql.Append(", 'start of month', printf('%+d months', ");
+            AppendArithmetic(sql, parameters, query, args[1], dialect);
+            if (months == 12)
+            {
+                sql.Append(" * 12");
+            }
+
+            sql.Append("), '+1 month', '-1 day')) AS INTEGER) - 1)))");
+            if (!dateOnly)
+            {
+                sql.Append(" || ' ' || time(");
+                AppendArithmetic(sql, parameters, query, args[0], dialect);
+                sql.Append(')');
+            }
+
+            return;
+        }
+
+        if (dialect is PostgreSqlDialect)
+        {
+            if (dateOnly)
+            {
+                sql.Append("CAST(");
+            }
+
+            AppendArithmetic(sql, parameters, query, args[0], dialect);
+            if (unit == "DAY")
+            {
+                sql.Append(" + (");
+                AppendArithmetic(sql, parameters, query, args[1], dialect);
+                sql.Append(" * INTERVAL '1 day')");
+            }
+            else
+            {
+                sql.Append(" + (");
+                AppendArithmetic(sql, parameters, query, args[1], dialect);
+                sql.Append(" * INTERVAL '1 ").Append(unit == "YEAR" ? "year" : "month").Append("')");
+            }
+
+            if (dateOnly)
+            {
+                sql.Append(" AS DATE)");
+            }
+
+            return;
+        }
+
+        sql.Append("DATE_ADD(");
+        AppendArithmetic(sql, parameters, query, args[0], dialect);
+        sql.Append(", INTERVAL ");
+        AppendArithmetic(sql, parameters, query, args[1], dialect);
+        sql.Append(' ').Append(unit).Append(')');
     }
 
     /// <summary>
@@ -308,7 +608,16 @@ internal static class QueryRenderer
     private static void AppendCondition(
         StringBuilder sql, List<QueryParameter> parameters, QueryState query, WhereCondition condition, ISqlDialect dialect)
     {
-        sql.Append(FormatExpression(query, condition.Expression, dialect)).Append(' ').Append(condition.Keyword);
+        if (condition.Expression.Arithmetic is { } arithmetic)
+        {
+            AppendArithmetic(sql, parameters, query, arithmetic, dialect);
+        }
+        else
+        {
+            sql.Append(FormatExpression(query, condition.Expression, dialect));
+        }
+
+        sql.Append(' ').Append(condition.Keyword);
         if (condition.Values.Length == 0)
         {
             return;
