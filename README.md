@@ -5,44 +5,63 @@
 [![NuGet Status](https://img.shields.io/nuget/v/SqlQueryBuilderAot.svg)](https://www.nuget.org/packages/SqlQueryBuilderAot/)
 
 
-A .NET Standard 2.1 SQL builder with Native AOT support.
+A .NET Standard 2.1 SQL builder with Native AOT support. Builds SQL and parameters;
+execute them with [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database
+provider. Supports .NET Core 3.0+ and .NET 5+, not legacy .NET Framework.
 
-- **Dialects:** SQLite, PostgreSQL, MySQL, and MariaDB 13.0+.
-- **Statements:**
-  - SELECT
-  - INSERT (including upserts)
-  - UPDATE
-  - DELETE
-  - CREATE TABLE
-  - CREATE INDEX
-  - ALTER TABLE
-  - DROP TABLE
-  - DROP INDEX
-- **Output:** SQL and parameters; execution stays with
-  [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database provider.
+## Supported functionality
 
-## Why this library?
-
-- **Native AOT:** model property metadata is preserved explicitly; expressions
-  are inspected, never compiled. No runtime code generation.
-  -  This was a big motivation for me since Entity Framework doesn't (cannot) property support AOT
-- **Safer composition:** query values are parameterized and identifiers are escaped.
-- **Typed or string-based:** use mapped model properties or explicit column names.
-- **Extensible dialects:** customize SQL details through `ISqlDialect`, without
-  adding database-provider dependencies.
-
-## Runtime compatibility
-
-- Core targets **netstandard2.1**: .NET Core 3.0+ and .NET 5+,
-  **not legacy .NET Framework**.
-- Native AOT sample and test consumers target .NET 11.
+- **[Typed and string-based queries](#quick-start):** mapped model properties or
+  explicit table/column names, parameterized values, escaped identifiers, and schema mappings.
+- **[SELECT and filtering](#filtering-and-select-features):** comparisons, boolean
+  expression predicates, grouped AND/OR conditions, IN/NOT IN collections, LIKE,
+  BETWEEN, null checks, DISTINCT, and ORDER BY.
+- **[Pagination and projections](#quick-start):** LIMIT/OFFSET, anonymous and
+  result-model projections, arithmetic, string functions, date expressions, and coalescing.
+- **[Joins and subqueries](#filtering-and-select-features):** INNER/LEFT/RIGHT/FULL/CROSS
+  joins where supported, named join filters, EXISTS/NOT EXISTS, IN and scalar
+  subqueries, nested correlations, and FROM/JOIN derived tables.
+- **[Grouping and aggregates](#filtering-and-select-features):** GROUP BY, HAVING,
+  COUNT, SUM, AVG, MIN, and MAX.
+- **[INSERT, UPDATE, and DELETE](#insert-update-and-delete):** single-row and batch
+  inserts, filtered writes, explicit all-row writes, and RETURNING where supported.
+- **[Upserts](#insert-update-and-delete):** conflict targets, DO NOTHING,
+  updates from incoming or explicit values, and MySQL/MariaDB duplicate-key updates.
+- **[JSON queries](#filtering-and-select-features) and
+  [writes](#insert-update-and-delete):** text extraction, JSON-path filters,
+  document inserts/replacements, and partial path updates.
+- **[CREATE TABLE](#create-table):** explicit columns, defaults, generated keys,
+  primary/unique keys, and foreign keys.
+- **[CREATE INDEX](#create-index):** composite, unique, sorted, and partial indexes
+  where supported.
+- **[ALTER TABLE](#alter-table):** add/drop/rename columns, rename tables, and
+  change types, nullability, or constraints where supported.
+- **[DROP TABLE and DROP INDEX](#drop-table-and-drop-index):** typed or named targets
+  with existence guards where supported.
+- **[Caching](#factory-and-caching):** reusable factories, separate query-plan and
+  metadata caches, configurable memory caching, and uncached operation.
+- **[Dialects](#dialects):** SQLite, PostgreSQL, MySQL 8.0.13+, MariaDB 13.0+,
+  and custom dialect contracts.
+- **Compile-time diagnostics:** bundled analyzer checks for invalid selectors,
+  predicates, projections, writes, schema definitions, and dialect combinations;
+  examples appear under [SELECT features](#filtering-and-select-features).
+- **[Debug previews](#debugging-and-limitations):** formatted SQL and optional
+  parameter substitution for inspection.
+- **Native AOT:** expression inspection without expression compilation or runtime
+  code generation.
 
 ## Quick start
 
-Reference [Core](Core/Core.csproj) and import `SqlQueryBuilderAot`:
+Install the package:
+
+```bash
+dotnet add package SqlQueryBuilderAot
+```
+
+Import `SqlQueryBuilderAot` and choose a dialect:
 
 <details open>
-<summary>SQLite quick-start: filter and order active users</summary>
+<summary>SQLite quick-start: filter and order users by name</summary>
 
 ```csharp
 using SqlQueryBuilderAot;
@@ -77,8 +96,6 @@ public class User
 
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
   database provider; see the [SQLite/Dapper.AOT sample](Playground/Program.cs).
-- There is no automatic `Include` or deep-loading option. The sample fetches users,
-  tokens, and many-to-many badges in batches and explicitly assembles the object graph.
 - Examples reuse `queryBuilder` and `User`; SQL is SQLite unless labeled otherwise.
 - Names default to class/property names; `[Table]` and `[Column]` override them.
 - `[Table("Users", Schema = "sales")]` explicitly targets `"sales"."Users"` (or
@@ -354,12 +371,6 @@ The metadata cache is required and can be shared across query builders. See
 
 ## Benchmarks
 
-Run the cross-library comparison in Release mode:
-
-```bash
-dotnet run -c Release --project Benchmark/Benchmark.csproj -- --iterationCount 30 --warmupCount 5 --launchCount 1 --filter '*LibraryComparisonBenchmarks*'
-```
-
 <details>
 <summary>Benchmark results and charts</summary>
 
@@ -421,21 +432,8 @@ xychart-beta vertical
 - EF Core creates and disposes a `DbCommand`.
 - These APIs do different work, so the numbers are not a complete library comparison.
 - This is a snapshot, not an AOT benchmark; results vary by machine and workload.
-  See [the comparison code](Benchmark/LibraryComparisonBenchmarks.cs).
 
 </details>
-
-Cache benchmarks cover:
-
-- Repeated SELECT and correlated EXISTS shapes.
-- IN lists with 1, 16, or 256 parameters; inputs are preallocated outside the timed work.
-- UPDATE and DELETE with RETURNING.
-- Rotating shapes and mixed hot/cold shapes.
-- Repeated shapes are warmed before measurement; these are not cold-start benchmarks.
-
-```bash
-dotnet run -c Release --project Benchmark/Benchmark.csproj -- --filter '*QueryBuildingBenchmarks*'
-```
 
 ## Filtering and SELECT features
 
@@ -657,8 +655,7 @@ var filtered = postgres.CreateSelect().Select("Id")
 <details>
 <summary>Compile-time query diagnostics</summary>
 
-The package rejects provably invalid queries with these compiler errors by default
-(previous versions reported warnings):
+The bundled analyzer reports provably invalid queries as compiler errors:
 
 | ID | Checks |
 | --- | --- |
@@ -709,13 +706,6 @@ adding the filter, not translated into SQL. Expression trees supplied through
 variables, parameters, or factories are not inspected by this inline check and
 remain subject to runtime validation. Captured values can still fail runtime
 validation, for example if a collection is null, empty, or contains nulls.
-
-JSON path grammar and SQLite ASCII identifier folding are shared by runtime validation
-and the analyzer so the two cannot silently accept different syntax or column identities.
-Both reference the internal [Common project](Common/Common.csproj), targeting
-`netstandard2.0` for compiler-host compatibility. The NuGet package includes its assembly
-alongside both the runtime library and the analyzer; no separate Common package is needed.
-Native AOT compiles the runtime dependency into the application.
 
 <details>
 <summary>SQLAOT001: unmapped properties</summary>
@@ -1925,7 +1915,7 @@ var renameTable = queryBuilder.CreateAlterTable<User>()
 - Add / drop primary-key, unique, foreign-key, and CHECK constraints on PostgreSQL / MySQL / MariaDB.
 
 `AddConstraint` adds a single-column CHECK constraint; use `AddPrimaryKey`,
-`AddUnique`, or `AddForeignKey` for other constraint kinds. The former
+`AddUnique`, or `AddForeignKey` for other constraint kinds.
 
 <details>
 <summary>Column changes, constraints, and dialect limitations</summary>
@@ -2188,25 +2178,9 @@ Custom dialect rules:
 - Implement [IJsonWriteDialect](Core/Interfaces/Dialects/Json/IJsonWriteDialect.cs) for JSON writes. Its callbacks append parameters directly so cached layouts and debug offsets stay correct.
 - Implement [IDialectCapabilities](Core/Interfaces/Dialects/IDialectCapabilities.cs)
   to declare cache identity, identifier comparison, upsert syntax, schema support,
-  and other syntax capabilities. The core query builders consume these contracts
-  and do not branch on concrete dialect types.
+  and other syntax capabilities.
 
 </details>
-
-## Source layout
-
-- Typed and untyped builders, and their interfaces, are grouped by `Queries`,
-  `Writes`, `Schema`, and `Predicates`.
-- Statement state is grouped by `Queries`, `Writes`, and `Schema`; the shared
-  `QueryBuilderContext` remains at the state root.
-- Dialect contracts separate `Json`, `Returning`, and `Syntax` capabilities.
-- Tests separate shared models from query, schema, JSON, caching, diagnostics,
-  factory, dialect, and benchmark tests. Parts of one test class stay together.
-
-Namespaces follow folders relative to the project root namespace. Cohesive
-type families and analyzer partial classes stay together rather than being
-split solely to meet a file-count limit. Compatibility polyfills retain their
-required `System.*` namespaces.
 
 ## Debugging and limitations
 
