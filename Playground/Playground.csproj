@@ -16,4 +16,12 @@
     <PackageReference Include="Dapper.AOT" Version="1.1.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Common/Common.csproj" PrivateAssets="all" OutputItemType="Analyzer" />
+    <ProjectReference Include="../Core.Analyzers/Core.Analyzers.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <PrivateAssets>all</PrivateAssets>
+      <OutputItemType>Analyzer</OutputItemType>
+    </ProjectReference>
+  </ItemGroup>
 </Project>

@@ -46,6 +46,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (object[])[1, null])", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (object[])[1, DBNull.Value])", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, System.Linq.Enumerable.Empty<int>())", "SQLAOT002")]
+    [Arguments("q.CreateInsert<User>().Columns()", "SQLAOT009")]
     [Arguments("q.CreateInsert().Into(\"Users\").Value(\"Name\", \"Ada\").Returning()", "SQLAOT007")]
     [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").AllowAllRows().Returning(x => x.Id, x => x.Id)", "SQLAOT007")]
     [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(x => x.Name.Length)", "SQLAOT007")]
