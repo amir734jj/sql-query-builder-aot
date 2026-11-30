@@ -221,6 +221,19 @@ Also supported with restricted operands:
   still require mapped properties or literals; captured date fields can also be
   used as date values. Arbitrary method calls are rejected.
 
+Captured string concatenation and nested arithmetic can be combined in a projection:
+
+```csharp
+var suffix = " (user)";
+var labels = queryBuilder.CreateSelect<User>()
+    .Select(user => new
+    {
+        Label = string.Concat(user.Name, suffix),
+        NextDepartment = (user.DepartmentId + 1) ?? 0,
+    })
+    .Build();
+```
+
 Supported expressions also work as typed filter and ordering selectors:
 
 ```csharp

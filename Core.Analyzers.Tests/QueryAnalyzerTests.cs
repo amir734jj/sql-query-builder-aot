@@ -37,6 +37,61 @@ public sealed class QueryAnalyzerTests
         }
     }
 
+    /// <summary>Accepts the string concatenation forms supported by the runtime projection parser.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = string.Concat(x.Name, \"!\") }).Build()")]
+    [Arguments("string suffix = \"!\"; q.CreateSelect<User>().Select(x => new { Value = x.Name + suffix }).Build()")]
+    [Arguments("string suffix = \"!\"; q.CreateSelect<User>().Select(x => string.Concat(new[] { x.Name, suffix, \"?\" }), \"Label\").Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = string.Concat(new string[] { }) }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = string.Concat(new string[] { x.Name }) }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = string.Concat(x.Name, (string)null) }).Build()")]
+    public async Task SupportedStringProjectionsAreAccepted(string query)
+    {
+        await Assert.That(string.Join("\n", await Analyze(query))).IsEqualTo(string.Empty);
+    }
+
+    /// <summary>Accepts DateTimeOffset date parts and date addition supported by the runtime parser.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Stamp.Year }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Stamp.AddDays(1).Month }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Stamp.AddMonths(1), \"NextStamp\").Build()")]
+    public async Task SupportedDateTimeOffsetProjectionsAreAccepted(string query)
+    {
+        await Assert.That(string.Join("\n", await Analyze(query))).IsEqualTo(string.Empty);
+    }
+
+    /// <summary>Accepts arithmetic nested within other supported projection expressions.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = (x.Optional + 1) ?? 0 }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => new Result { Value = x.Id > 0 ? x.Id + 1 : x.Id - 1 }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => Math.Abs((long)(x.Id + 1)), \"Value\").Build()")]
+    public async Task SupportedNestedArithmeticProjectionsAreAccepted(string query)
+    {
+        await Assert.That(string.Join("\n", await Analyze(query))).IsEqualTo(string.Empty);
+    }
+
+    /// <summary>Preserves rejection of concatenation forms that the runtime cannot translate.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = string.Concat(x.Name, x.Id) }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = string.Concat((object)x.Name) }).Build()")]
+    [Arguments("var values = new[] { \"!\" }; q.CreateSelect<User>().Select(x => new { Value = string.Concat(values) }).Build()")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = string.Concat(x.Name, Other.Text()) }).Build()")]
+    [Arguments("var options = new { Suffix = \"!\" }; q.CreateSelect<User>().Select(x => new { Value = x.Name + options.Suffix }).Build()")]
+    public async Task UnsupportedStringProjectionsAreRejected(string query)
+    {
+        var diagnostic = (await Analyze(query)).Single();
+        await Assert.That(diagnostic.Id).IsEqualTo("SQLAOT003");
+        await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
+    }
+
     /// <summary>Checks joined selectors accept direct properties but reject nested properties.</summary>
     /// <param name="query">The query expression.</param>
     /// <param name="expectedId">The expected diagnostic identifier.</param>
@@ -656,6 +711,7 @@ public sealed class QueryAnalyzerTests
                 [Column("display_name")] public string Name { get; set; } = "";
                 [Column("display_name")] public string DisplayName { get; set; } = "";
                 public DateTime CreatedAt { get; set; }
+                public DateTimeOffset Stamp { get; set; }
                 public Result Whatever { get; set; } = new Result();
                 [NotMapped] public int Hidden { get; set; }
             }

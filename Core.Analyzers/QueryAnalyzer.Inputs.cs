@@ -211,7 +211,7 @@ public sealed partial class QueryAnalyzer
             return false;
         }
 
-        return ProjectionError(body, input, context.SemanticModel, false, context.CancellationToken) is null;
+        return ProjectionError(body, input, context.SemanticModel, context.CancellationToken) is null;
     }
 
     private static bool IsModelPropertyOwner(IOperation? instance, IParameterSymbol? parameter, bool namedJoin)

@@ -80,7 +80,7 @@ public sealed partial class QueryAnalyzer
     /// <param name="input">The input value.</param>
     private static void CheckExpression(SyntaxNodeAnalysisContext context, ExpressionSyntax expression, IParameterSymbol input)
     {
-        var error = ProjectionError(expression, input, context.SemanticModel, false, context.CancellationToken);
+        var error = ProjectionError(expression, input, context.SemanticModel, context.CancellationToken);
         if (error is not null)
         {
             Report(context, Projection, expression.GetLocation(), error);
@@ -91,14 +91,12 @@ public sealed partial class QueryAnalyzer
     /// <param name="expression">The expression value.</param>
     /// <param name="input">The input value.</param>
     /// <param name="model">The model value.</param>
-    /// <param name="safe">The safe value.</param>
     /// <param name="cancellationToken">The cancellation token value.</param>
     /// <returns>The operation result.</returns>
     private static string? ProjectionError(
         ExpressionSyntax expression,
         IParameterSymbol input,
         SemanticModel model,
-        bool safe,
         CancellationToken cancellationToken)
     {
         expression = StripExpressionAnnotations(expression);
@@ -125,13 +123,13 @@ public sealed partial class QueryAnalyzer
             var declaringType = property?.ContainingType;
             if (property?.Name == "Length" && declaringType?.SpecialType == SpecialType.System_String)
             {
-                return ProjectionError(member.Expression, input, model, true, cancellationToken);
+                return ProjectionError(member.Expression, input, model, cancellationToken);
             }
 
             if (property?.Name is "Year" or "Month" or "Day" or "Hour" or "Minute" or "Second"
                 && declaringType is not null && IsDateType(declaringType))
             {
-                return ProjectionError(member.Expression, input, model, true, cancellationToken);
+                return ProjectionError(member.Expression, input, model, cancellationToken);
             }
 
             return "Select a direct model property; nested or captured values are not supported";
@@ -141,8 +139,8 @@ public sealed partial class QueryAnalyzer
         {
             if (binary.IsKind(SyntaxKind.AddExpression) && type.SpecialType == SpecialType.System_String)
             {
-                return ProjectionError(binary.Left, input, model, true, cancellationToken)
-                       ?? ProjectionError(binary.Right, input, model, true, cancellationToken);
+                return StringProjectionOperandError(binary.Left, input, model, cancellationToken)
+                       ?? StringProjectionOperandError(binary.Right, input, model, cancellationToken);
             }
 
             if (binary.IsKind(SyntaxKind.ModuloExpression))
@@ -158,16 +156,16 @@ public sealed partial class QueryAnalyzer
 
             if (binary.IsKind(SyntaxKind.CoalesceExpression))
             {
-                return ProjectionError(binary.Left, input, model, true, cancellationToken)
-                       ?? ProjectionError(binary.Right, input, model, true, cancellationToken);
+                return ProjectionError(binary.Left, input, model, cancellationToken)
+                       ?? ProjectionError(binary.Right, input, model, cancellationToken);
             }
 
-            if (!safe && (binary.IsKind(SyntaxKind.AddExpression) || binary.IsKind(SyntaxKind.SubtractExpression)
-                                                                  || binary.IsKind(SyntaxKind.MultiplyExpression) || binary.IsKind(SyntaxKind.DivideExpression))
+            if ((binary.IsKind(SyntaxKind.AddExpression) || binary.IsKind(SyntaxKind.SubtractExpression)
+                || binary.IsKind(SyntaxKind.MultiplyExpression) || binary.IsKind(SyntaxKind.DivideExpression))
                       && IsNumeric(type))
             {
-                return ProjectionError(binary.Left, input, model, false, cancellationToken)
-                       ?? ProjectionError(binary.Right, input, model, false, cancellationToken);
+                return ProjectionError(binary.Left, input, model, cancellationToken)
+                       ?? ProjectionError(binary.Right, input, model, cancellationToken);
             }
 
             return "This binary expression is not supported in a projection";
@@ -182,7 +180,7 @@ public sealed partial class QueryAnalyzer
             {
                 if (StripExpressionAnnotations(cast.Expression) is MemberAccessExpressionSyntax)
                 {
-                    return ProjectionError(cast.Expression, input, model, safe, cancellationToken);
+                    return ProjectionError(cast.Expression, input, model, cancellationToken);
                 }
 
                 return "This conversion requires a direct model property";
@@ -193,7 +191,7 @@ public sealed partial class QueryAnalyzer
                 return "This cast is not a supported widening integer conversion";
             }
 
-            return ProjectionError(cast.Expression, input, model, true, cancellationToken);
+            return ProjectionError(cast.Expression, input, model, cancellationToken);
         }
 
         if (expression is PrefixUnaryExpressionSyntax unary && unary.IsKind(SyntaxKind.UnaryMinusExpression))
@@ -203,7 +201,7 @@ public sealed partial class QueryAnalyzer
                 return "Negation may overflow; consider widening the operand first";
             }
 
-            return ProjectionError(unary.Operand, input, model, true, cancellationToken);
+            return ProjectionError(unary.Operand, input, model, cancellationToken);
         }
 
         if (expression is InvocationExpressionSyntax call)
@@ -218,14 +216,46 @@ public sealed partial class QueryAnalyzer
                     return "Math.Abs may overflow; consider widening the operand first";
                 }
 
-                return ProjectionError(operand, input, model, true, cancellationToken);
+                return ProjectionError(operand, input, model, cancellationToken);
+            }
+
+            if (method is { IsStatic: true, Name: "Concat", ContainingType.SpecialType: SpecialType.System_String })
+            {
+                IEnumerable<ExpressionSyntax> operands = call.ArgumentList.Arguments.Select(argument => argument.Expression);
+                if (call.ArgumentList.Arguments.Count == 1)
+                {
+                    var argument = StripExpressionAnnotations(call.ArgumentList.Arguments[0].Expression);
+                    var initializer = argument switch
+                    {
+                        ArrayCreationExpressionSyntax array => array.Initializer,
+                        ImplicitArrayCreationExpressionSyntax array => array.Initializer,
+                        _ => null,
+                    };
+                    if (initializer is null
+                        || model.GetTypeInfo(argument, cancellationToken).Type is not IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String })
+                    {
+                        return "Concatenation requires string operands or an inline string array";
+                    }
+
+                    operands = initializer.Expressions;
+                }
+
+                foreach (var operand in operands)
+                {
+                    if (StringProjectionOperandError(operand, input, model, cancellationToken) is { } error)
+                    {
+                        return error;
+                    }
+                }
+
+                return null;
             }
 
             if (method?.ContainingType.SpecialType == SpecialType.System_String
                 && IsSupportedStringMethod(method, call, model, cancellationToken)
                 && call.Expression is MemberAccessExpressionSyntax { Expression: var receiver })
             {
-                return ProjectionError(receiver, input, model, true, cancellationToken);
+                return ProjectionError(receiver, input, model, cancellationToken);
             }
 
             if (method is not null && IsDateType(method.ContainingType)
@@ -234,7 +264,7 @@ public sealed partial class QueryAnalyzer
                 && IsCapturedValue(call.ArgumentList.Arguments[0].Expression, model, cancellationToken)
                 && call.Expression is MemberAccessExpressionSyntax { Expression: var dateReceiver })
             {
-                return ProjectionError(dateReceiver, input, model, true, cancellationToken);
+                return ProjectionError(dateReceiver, input, model, cancellationToken);
             }
 
             return "This method call is not supported in a projection";
@@ -255,16 +285,34 @@ public sealed partial class QueryAnalyzer
                 return "Conditional tests require a comparison of non-nullable int or long properties or literals";
             }
 
-            return ProjectionError(conditional.WhenTrue, input, model, true, cancellationToken)
-                   ?? ProjectionError(conditional.WhenFalse, input, model, true, cancellationToken);
+            return ProjectionError(conditional.WhenTrue, input, model, cancellationToken)
+                   ?? ProjectionError(conditional.WhenFalse, input, model, cancellationToken);
         }
 
         return "This expression is not supported in a projection";
     }
 
+    private static string? StringProjectionOperandError(
+        ExpressionSyntax expression,
+        IParameterSymbol input,
+        SemanticModel model,
+        CancellationToken cancellationToken)
+    {
+        expression = StripExpressionAnnotations(expression);
+        var type = model.GetTypeInfo(expression, cancellationToken);
+        if ((type.Type ?? type.ConvertedType)?.SpecialType != SpecialType.System_String)
+        {
+            return "Concatenation requires string operands";
+        }
+
+        return IsCapturedValue(expression, model, cancellationToken)
+            ? null
+            : ProjectionError(expression, input, model, cancellationToken);
+    }
+
     private static bool IsDateType(ITypeSymbol type) =>
         type.SpecialType == SpecialType.System_DateTime
-        || type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.DateOnly";
+        || type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) is "global::System.DateOnly" or "global::System.DateTimeOffset";
 
     private static bool IsSupportedStringMethod(
         IMethodSymbol method, InvocationExpressionSyntax call, SemanticModel model, CancellationToken token)
