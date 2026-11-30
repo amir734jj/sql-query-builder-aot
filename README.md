@@ -1,4 +1,4 @@
-# sql-query-builder-aot
+# Sql-Query-Builder-AOT
 
 [![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml)
 [![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/benchmark.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/benchmark.yml)
