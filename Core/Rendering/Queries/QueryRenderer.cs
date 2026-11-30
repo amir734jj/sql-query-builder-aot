@@ -328,6 +328,18 @@ internal static class QueryRenderer
 
             switch (term.Predicate)
             {
+                case WhereNegatedPredicate negated:
+                    sql.Append("NOT (");
+                    AppendConditions(sql, parameters, query, [new WhereTerm(false, negated.Predicate)], dialect);
+                    sql.Append(')');
+                    break;
+                case WhereExpressionComparison comparison:
+                    sql.Append('(');
+                    AppendComparisonOperand(sql, parameters, query, comparison.Left, dialect);
+                    sql.Append(' ').Append(comparison.Keyword).Append(' ');
+                    AppendComparisonOperand(sql, parameters, query, comparison.Right, dialect);
+                    sql.Append(')');
+                    break;
                 case WherePredicateGroup group:
                     sql.Append('(');
                     AppendConditions(sql, parameters, query, group.Terms, dialect);
@@ -380,7 +392,7 @@ internal static class QueryRenderer
                 return;
             }
 
-            AppendArithmetic(sql, parameters, query, arithmetic, dialect);
+            AppendComparisonOperand(sql, parameters, query, arithmetic, dialect);
         }
         else
         {
@@ -405,6 +417,31 @@ internal static class QueryRenderer
         }
 
         if (condition.Operator == WhereOperator.In)
+        {
+            sql.Append(')');
+        }
+    }
+
+    /// <summary>Appends a scalar operand, grouping functions that render as boolean comparisons.</summary>
+    /// <param name="sql">The SQL destination.</param>
+    /// <param name="parameters">The collected parameters.</param>
+    /// <param name="query">The query being rendered.</param>
+    /// <param name="expression">The scalar operand.</param>
+    /// <param name="dialect">The SQL dialect.</param>
+    private static void AppendComparisonOperand(
+        StringBuilder sql, List<QueryParameter> parameters, QueryState query, ArithmeticExpression expression, ISqlDialect dialect)
+    {
+        var booleanFunction = expression is ArithmeticFunction
+        {
+            Name: "STR_CONTAINS" or "STR_STARTS_WITH" or "STR_ENDS_WITH",
+        };
+        if (booleanFunction)
+        {
+            sql.Append('(');
+        }
+
+        AppendArithmetic(sql, parameters, query, expression, dialect);
+        if (booleanFunction)
         {
             sql.Append(')');
         }

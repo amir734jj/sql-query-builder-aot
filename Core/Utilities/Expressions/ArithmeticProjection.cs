@@ -43,7 +43,7 @@ internal static class ArithmeticProjection<
         }
 
         if (body is BinaryExpression { NodeType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply or ExpressionType.Divide } binary
-            && IsNumeric(binary.Type)
+            && ArithmeticTypes.IsNumeric(binary.Type)
             && (binary.Method is null || binary.Method.DeclaringType == typeof(decimal)))
         {
             var op = binary.NodeType switch
@@ -51,20 +51,20 @@ internal static class ArithmeticProjection<
                 ExpressionType.Add => "+",
                 ExpressionType.Subtract => "-",
                 ExpressionType.Multiply => "*",
-                ExpressionType.Divide => IsIntegral(binary.Type) ? "DIV" : "/",
+                ExpressionType.Divide => ArithmeticTypes.IsIntegral(binary.Type) ? "DIV" : "/",
                 _ => throw new InvalidOperationException(),
             };
             return new ArithmeticBinary(op, Parse(binary.Left, parameter, cache, dialect), Parse(binary.Right, parameter, cache, dialect));
         }
 
-        if (body is ConstantExpression { Value: not null } constant && IsNumeric(constant.Type))
+        if (body is ConstantExpression { Value: not null } constant && ArithmeticTypes.IsNumeric(constant.Type))
         {
             return new ArithmeticValue(constant.Value);
         }
 
         if ((body is MemberExpression { Expression: var memberExpression } && memberExpression == parameter
-                && (IsSupportedScalar(body.Type) || IsNumeric(body.Type)))
-            || (IsNumeric(body.Type) && body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } nullable
+                && (IsSupportedScalar(body.Type) || ArithmeticTypes.IsNumeric(body.Type)))
+            || (ArithmeticTypes.IsNumeric(body.Type) && body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } nullable
                 && Nullable.GetUnderlyingType(nullable.Type) == nullable.Operand.Type))
         {
             var name = ModelMetadata<T>.GetColumnName(body, parameter, cache);
@@ -91,7 +91,7 @@ internal static class ArithmeticProjection<
     {
         body = Unwrap(body);
         if (body is BinaryExpression { NodeType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply or ExpressionType.Divide } binary
-            && ((IsNumeric(binary.Type) && (binary.Method is null || binary.Method.DeclaringType == typeof(decimal)))
+            && ((ArithmeticTypes.IsNumeric(binary.Type) && (binary.Method is null || binary.Method.DeclaringType == typeof(decimal)))
                 || (binary is { NodeType: ExpressionType.Add, Type: var addType, Method.DeclaringType: var declaringType }
                     && addType == typeof(string) && declaringType == typeof(string))))
         {
@@ -523,15 +523,6 @@ internal static class ArithmeticProjection<
     /// <returns>The operation result.</returns>
     private static bool IsSignedInteger(Type type) => type == typeof(int) || type == typeof(long);
 
-    private static bool IsIntegral(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        return type == typeof(byte) || type == typeof(sbyte)
-            || type == typeof(short) || type == typeof(ushort)
-            || type == typeof(int) || type == typeof(uint)
-            || type == typeof(long) || type == typeof(ulong);
-    }
-
     /// <summary>
     /// Checks the scalar types supported by conditional and coalescing expressions.
     /// </summary>
@@ -547,19 +538,6 @@ internal static class ArithmeticProjection<
     }
 
     private static bool IsDateOnly(Type type) => type.FullName == "System.DateOnly";
-
-    /// <summary>
-    /// Checks whether a type is supported in arithmetic projections.
-    /// </summary>
-    /// <param name="type">The type value.</param>
-    /// <returns>The operation result.</returns>
-    private static bool IsNumeric(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        return type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort)
-            || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong)
-            || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
-    }
 
     private sealed class ParameterFinder(ParameterExpression parameter, Action found) : ExpressionVisitor
     {

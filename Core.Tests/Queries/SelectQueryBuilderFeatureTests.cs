@@ -17,6 +17,195 @@ using SqlQueryBuilderAot.Interfaces.Output;
 
 public sealed partial class SqlQueryBuilderTests
 {
+    /// <summary>Executes expanded predicates, including SQL null and literal string semantics.</summary>
+    /// <param name="cached">Whether query templates are cached.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ExpandedPredicatesExecuteWithCachedParameters(bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE PredicateValues (Id INTEGER, IsActive INTEGER, Optional INTEGER, Name TEXT);
+            INSERT INTO PredicateValues VALUES
+                (1, 1, 10, 'A%_tail'), (2, 0, NULL, 'Ada'), (3, 1, 20, 'B%_tail'),
+                (4, 1, NULL, NULL), (5, 0, 10, 'plain'), (6, 1, 30, 'Axx_tail');
+            """;
+        await command.ExecuteNonQueryAsync();
+        foreach (var minimum in new[] { 2, 4 })
+        {
+            var first = minimum == 2;
+            var ids = first ? new[] { 1, 3 } : new[] { 2, 5 };
+            var nullableIds = new int?[] { 10, 20 };
+            var options = new { User = new UserRow { Id = minimum, Name = first ? "A%_tail" : "B%_tail" } };
+            var offset = 1;
+            var prefix = first ? "A%_" : "B%_";
+            var suffix = first ? "%_tail" : "xx_tail";
+            var fragment = first ? "%_" : "xx";
+            var cases = new (Expression<Func<PredicateRow, bool>> Predicate, int[] Expected)[]
+            {
+                (row => row.IsActive, [1, 3, 4, 6]),
+                (row => !row.IsActive, [2, 5]),
+                (row => !!row.IsActive, [1, 3, 4, 6]),
+                (row => !(row.IsActive && row.Id < 4), [2, 4, 5, 6]),
+                (row => !ids.Contains(row.Id), first ? [2, 4, 5, 6] : [1, 3, 4, 6]),
+                (row => !nullableIds.Contains(row.Optional), [6]),
+                (row => row.Optional.HasValue, [1, 3, 5, 6]),
+                (row => !row.Optional.HasValue, [2, 4]),
+                (row => row.Optional.HasValue == false, [2, 4]),
+                (row => row.Optional.HasValue && row.Optional.Value >= 20, [3, 6]),
+                (row => row.Id + offset > options.User.Id, first ? [2, 3, 4, 5, 6] : [4, 5, 6]),
+                (row => (row.Name ?? "none") == options.User.Name, first ? [1] : [3]),
+                (row => (row.Name ?? "none") == "none", [4]),
+                (row => row.Name!.StartsWith(prefix), first ? [1] : [3]),
+                (row => row.Name!.EndsWith(suffix), first ? [1, 3] : [6]),
+                (row => row.Name!.Contains(fragment), first ? [1, 3] : [6]),
+                (row => !row.Name!.Contains(fragment), first ? [2, 5, 6] : [1, 2, 3, 5]),
+                (row => row.Name!.Contains(fragment) == false, first ? [2, 5, 6] : [1, 2, 3, 5]),
+                #pragma warning disable SA1131 // Constant-first comparison tests the reverse operand order.
+                (row => false == row.Name!.Contains(fragment), first ? [2, 5, 6] : [1, 2, 3, 5]),
+                (row => false == row.Optional.HasValue, [2, 4]),
+                #pragma warning restore SA1131
+                (row => (row.Name ?? string.Empty).StartsWith(prefix), first ? [1] : [3]),
+                (row => row.Id + offset > (row.Optional ?? options.User.Id), first ? [2, 4] : [4]),
+                (row => (row.Id * 2) - offset <= 3, [1, 2]),
+                (row => row.Id / 2 == 1, [2, 3]),
+                (row => !row.Name!.EndsWith(string.Empty), []),
+                (row => row.Name!.Contains(fragment) == row.IsActive, first ? [1, 2, 3, 5] : [2, 5, 6]),
+            };
+            foreach (var (predicate, expected) in cases)
+            {
+                var query = factory.CreateSelect<PredicateRow>().Select([row => row.Id])
+                    .Where(predicate).OrderBy(row => row.Id).Build();
+                SetQuery(command, query);
+                await using var reader = await command.ExecuteReaderAsync();
+                var actual = new List<int>();
+                while (await reader.ReadAsync())
+                {
+                    actual.Add(reader.GetInt32(0));
+                }
+
+                await Assert.That($"{predicate}: {string.Join(", ", actual)}")
+                    .IsEqualTo($"{predicate}: {string.Join(", ", expected)}");
+            }
+        }
+    }
+
+    /// <summary>Checks expanded predicates share mapped column resolution across builder shapes.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ExpandedPredicatesSupportGroupsWritesProjectionsAndJoins()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var grouped = factory.CreateSelect<PredicateRow>().Select([row => row.Id])
+            .Where(group => group.Where(row => !(row.IsActive || row.Optional.HasValue))).Build();
+        await Assert.That(grouped.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"PredicateValues\" WHERE (NOT ((\"IsActive\" = @p0 OR \"Optional\" IS NOT NULL)))");
+        var update = factory.CreateUpdate<PredicateRow>().Set(row => row.Name, "New")
+            .Where(row => !row.IsActive && row.Id + 1 > 2).Build();
+        await Assert.That(update.Sql).IsEqualTo(
+            "UPDATE \"PredicateValues\" SET \"Name\" = @p0 WHERE (NOT (\"IsActive\" = @p1) AND (\"Id\" + @p2) > @p3)");
+        var delete = factory.CreateDelete<PredicateRow>().Where(row => !row.Optional.HasValue).Build();
+        await Assert.That(delete.Sql).IsEqualTo("DELETE FROM \"PredicateValues\" WHERE \"Optional\" IS NULL");
+        var projected = factory.CreateSelect<PredicateRow>().Select(row => new { row.Id, row.IsActive })
+            .Where(row => !row.IsActive && row.Id + 1 > 2).Build();
+        await Assert.That(projected.Sql.EndsWith(
+            "WHERE (NOT (\"projection\".\"IsActive\" = @p0) AND (\"projection\".\"Id\" + @p1) > @p2)", StringComparison.Ordinal)).IsTrue();
+        var joined = factory.CreateSelect<UserRow>().Select([row => row.Id])
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .Where(row => !(row.Left.Id + 1 > row.Right.Id + 2) || row.Right.Name.StartsWith("A")).Build();
+        await Assert.That(joined.Sql.EndsWith(
+            "WHERE (NOT (((\"t0\".\"Id\" + @p0) > (\"t1\".\"department_key\" + @p1))) OR substr(\"t1\".\"label\", 1, length(@p2)) = @p3)",
+            StringComparison.Ordinal)).IsTrue();
+        var named = factory.CreateSelect<UserRow>().Select([row => row.Id])
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .As((user, department) => new { User = user, Department = department })
+            .Where(row => row.User.Id + 1 > row.Department.Id + 2 && !row.Department.Name.Contains("x")).Build();
+        await Assert.That(named.Sql.EndsWith(
+            "WHERE (((\"t0\".\"Id\" + @p0) > (\"t1\".\"department_key\" + @p1)) AND NOT (instr(\"t1\".\"label\", @p2) > 0))",
+            StringComparison.Ordinal)).IsTrue();
+    }
+
+    /// <summary>Checks repeated function arguments and comparisons bind cached parameters in SQL order.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ExpandedPredicatesCacheDialectParametersInRenderingOrder()
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            var cached = new SqlQueryBuilder(dialect, new MemoryQueryCache());
+            foreach (var value in new[] { "A", "B" })
+            {
+                var fallback = value + "fallback";
+                var needle = value + "needle";
+                var prefix = value + "prefix";
+                var suffix = value + "suffix";
+                Expression<Func<PredicateRow, bool>> predicate = row =>
+                    !((row.Name ?? fallback).Contains(needle)
+                        || row.Name!.StartsWith(prefix)
+                        || row.Name!.EndsWith(suffix))
+                    && row.Id + 1 > (row.Optional ?? 2);
+                var query = cached.CreateSelect<PredicateRow>().Select([row => row.Id]).Where(predicate).Build();
+                var uncached = new SqlQueryBuilder(dialect, new NoCacheQueryCache())
+                    .CreateSelect<PredicateRow>().Select([row => row.Id]).Where(predicate).Build();
+                object[] functionValues = dialect is MySqlDialect or MariaDbDialect
+                    ? [needle, fallback, prefix, prefix, suffix, suffix]
+                    : dialect is SqliteDialect
+                        ? [fallback, needle, prefix, prefix, suffix, suffix, suffix]
+                        : [fallback, needle, prefix, prefix, suffix, suffix];
+                await Assert.That(query.Sql).IsEqualTo(uncached.Sql);
+                await Assert.That(query.Parameters.Select(parameter => parameter.Value).SequenceEqual(functionValues.Concat([1, 2]))).IsTrue();
+                await Assert.That(query.Parameters.Select(parameter => parameter.Value)
+                    .SequenceEqual(uncached.Parameters.Select(parameter => parameter.Value))).IsTrue();
+            }
+
+            var comparison = cached.CreateSelect<PredicateRow>().Select([row => row.Id])
+                .Where(row => row.Name!.Contains("x") == row.IsActive).Build();
+            await Assert.That(comparison.Sql).Contains(") = ");
+        }
+    }
+
+    /// <summary>Checks public captured properties and collections are evaluated when adding the filter.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ExpandedPredicatesSnapshotCapturedProperties()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var options = new { User = new UserRow { Id = 2, Name = "A" }, Ids = new List<int> { 2, 3 } };
+        var query = factory.CreateSelect<UserRow>().Select([row => row.Id])
+            .Where(row => row.Id > options.User.Id && row.Name.StartsWith(options.User.Name) && !options.Ids.Contains(row.Id));
+        options.User.Id = 99;
+        options.User.Name = "changed";
+        options.Ids.Clear();
+        var built = query.Build();
+        await Assert.That(built.Parameters.Select(parameter => parameter.Value).SequenceEqual(new object[] { 2, "A", "A", 2, 3 })).IsTrue();
+        await Assert.That(built.Sql.EndsWith("\"Id\" NOT IN (@p3, @p4))", StringComparison.Ordinal)).IsTrue();
+    }
+
+    /// <summary>Checks unsupported overloads, null arguments, and getter failures do not mutate a query.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ExpandedPredicatesRejectUnsupportedShapesWithoutMutation()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var query = factory.CreateSelect<PredicateRow>().Select([row => row.Id]).Where(row => row.Id == 1);
+        var throwing = new ThrowingPredicateValue();
+        await Assert.That(() => query.Where(row => row.IsActive && row.Name!.Contains(null!))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => !row.Name!.StartsWith("a", StringComparison.Ordinal))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => row.Id == DateTime.Now.Day)).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => row.Id == throwing.Value)).Throws<System.Reflection.TargetInvocationException>();
+        await Assert.That(() => query.Where(row => checked(row.Id + 1) > 2)).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => row.Name!.Length > 1)).Throws<ArgumentException>();
+        var built = query.Build();
+        await Assert.That(built.Sql).IsEqualTo("SELECT \"Id\" FROM \"PredicateValues\" WHERE \"Id\" = @p0");
+        await Assert.That(built.Parameters.Count).IsEqualTo(1);
+    }
+
     /// <summary>Checks expression filters preserve mappings, grouping, and cached parameter values.</summary>
     /// <param name="cached">Whether to cache queries.</param>
     /// <returns>A task representing the asynchronous test.</returns>
@@ -43,6 +232,110 @@ public sealed partial class SqlQueryBuilderTests
         }
     }
 
+    /// <summary>Checks collection membership executes with snapshotted values and cached parameter rebinding.</summary>
+    /// <param name="cached">Whether to cache queries.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CollectionContainsPredicatesExecuteWithCachedParameters(bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Users (Id INTEGER, department_id INTEGER, Name TEXT);
+            INSERT INTO Users VALUES (1, 10, 'Ada'), (2, 20, 'Grace'), (3, 10, 'Linus');
+            """;
+        await command.ExecuteNonQueryAsync();
+        foreach (var values in new[] { new[] { 1, 3 }, new[] { 2, 3 }, new[] { 1 } })
+        {
+            var ids = values.ToArray();
+            var query = factory.CreateSelect<UserRow>().Select([row => row.Id])
+                .Where(row => ids.Contains(row.Id) && row.Id > 0).OrderBy(row => row.Id).Build();
+            await Assert.That(query.Sql).IsEqualTo(
+                $"SELECT \"Id\" FROM \"Users\" WHERE (\"Id\" IN ({string.Join(", ", Enumerable.Range(0, values.Length).Select(index => $"@p{index}"))}) AND \"Id\" > @p{values.Length}) ORDER BY \"Id\" ASC");
+            await Assert.That(query.Parameters.Take(values.Length).Select(parameter => parameter.Value).SequenceEqual(values.Cast<object>())).IsTrue();
+            ids[0] = 99;
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            var actual = new List<int>();
+            while (await reader.ReadAsync())
+            {
+                actual.Add(reader.GetInt32(0));
+            }
+
+            await Assert.That(actual.SequenceEqual(values)).IsTrue();
+        }
+    }
+
+    /// <summary>Checks collection membership uses mapped columns in groups, writes, projections, and joins.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task CollectionContainsPredicatesSupportCollectionAndBuilderShapes()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var ids = new List<int> { 1, 2 };
+        ICollection<int> collection = ids;
+        ISet<int> set = new HashSet<int>(ids);
+        var hashSet = new HashSet<int>(ids);
+        var predicates = new Expression<Func<MappedRow, bool>>[]
+        {
+            row => ids.Contains(row.Id),
+            row => collection.Contains(row.Id),
+            row => set.Contains(row.Id),
+            row => hashSet.Contains(row.Id),
+            row => Enumerable.Contains(ids, row.Id),
+            row => new[] { 1, 2 }.Contains(row.Id),
+        };
+        foreach (var predicate in predicates)
+        {
+            var mapped = factory.CreateSelect<MappedRow>().Select([row => row.Id]).Where(predicate).Build();
+            await Assert.That(mapped.Sql).IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" WHERE \"row_id\" IN (@p0, @p1)");
+        }
+
+        var grouped = factory.CreateSelect<UserRow>().Select([row => row.Id])
+            .Where(group => group.Where(row => ids.Contains(row.Id))).Build();
+        await Assert.That(grouped.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE (\"Id\" IN (@p0, @p1))");
+        var update = factory.CreateUpdate<UserRow>().Set(row => row.Name, "New")
+            .Where(row => ids.Contains(row.Id)).Build();
+        await Assert.That(update.Sql).IsEqualTo("UPDATE \"Users\" SET \"Name\" = @p0 WHERE \"Id\" IN (@p1, @p2)");
+        var delete = factory.CreateDelete<UserRow>().Where(row => ids.Contains(row.Id)).Build();
+        await Assert.That(delete.Sql).IsEqualTo("DELETE FROM \"Users\" WHERE \"Id\" IN (@p0, @p1)");
+        var projected = factory.CreateSelect<UserRow>().Select(row => new { row.Id })
+            .Where(row => ids.Contains(row.Id)).Build();
+        await Assert.That(projected.Sql).IsEqualTo(
+            "SELECT \"projection\".\"Id\" FROM (SELECT \"Id\" AS \"Id\" FROM \"Users\") AS \"projection\" WHERE \"projection\".\"Id\" IN (@p0, @p1)");
+        var joined = factory.CreateSelect<UserRow>().Select([row => row.Id])
+            .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id)
+            .Where(row => ids.Contains(row.Right.Id)).Build();
+        await Assert.That(joined.Sql.EndsWith("WHERE \"t1\".\"department_key\" IN (@p0, @p1)", StringComparison.Ordinal)).IsTrue();
+    }
+
+    /// <summary>Checks invalid membership calls preserve the previous query and existing IN validation.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task CollectionContainsPredicatesRejectInvalidCollectionsWithoutMutation()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var query = factory.CreateSelect<UserRow>().Select([row => row.Id]).Where(row => row.Id == 1);
+        int[] empty = [];
+        int[] missing = null!;
+        string?[] names = ["Ada", null];
+        var ids = new[] { 1, 2 };
+        await Assert.That(() => query.Where(row => empty.Contains(row.Id))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => missing.Contains(row.Id))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => names.Contains(row.Name))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => ids.Contains(row.Id, EqualityComparer<int>.Default))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => ids.Contains(row.Id + 1))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => "Ada".Contains(row.Name))).Throws<ArgumentException>();
+        var built = query.Build();
+        await Assert.That(built.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE \"Id\" = @p0");
+        await Assert.That(built.Parameters.Count).IsEqualTo(1);
+    }
+
     #pragma warning disable SA1131 // Constant-first comparisons are intentional test cases.
     /// <summary>Checks grouped and write predicates and rejects unsupported expressions without changing state.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
@@ -51,7 +344,7 @@ public sealed partial class SqlQueryBuilderTests
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
         var select = factory.CreateSelect<UserRow>().Select([user => user.Id]);
-        await Assert.That(() => select.Where(user => user.Name.StartsWith("A"))).Throws<ArgumentException>();
+        await Assert.That(() => select.Where(user => user.Name.StartsWith("A", StringComparison.Ordinal))).Throws<ArgumentException>();
         var query = select.Where(group => group.Where(user => user.Id > 2).OrWhere(user => user.Name == "Ada")).Build();
         await Assert.That(query.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE (\"Id\" > @p0 OR \"Name\" = @p1)");
         var update = factory.CreateUpdate<UserRow>().Set(user => user.Name, "New")
@@ -127,10 +420,10 @@ public sealed partial class SqlQueryBuilderTests
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
         var query = factory.CreateSelect<MappedRow>().Select([row => row.Id]).Where(row => row.Id == 1);
-        await Assert.That(() => query.Where(row => row.Id + 1 == 2)).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => checked(row.Id + 1) == 2)).Throws<ArgumentException>();
         await Assert.That(() => query.Where(row => row.Name.Length > 1)).Throws<ArgumentException>();
         await Assert.That(() => query.Where(row => row.Ignored == "value")).Throws<ArgumentException>();
-        await Assert.That(() => query.Where(row => row.Id == 2 && row.Name.StartsWith("x"))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => row.Id == 2 && row.Name.StartsWith("x", StringComparison.Ordinal))).Throws<ArgumentException>();
         var built = query.Build();
         await Assert.That(built.Sql).IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" WHERE \"row_id\" = @p0");
         await Assert.That(built.Parameters.Count).IsEqualTo(1);
@@ -219,7 +512,7 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(() => joined.As((user, department) => new { User = user, Again = user })).Throws<ArgumentException>();
         await Assert.That(() => joined.As((user, department) => new { User = user, Department = department.Id })).Throws<ArgumentException>();
         var named = joined.As((user, department) => new { User = user, Department = department });
-        await Assert.That(() => named.Where(x => x.Department.Name.StartsWith("Eng"))).Throws<ArgumentException>();
+        await Assert.That(() => named.Where(x => x.Department.Name.StartsWith("Eng", StringComparison.Ordinal))).Throws<ArgumentException>();
         await Assert.That(() => named.Where(x => x.User.Id + 1, WhereOperator.Equal, 2)).Throws<ArgumentException>();
         await Assert.That(joined.Build().Parameters.Count).IsEqualTo(0);
         var chained = joined.Join<DepartmentRow, CompanyRow>(
@@ -371,7 +664,7 @@ public sealed partial class SqlQueryBuilderTests
         var factory = new SqlQueryBuilder(new SqliteDialect());
         var joined = factory.CreateSelect<UserRow>().Select([row => row.Id])
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id);
-        await Assert.That(() => joined.Where(x => x.Right.Name.StartsWith("Eng"))).Throws<ArgumentException>();
+        await Assert.That(() => joined.Where(x => x.Right.Name.StartsWith("Eng", StringComparison.Ordinal))).Throws<ArgumentException>();
         await Assert.That(() => joined.Where(x => x.Left.Id + 1, WhereOperator.Equal, 2)).Throws<ArgumentException>();
         await Assert.That(joined.Build().Parameters.Count).IsEqualTo(0);
         var existing = joined
@@ -2660,6 +2953,30 @@ public sealed partial class SqlQueryBuilderTests
             connection.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Models boolean and nullable predicate operands.</summary>
+    [Table("PredicateValues")]
+    private sealed class PredicateRow
+    {
+        /// <summary>Gets or sets the identifier.</summary>
+        public int Id { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the row is active.</summary>
+        public bool IsActive { get; set; }
+
+        /// <summary>Gets or sets an optional value.</summary>
+        public int? Optional { get; set; }
+
+        /// <summary>Gets or sets a name.</summary>
+        public string? Name { get; set; }
+    }
+
+    /// <summary>Exposes a failing captured getter.</summary>
+    private sealed class ThrowingPredicateValue
+    {
+        /// <summary>Gets a value by throwing an explicit failure.</summary>
+        public int Value => throw new InvalidOperationException("The captured value could not be read.");
     }
 
     /// <summary>Gets or sets the SafeProjectionRow value.</summary>

@@ -464,12 +464,64 @@ Supported SELECT features:
   ```
 
   Typed SELECT, UPDATE, DELETE, projected queries, and typed condition groups
-  support direct property comparisons (`==`, `!=`, `>`, `>=`, `<`, `<=`),
-  including column-to-column comparisons, combined with `&&` and `||`.
-  Values may be constants or captured fields and are parameterized. Null
-  equality checks use SQL `IS NULL`/`IS NOT NULL`. Unsupported expressions,
-  such as method calls or arithmetic, throw `ArgumentException`; use the
-  existing enum overloads for `LIKE`, `IN`, and `BETWEEN`.
+  support property comparisons (`==`, `!=`, `>`, `>=`, `<`, `<=`), including
+  column-to-column comparisons, combined with `&&`, `||`, and `!`. The same
+  expression visitor handles mapped, joined, and projected columns, including:
+
+  ```csharp
+  .Where(user => user.IsActive)
+  .Where(user => !user.IsActive)
+  .Where(user => !sampleIds.Contains(user.Id))
+  .Where(user => user.Name.StartsWith(prefix))
+  .Where(user => user.DepartmentId.HasValue && user.DepartmentId.Value > 0)
+  .Where(user => user.Score + 10 > minimum)
+  .Where(user => (user.Name ?? "") == name)
+  .Where(user => user.Id == options.UserId)
+  ```
+
+  Numeric `+`, `-`, `*`, and `/` and scalar `??` expressions can appear on
+  either side of comparisons. Integer division uses the dialect's integer
+  division rendering. Nullable `.Value` refers to its underlying SQL column;
+  it does not throw on a NULL row. Boolean properties compare to a parameterized
+  boolean value. Null equality and `HasValue` checks use `IS NULL`/`IS NOT NULL`.
+  Predicates retain SQL three-valued logic: negating a comparison or membership
+  test does **not** make NULL rows match. Use an explicit null check or `??`
+  when NULL rows should be included.
+
+  String `Contains`, `StartsWith`, and `EndsWith` accept non-null constant or
+  captured string arguments and use the existing dialect string functions,
+  not `LIKE`: `%` and `_` remain literal characters. Matching follows the
+  dialect's existing string-function semantics, not .NET culture rules.
+  Comparer/culture overloads, checked arithmetic, numeric casts, arbitrary
+  method calls, indexers, and static member evaluation (except `string.Empty`)
+  are unsupported.
+
+  Captured instance fields and public non-indexed properties can form chains
+  rooted in captured objects. Their values are snapshotted when the filter is
+  added and parameterized; property getters execute at that time, and failures
+  propagate without adding a partial filter. No expression is compiled.
+  Unsupported expressions throw `ArgumentException`; use the existing enum
+  overloads for `LIKE` and `BETWEEN`.
+
+  Collection membership can also be written as a predicate:
+
+  ```csharp
+  var sampleIds = new[] { 1, 2, 3 };
+  var selected = queryBuilder.CreateSelect<User>()
+      .Select(user => user.Id, user => user.Name)
+      .Where(user => sampleIds.Contains(user.Id))
+      .Build();
+  // SELECT "Id", "Name" FROM "Users" WHERE "Id" IN (@p0, @p1, @p2)
+  ```
+
+  Arrays, lists, sets, and `Enumerable.Contains` translate to parameterized
+  SQL `IN` over a direct mapped property (including joined and projected
+  properties). Collections must be constants, captured fields/properties, or inline arrays;
+  their values are snapshotted when the filter is added. As with
+  `WhereOperator.In`, null or empty collections and null elements are rejected.
+  Comparisons follow the database's SQL semantics, not collection comparers;
+  explicit comparer overloads are not supported. Negated `Contains` translates
+  to `NOT IN`, with the same collection validation and snapshot behavior.
 
 - **WHERE comparison**
 
@@ -1024,9 +1076,10 @@ var joined = queryBuilder.CreateSelect<User>().Select([user => user.Id])
   `Left` is the source model of that join; `Right` is the newly joined model.
   Boolean filters support `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, and `||`,
   comparing direct properties with constants, captured fields, or other columns.
-  Unsupported expressions (including method calls and arithmetic) throw
+  Collection `Contains` predicates also support SQL `IN` over either join side.
+  Unsupported expressions (including arbitrary method calls and arithmetic) throw
   `ArgumentException`; use the property/`WhereOperator` overload for operators
-  such as `In`, `Like`, and `Between`.
+  such as `Like` and `Between`.
   Null equality uses `IS NULL` / `IS NOT NULL`. These are SQL WHERE predicates,
   so filtering an unmatched outer-join column can remove its row.
   The joined shape is retained through these filters; other existing methods

@@ -54,6 +54,38 @@ public sealed class QueryAnalyzerTests
         await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
     }
 
+    /// <summary>Checks membership expression predicates compile without unrelated analyzer diagnostics.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="parameter">The captured collection parameter.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => System.Linq.Enumerable.Contains(ids, x.Id)).Build()", "int[] ids")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => ids.Contains(x.Id)).Build()", "System.Collections.Generic.List<int> ids")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => new[] { 1, 2 }.Contains(x.Id)).Build()", "int[] ids")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").Where(x => ids.Contains(x.Id)).Build()", "int[] ids")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => ids.Contains(x.Right.Id)).Build()", "int[] ids")]
+    public async Task CollectionContainsPredicatesAreAccepted(string query, string parameter)
+    {
+        var diagnostics = await Analyze(query, parameter);
+        await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
+    }
+
+    /// <summary>Checks expanded predicate syntax compiles without unrelated diagnostics.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.IsActive && !x.Optional.HasValue).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => !new[] { 1, 2 }.Contains(x.Id)).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (x.Name ?? \"\").StartsWith(\"A%_\") && !x.Name.Contains(\"x\")).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id + 10 > (x.Optional ?? 2)).Build()")]
+    [Arguments("var options = new { UserId = 2 }; q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").Where(x => x.Id == options.UserId && !x.IsActive).Build()")]
+    [Arguments("q.CreateDelete<User>().Where(x => x.Optional.HasValue && x.Optional.Value > 1).Build()")]
+    public async Task ExpandedPredicatesAreAccepted(string query)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
+    }
+
     /// <summary>
     /// Checks that statically invalid queries produce the expected diagnostic.
     /// </summary>
@@ -490,6 +522,7 @@ public sealed class QueryAnalyzerTests
         var extra = extraParameter.Length == 0 ? string.Empty : ", " + extraParameter;
         var source = $$"""
             using System;
+            using System.Linq;
             using System.ComponentModel.DataAnnotations.Schema;
             using SqlQueryBuilderAot;
             using SqlQueryBuilderAot.Caching.Metadata;
@@ -510,6 +543,7 @@ public sealed class QueryAnalyzerTests
             public sealed class User
             {
                 public int Id { get; set; }
+                public bool IsActive { get; set; }
                 public short Small { get; set; }
                 public ushort UnsignedShort { get; set; }
                 public int? Optional { get; set; }

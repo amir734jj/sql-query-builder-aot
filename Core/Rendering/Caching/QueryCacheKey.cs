@@ -470,6 +470,16 @@ internal sealed class QueryCacheKey
             this.Add(term.IsOr);
             switch (term.Predicate)
             {
+                case WhereNegatedPredicate negated:
+                    this.Add("not");
+                    this.Terms([new WhereTerm(false, negated.Predicate)]);
+                    break;
+                case WhereExpressionComparison comparison:
+                    this.Add("expression-comparison");
+                    this.Arithmetic(comparison.Left);
+                    this.Add(comparison.Keyword);
+                    this.Arithmetic(comparison.Right);
+                    break;
                 case WherePredicateGroup group:
                     this.Add("group");
                     this.Terms(group.Terms);

@@ -123,14 +123,14 @@ await ExecuteAsync(insertTokens);
 // assemble the graph explicitly. Separate queries avoid multiplying collection rows.
 var usersQuery = queryBuilder.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
-    .Where(user => user.Id, WhereOperator.In, sampleIds)
+    .Where(user => sampleIds.Contains(user.Id))
     .Build();
 var users = (await connection.QueryAsync<User>(usersQuery.Sql, Parameters(usersQuery)))
     .ToDictionary(user => user.Id);
 
 var tokensQuery = queryBuilder.CreateSelect<Token>()
     .Select(token => token.Id, token => token.UserId, token => token.Value)
-    .Where(token => token.UserId, WhereOperator.In, sampleIds)
+    .Where(token => sampleIds.Contains(token.UserId))
     .Build();
 foreach (var token in await connection.QueryAsync<Token>(tokensQuery.Sql, Parameters(tokensQuery)))
 {
@@ -141,7 +141,7 @@ foreach (var token in await connection.QueryAsync<Token>(tokensQuery.Sql, Parame
 
 var linksQuery = queryBuilder.CreateSelect<UserBadge>()
     .Select(link => link.UserId, link => link.BadgeId)
-    .Where(link => link.UserId, WhereOperator.In, sampleIds)
+    .Where(link => sampleIds.Contains(link.UserId))
     .Build();
 var links = (await connection.QueryAsync<UserBadge>(linksQuery.Sql, Parameters(linksQuery))).ToArray();
 var badgeIds = links.Select(link => link.BadgeId).Distinct().ToArray();
@@ -149,7 +149,7 @@ if (badgeIds.Length > 0)
 {
     var badgesQuery = queryBuilder.CreateSelect<Badge>()
         .Select(badge => badge.Id, badge => badge.Label)
-        .Where(badge => badge.Id, WhereOperator.In, badgeIds)
+        .Where(badge => badgeIds.Contains(badge.Id))
         .Build();
     var badges = (await connection.QueryAsync<Badge>(badgesQuery.Sql, Parameters(badgesQuery)))
         .ToDictionary(badge => badge.Id);

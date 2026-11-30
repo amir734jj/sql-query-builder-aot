@@ -26,6 +26,7 @@ internal static class QueryStateValidator
             WhereExistsPredicate exists => exists.Correlated,
             WhereSubqueryPredicate subquery => subquery.Correlated,
             WherePredicateGroup group => HasCorrelation(group.Terms),
+            WhereNegatedPredicate negated => HasCorrelation([new WhereTerm(false, negated.Predicate)]),
             _ => false,
         });
     }
@@ -159,10 +160,44 @@ internal static class QueryStateValidator
             {
                 ValidateGroupedCorrelation(group.Terms, outer);
             }
+            else if (term.Predicate is WhereNegatedPredicate negated)
+            {
+                ValidateGroupedCorrelation([new WhereTerm(false, negated.Predicate)], outer);
+            }
+            else if (term.Predicate is WhereExpressionComparison comparison)
+            {
+                ValidateArithmetic(comparison.Left);
+                ValidateArithmetic(comparison.Right);
+            }
             else if (term.Predicate is WhereColumnsPredicate columns)
             {
                 ValidateColumn(columns.Left);
                 ValidateColumn(columns.Right);
+            }
+        }
+
+        void ValidateArithmetic(ArithmeticExpression expression)
+        {
+            switch (expression)
+            {
+                case ArithmeticColumn column:
+                    ValidateColumn(column.Column);
+                    break;
+                case ArithmeticBinary binary:
+                    ValidateArithmetic(binary.Left);
+                    ValidateArithmetic(binary.Right);
+                    break;
+                case ArithmeticCoalesce coalesce:
+                    ValidateArithmetic(coalesce.Left);
+                    ValidateArithmetic(coalesce.Right);
+                    break;
+                case ArithmeticFunction function:
+                    foreach (var argument in function.Arguments)
+                    {
+                        ValidateArithmetic(argument);
+                    }
+
+                    break;
             }
         }
 
