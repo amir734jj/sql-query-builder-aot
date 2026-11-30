@@ -155,7 +155,8 @@ public sealed class QueryAnalyzerTests
     [Test]
     public async Task PredicateAnalysisLeavesUnknownExpressionTreesToRuntime()
     {
-        var diagnostics = await Analyze("q.CreateSelect<User>().Select([x => x.Id]).Where(predicate).Build()",
+        var diagnostics = await Analyze(
+            "q.CreateSelect<User>().Select([x => x.Id]).Where(predicate).Build()",
             "System.Linq.Expressions.Expression<Func<User, bool>> predicate");
         await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
     }

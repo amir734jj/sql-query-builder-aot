@@ -23,19 +23,22 @@ public sealed partial class QueryAnalyzer
                 continue;
             }
 
-            if (ColumnLambda(argument.Value) is not { Symbol.Parameters: [var input] } lambda
+            if (ColumnLambda(argument.Value) is not { Symbol.Parameters.Length: 1 } lambda
                 || lambda.Body.Operations.OfType<IReturnOperation>().FirstOrDefault()?.ReturnedValue is not { } body)
             {
                 continue;
             }
 
-            var analysis = new PredicateAnalysis(input, invocation.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder");
+            var analysis = new PredicateAnalysis(lambda.Symbol.Parameters[0], invocation.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder");
             if (analysis.Check(body) is { } unsupported)
             {
                 var message = unsupported is IInvocationOperation call
                     ? $"Method '{call.TargetMethod.ToDisplayString()}' is not supported in this SQL predicate"
                     : "This expression is not supported in a SQL predicate";
-                Report(context, Predicate, unsupported.Syntax.GetLocation(),
+                Report(
+                    context,
+                    Predicate,
+                    unsupported.Syntax.GetLocation(),
                     message + "; use supported operators and methods, or evaluate row-independent code before constructing the predicate");
             }
         }
@@ -279,8 +282,8 @@ public sealed partial class QueryAnalyzer
         private IOperation? StringPredicate(IInvocationOperation call)
         {
             var argument = call.Arguments[0].Value;
-            return this.Scalar(call.Instance!) ?? (this.IsCaptured(argument)
-                && argument.ConstantValue is not { HasValue: true, Value: null } ? null : argument);
+            return this.Scalar(call.Instance!)
+                ?? (this.IsCaptured(argument) && argument.ConstantValue is not { HasValue: true, Value: null } ? null : argument);
         }
 
         private IOperation? Collection(IOperation value)
