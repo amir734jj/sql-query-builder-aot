@@ -34,14 +34,14 @@ public sealed class SqlQueryBuilder
     /// Creates a query factory using the specified dialect and optional caches.
     /// </summary>
     /// <param name="dialect">The SQL dialect used to render queries.</param>
-    /// <param name="cache">The cache used for rendered SQL; defaults to a new <see cref="DictionaryQueryCache"/>.</param>
+    /// <param name="queryCache">The cache used for rendered SQL; defaults to a new <see cref="DictionaryQueryCache"/>.</param>
     /// <param name="metadataCache">The cache used for model metadata; defaults to a new <see cref="DictionaryMetadataCache"/>.</param>
-    public SqlQueryBuilder(ISqlDialect dialect, IQueryCache? cache = null, IMetadataCache? metadataCache = null)
+    public SqlQueryBuilder(ISqlDialect dialect, IQueryCache? queryCache = null, IMetadataCache? metadataCache = null)
     {
         Guard.NotNull(dialect);
         this.context = new QueryBuilderContext(
             dialect,
-            cache ?? new DictionaryQueryCache(),
+            queryCache ?? new DictionaryQueryCache(),
             metadataCache ?? new DictionaryMetadataCache());
     }
 

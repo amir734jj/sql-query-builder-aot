@@ -29,7 +29,7 @@ public sealed class QueryFactoryTests
     public async Task DefaultCachesReuseSqlAndKeepParameterValuesSeparate(bool explicitNull)
     {
         var factory = explicitNull
-            ? new SqlQueryBuilder(new SqliteDialect(), cache: null, metadataCache: null)
+            ? new SqlQueryBuilder(new SqliteDialect(), queryCache: null, metadataCache: null)
             : new SqlQueryBuilder(new SqliteDialect());
         var first = factory.CreateSelect<CachedRow>().Select([row => row.Id])
             .Where(row => row.Name, WhereOperator.Equal, "Ada").Build();

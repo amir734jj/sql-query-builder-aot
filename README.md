@@ -330,7 +330,7 @@ independently when customization is needed:
 
 ```csharp
 var defaults = new SqlQueryBuilder(new PostgreSqlDialect());
-var customQueries = new SqlQueryBuilder(new PostgreSqlDialect(), cache: new MemoryQueryCache());
+var customQueries = new SqlQueryBuilder(new PostgreSqlDialect(), queryCache: new MemoryQueryCache());
 var customMetadata = new SqlQueryBuilder(new PostgreSqlDialect(), metadataCache: new NoCacheMetadataCache());
 // No SQL generated: these statements configure factories only.
 ```
