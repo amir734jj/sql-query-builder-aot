@@ -36,6 +36,11 @@ public sealed class SqlQueryBuilder
     /// <param name="dialect">The SQL dialect used to render queries.</param>
     /// <param name="queryCache">The cache used for rendered SQL; defaults to a new <see cref="DictionaryQueryCache"/>.</param>
     /// <param name="metadataCache">The cache used for model metadata; defaults to a new <see cref="DictionaryMetadataCache"/>.</param>
+    // Expression factories discover decimal arithmetic operators by reflection.
+    [DynamicDependency("op_Addition", typeof(decimal))]
+    [DynamicDependency("op_Subtraction", typeof(decimal))]
+    [DynamicDependency("op_Multiply", typeof(decimal))]
+    [DynamicDependency("op_Division", typeof(decimal))]
     public SqlQueryBuilder(ISqlDialect dialect, IQueryCache? queryCache = null, IMetadataCache? metadataCache = null)
     {
         Guard.NotNull(dialect);

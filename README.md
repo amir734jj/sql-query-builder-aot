@@ -316,6 +316,8 @@ var projected = queryBuilder.CreateSelect<User>()
   `SQLAOT003`: construct an anonymous object/result model, or use the column syntax above.
 - For multiple source properties, use `.Select(user => user.Id, user => user.Name)`.
 - Object-projection lambdas can produce IL2026 warnings; verify them when publishing AOT.
+- Decimal `+`, `-`, `*`, and `/` expressions are supported under Native AOT;
+  the query builder preserves the operator metadata needed to construct their expression trees.
 
 </details>
 

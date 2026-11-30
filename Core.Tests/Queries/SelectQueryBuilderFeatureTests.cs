@@ -2139,7 +2139,7 @@ public sealed partial class SqlQueryBuilderTests
         }
     }
 
-    /// <summary>Checks addition of numeric properties whose types are not restricted scalar types.</summary>
+    /// <summary>Checks numeric addition and decimal arithmetic, including Native AOT operator discovery.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task AdditionSupportsFloatingPointDecimalAndUnsignedProperties()
@@ -2151,6 +2151,9 @@ public sealed partial class SqlQueryBuilderTests
                 Double = row.DoubleValue + 0.25,
                 Float = row.FloatValue + 0.5f,
                 Unsigned = row.WideUnsigned + 1UL,
+                DecimalDifference = row.DecimalValue - 0.5m,
+                DecimalProduct = row.DecimalValue * 2m,
+                DecimalQuotient = row.DecimalValue / 0.5m,
             }).Build();
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -2171,6 +2174,9 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(reader.GetDouble(1)).IsEqualTo(2.75);
         await Assert.That(reader.GetFloat(2)).IsEqualTo(4f);
         await Assert.That(reader.GetInt64(3)).IsEqualTo(5L);
+        await Assert.That(reader.GetDecimal(4)).IsEqualTo(1m);
+        await Assert.That(reader.GetDecimal(5)).IsEqualTo(3m);
+        await Assert.That(reader.GetDecimal(6)).IsEqualTo(3m);
     }
 
     /// <summary>Checks translated string functions in projections, filters, and ordering.</summary>
