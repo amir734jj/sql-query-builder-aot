@@ -64,6 +64,10 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => new[] { 1, 2 }.Contains(x.Id)).Build()", "int[] ids")]
     [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").Where(x => ids.Contains(x.Id)).Build()", "int[] ids")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => ids.Contains(x.Right.Id)).Build()", "int[] ids")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => ids.Contains(x.Id)).Build()", "System.Collections.Generic.HashSet<int> ids")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => ids.Contains(x.Id)).Build()", "System.Collections.Generic.ICollection<int> ids")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => ids.Contains(x.Id)).Build()", "System.Collections.Generic.ISet<int> ids")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => !ids.Contains(x.Optional)).Build()", "int?[] ids")]
     public async Task CollectionContainsPredicatesAreAccepted(string query, string parameter)
     {
         var diagnostics = await Analyze(query, parameter);
@@ -83,6 +87,76 @@ public sealed class QueryAnalyzerTests
     public async Task ExpandedPredicatesAreAccepted(string query)
     {
         var diagnostics = await Analyze(query);
+        await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
+    }
+
+    /// <summary>Reports unsupported predicate operations at the expression that cannot be translated.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <param name="unsupported">The expected diagnostic source text.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => Other.Compute(x.Id) > 0).Build()", "Other.Compute(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > Other.Compute(1)).Build()", "Other.Compute(1)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Contains(Other.Text())).Build()", "Other.Text()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.IsActive && (x.Id > 0 || Other.Check(x.Id))).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Length > 1).Build()", "x.Name.Length")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Whatever.Value > 1).Build()", "x.Whatever.Value")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id % 2 == 0).Build()", "x.Id % 2")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => -x.Id > 1).Build()", "-x.Id")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.IsActive ? x.Id > 1 : x.Id < 2).Build()", "x.IsActive ? x.Id > 1 : x.Id < 2")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.StartsWith(\"A\", StringComparison.Ordinal)).Build()", "x.Name.StartsWith(\"A\", StringComparison.Ordinal)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => new[] { Other.Compute(1) }.Contains(x.Id)).Build()", "Other.Compute(1)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => new[] { 1, 2 }.Contains(x.Id + 1)).Build()", "x.Id + 1")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => Enumerable.Contains(new[] { 1, 2 }, x.Id, null)).Build()", "Enumerable.Contains(new[] { 1, 2 }, x.Id, null)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id < DateTime.Now.Day).Build()", "DateTime.Now.Day")]
+    [Arguments("var fake = new FakeCollection(); q.CreateSelect<User>().Select([x => x.Id]).Where(x => fake.Contains(x.Id)).Build()", "fake.Contains(x.Id)")]
+    [Arguments("Func<int, bool> check = Other.Check; q.CreateSelect<User>().Select([x => x.Id]).Where(x => check(x.Id)).Build()", "check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Number > 1).Build()", "x.Number > 1")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (int)x.Number == 1).Build()", "(int)x.Number")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").Where(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateDelete<User>().Where(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { x.Id }).Where(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(g => g.Where(x => Other.Check(x.Id))).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > 0).AndWhere(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).OrWhere(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => Other.Check(x.Right.Id)).Build()", "Other.Check(x.Right.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => Other.Check(x.Department.Id)).Build()", "Other.Check(x.Department.Id)")]
+    public async Task ReportsUnsupportedPredicateExpressions(string query, string unsupported)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        var diagnostic = diagnostics.Single();
+        await Assert.That(diagnostic.Id).IsEqualTo("SQLAOT013");
+        await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)).IsEqualTo(unsupported);
+    }
+
+    /// <summary>Checks supported predicate grammar and pre-evaluated external calls remain valid.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("var minimum = Other.Compute(1); q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > minimum).Build()")]
+    [Arguments("var options = new Result { Value = 2 }; q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > options.Value).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => !x.Optional.HasValue || x.Optional.HasValue == false).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (x.Optional + 1).Value > 1).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id + 1 > (x.Optional ?? 2)).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (x.NullableName ?? \"\").Contains(\"A\") == x.IsActive).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => x.User.Id + 1 > x.Department.Id).Build()")]
+    [Arguments("var enabled = Other.Check(1); q.CreateSelect<User>().Select([x => x.Id]).Where(x => enabled).Build()")]
+    public async Task PredicateAnalysisAcceptsSupportedExpressions(string query)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
+    }
+
+    /// <summary>Leaves externally supplied expression trees to the runtime parser.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task PredicateAnalysisLeavesUnknownExpressionTreesToRuntime()
+    {
+        var diagnostics = await Analyze("q.CreateSelect<User>().Select([x => x.Id]).Where(predicate).Build()",
+            "System.Linq.Expressions.Expression<Func<User, bool>> predicate");
         await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
     }
 
@@ -576,6 +650,7 @@ public sealed class QueryAnalyzerTests
                 public ushort UnsignedShort { get; set; }
                 public int? Optional { get; set; }
                 public Guid Key { get; set; }
+                public PredicateNumber Number { get; set; }
                 public string? NullableName { get; set; }
                 [Column("display_name")] public string Name { get; set; } = "";
                 [Column("display_name")] public string DisplayName { get; set; } = "";
@@ -588,7 +663,20 @@ public sealed class QueryAnalyzerTests
             public sealed class OtherDatabase { public int Id { get; set; } }
             public sealed class Result { public int Value { get; set; } }
             public sealed class Pattern { public static implicit operator string(Pattern value) => "ok"; }
-            public static class Other { public static int Select(Func<User, int> value) => 0; }
+            public sealed class FakeCollection { public bool Contains(int value) => true; }
+            public readonly struct PredicateNumber
+            {
+                public static bool operator >(PredicateNumber left, int right) => true;
+                public static bool operator <(PredicateNumber left, int right) => false;
+                public static implicit operator int(PredicateNumber value) => 0;
+            }
+            public static class Other
+            {
+                public static int Select(Func<User, int> value) => 0;
+                public static bool Check(int value) => value > 0;
+                public static int Compute(int value) => value + 1;
+                public static string Text() => "A";
+            }
             public sealed class Example
             {
                 public void Run(SqlQueryBuilder q{{extra}}) { {{query}}; }

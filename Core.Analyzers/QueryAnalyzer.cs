@@ -39,9 +39,11 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor Schema = Rule("SQLAOT012", "Invalid column definition", "{0}");
 
+    private static readonly DiagnosticDescriptor Predicate = Rule("SQLAOT013", "Unsupported SQL predicate", "{0}");
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering, Input, Shape, Dialect, Schema);
+        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering, Input, Shape, Dialect, Schema, Predicate);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -74,6 +76,7 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         AnalyzeMapping(context, syntax, invocation.TargetMethod);
         AnalyzeCondition(context, invocation);
         AnalyzeProjection(context, syntax, invocation.TargetMethod);
+        AnalyzePredicates(context, invocation);
         AnalyzeSubquery(context, invocation);
         AnalyzeJoin(context, syntax, invocation);
         AnalyzeReturning(context, invocation);

@@ -674,6 +674,7 @@ The package rejects provably invalid queries with these compiler errors by defau
 | `SQLAOT010` | Duplicate write/index/constraint columns, INSERT row arity, incoming upsert columns, references to models not joined (including typed and derived-table joins), incomplete queries, OFFSET without LIMIT, and invalid DISTINCT ordering. |
 | `SQLAOT011` | Known dialect mismatches for upserts, schema operations, partial indexes, and LIMIT inside MySQL/MariaDB membership subqueries. |
 | `SQLAOT012` | Invalid column type options, defaults, local constraint references, foreign-key arity, and auto-increment definitions. |
+| `SQLAOT013` | Unsupported inline boolean predicate operations, including external/delegate calls, custom operators and conversions, unsupported method overloads, and nested model properties. |
 
 To temporarily downgrade a diagnostic:
 
@@ -687,6 +688,27 @@ and inline fluent chains; dialect checks also recognize locally initialized fact
 that are never reassigned. Unknown values, mutable retained builders, custom dialect
 capabilities, database versions, and live table/unique-key definitions remain runtime
 checks. Runtime guards are preserved even when compiler validation succeeds.
+
+Inline expression predicates on SELECT, UPDATE, DELETE, condition groups, joined
+queries, and projected queries are checked against the runtime predicate grammar.
+`SQLAOT013` points at the unsupported subexpression rather than the whole query:
+
+```csharp
+query.Where(x => CustomCheck(x.Name));       // SQLAOT013: external method call
+query.Where(x => x.Name.Length > 3);         // SQLAOT013: unsupported predicate member
+query.Where(x => x.Name!.Contains(text));    // Supported string predicate
+
+var minimum = CalculateMinimum();
+query.Where(x => x.Score > minimum);         // Supported captured value
+```
+
+Method recognition uses the bound declaring type and overload, so a custom
+`Contains` method is not mistaken for supported collection membership. Captured
+public instance properties remain supported; their getters are evaluated when
+adding the filter, not translated into SQL. Expression trees supplied through
+variables, parameters, or factories are not inspected by this inline check and
+remain subject to runtime validation. Captured values can still fail runtime
+validation, for example if a collection is null, empty, or contains nulls.
 
 JSON path grammar and SQLite ASCII identifier folding are shared by runtime validation
 and the analyzer so the two cannot silently accept different syntax or column identities.
