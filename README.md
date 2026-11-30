@@ -488,6 +488,14 @@ Supported SELECT features:
   test does **not** make NULL rows match. Use an explicit null check or `??`
   when NULL rows should be included.
 
+  Null-forgiving selectors such as `x => x.Name!` are supported wherever the
+  corresponding selector without `!` is supported, including
+  `.Select([x => x.Name!])`, `.Where(x => x.Name!, WhereOperator.Equal, name)`,
+  projections, and string predicates such as `.Where(x => x.Name!.Contains(text))`.
+  The postfix `!` only suppresses C# nullable warnings: it adds no SQL null check
+  or default value and does not change `bool?` into `bool`. Use `== true` for a
+  nullable boolean predicate; use explicit null checks or `??` to handle NULL.
+
   String `Contains`, `StartsWith`, and `EndsWith` accept non-null constant or
   captured string arguments and use the existing dialect string functions,
   not `LIKE`: `%` and `_` remain literal characters. Matching follows the

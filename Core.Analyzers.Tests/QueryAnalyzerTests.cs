@@ -86,6 +86,34 @@ public sealed class QueryAnalyzerTests
         await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
     }
 
+    /// <summary>Checks null-forgiving syntax is transparent without bypassing query validation.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="expectedId">The expected diagnostic identifier.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select([x => x.NullableName!]).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Name = (x.NullableName!) }).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.NullableName!, \"Name\").Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.NullableName!.Length, \"Length\").Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.NullableName!, WhereOperator.Equal, \"Ada\").Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.NullableName!.Contains(\"A\"), WhereOperator.Equal, true).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.NullableName! == null || x.Optional! > 1).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).OrderBy(x => x.NullableName!).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.NullableName!]).GroupBy(x => x.NullableName!).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Optional! == (int?)y.Id).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Whatever!)", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Whatever!.Value }).Build()", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.NullableName!.Substring((-1)!), \"Name\").Build()", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => !x.IsActive, \"Active\").Build()", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Hidden!, WhereOperator.Equal, 1)", "SQLAOT001")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).GroupBy(x => x.NullableName!).Build()", "SQLAOT005")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Optional! == (int?)x.Id).Build()", "SQLAOT006")]
+    public async Task NullForgivingSelectorsPreserveValidation(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+    }
+
     /// <summary>
     /// Checks that statically invalid queries produce the expected diagnostic.
     /// </summary>
@@ -548,6 +576,7 @@ public sealed class QueryAnalyzerTests
                 public ushort UnsignedShort { get; set; }
                 public int? Optional { get; set; }
                 public Guid Key { get; set; }
+                public string? NullableName { get; set; }
                 [Column("display_name")] public string Name { get; set; } = "";
                 [Column("display_name")] public string DisplayName { get; set; } = "";
                 public DateTime CreatedAt { get; set; }

@@ -33,6 +33,7 @@ public sealed partial class QueryAnalyzer
                 continue;
             }
 
+            body = StripExpressionAnnotations(body);
             if (parameter.Name == "expression")
             {
                 CheckExpression(context, body, input);
@@ -100,11 +101,7 @@ public sealed partial class QueryAnalyzer
         bool safe,
         CancellationToken cancellationToken)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized)
-        {
-            expression = parenthesized.Expression;
-        }
-
+        expression = StripExpressionAnnotations(expression);
         var type = model.GetTypeInfo(expression, cancellationToken).Type;
         if (type is null || type.TypeKind == TypeKind.Error)
         {
@@ -119,7 +116,7 @@ public sealed partial class QueryAnalyzer
         if (expression is MemberAccessExpressionSyntax member)
         {
             var property = model.GetSymbolInfo(member, cancellationToken).Symbol as IPropertySymbol;
-            var owner = model.GetSymbolInfo(member.Expression, cancellationToken).Symbol;
+            var owner = model.GetSymbolInfo(StripExpressionAnnotations(member.Expression), cancellationToken).Symbol;
             if (property is not null && SymbolEqualityComparer.Default.Equals(owner, input))
             {
                 return null;
@@ -183,7 +180,7 @@ public sealed partial class QueryAnalyzer
                 || (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
                     && SymbolEqualityComparer.Default.Equals(nullable.TypeArguments[0], sourceType)))
             {
-                if (cast.Expression is MemberAccessExpressionSyntax)
+                if (StripExpressionAnnotations(cast.Expression) is MemberAccessExpressionSyntax)
                 {
                     return ProjectionError(cast.Expression, input, model, safe, cancellationToken);
                 }
@@ -291,6 +288,7 @@ public sealed partial class QueryAnalyzer
 
     private static bool IsCapturedNonNegativeInt(ExpressionSyntax expression, SemanticModel model, CancellationToken token)
     {
+        expression = StripExpressionAnnotations(expression);
         var type = model.GetTypeInfo(expression, token).Type;
         if (type?.SpecialType != SpecialType.System_Int32 || !IsCapturedValue(expression, model, token))
         {
@@ -303,6 +301,7 @@ public sealed partial class QueryAnalyzer
 
     private static bool IsCapturedValue(ExpressionSyntax expression, SemanticModel model, CancellationToken token)
     {
+        expression = StripExpressionAnnotations(expression);
         if (model.GetConstantValue(expression, token).HasValue)
         {
             return true;
@@ -326,11 +325,7 @@ public sealed partial class QueryAnalyzer
     /// <returns>The operation result.</returns>
     private static bool IsSimpleInteger(ExpressionSyntax expression, IParameterSymbol input, SemanticModel model, CancellationToken token)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized)
-        {
-            expression = parenthesized.Expression;
-        }
-
+        expression = StripExpressionAnnotations(expression);
         if (!IsSignedInteger(model.GetTypeInfo(expression, token).Type))
         {
             return false;
@@ -343,7 +338,7 @@ public sealed partial class QueryAnalyzer
 
         return expression is MemberAccessExpressionSyntax member
                && model.GetSymbolInfo(member, token).Symbol is IPropertySymbol
-               && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(member.Expression, token).Symbol, input);
+               && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(StripExpressionAnnotations(member.Expression), token).Symbol, input);
     }
 
     /// <summary>Gets or sets the IsPositiveConstant value.</summary>
@@ -353,6 +348,7 @@ public sealed partial class QueryAnalyzer
     /// <returns>The operation result.</returns>
     private static bool IsPositiveConstant(ExpressionSyntax expression, SemanticModel model, CancellationToken token)
     {
+        expression = StripExpressionAnnotations(expression);
         var value = model.GetConstantValue(expression, token);
         return value.HasValue && (value.Value is int and > 0 || value.Value is long and > 0);
     }
@@ -371,11 +367,7 @@ public sealed partial class QueryAnalyzer
         SemanticModel model,
         CancellationToken token)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized)
-        {
-            expression = parenthesized.Expression;
-        }
-
+        expression = StripExpressionAnnotations(expression);
         if (expression is CastExpressionSyntax cast && IsWidening(cast, model, token))
         {
             return true;

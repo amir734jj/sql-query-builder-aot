@@ -215,6 +215,27 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     private static IMethodSymbol? LambdaSymbol(SyntaxNodeAnalysisContext context, LambdaExpressionSyntax lambda) =>
         (context.SemanticModel.GetOperation(lambda, context.CancellationToken) as IAnonymousFunctionOperation)?.Symbol;
 
+    /// <summary>Removes syntax-only wrappers that do not appear in runtime expression trees.</summary>
+    /// <param name="expression">The expression to inspect.</param>
+    /// <returns>The expression without parentheses or null-forgiving annotations.</returns>
+    private static ExpressionSyntax StripExpressionAnnotations(ExpressionSyntax expression)
+    {
+        while (true)
+        {
+            switch (expression)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    expression = parenthesized.Expression;
+                    break;
+                case PostfixUnaryExpressionSyntax suppressed when suppressed.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+                    expression = suppressed.Operand;
+                    break;
+                default:
+                    return expression;
+            }
+        }
+    }
+
     /// <summary>Gets or sets the Unwrap value.</summary>
     /// <param name="value">The value value.</param>
     /// <returns>The operation result.</returns>

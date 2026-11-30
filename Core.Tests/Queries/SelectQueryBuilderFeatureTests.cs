@@ -59,6 +59,8 @@ public sealed partial class SqlQueryBuilderTests
                 (row => !row.Optional.HasValue, [2, 4]),
                 (row => row.Optional.HasValue == false, [2, 4]),
                 (row => row.Optional.HasValue && row.Optional.Value >= 20, [3, 6]),
+                (row => row.Optional! > 10, [3, 6]),
+                (row => row.Name! == null, [4]),
                 (row => row.Id + offset > options.User.Id, first ? [2, 3, 4, 5, 6] : [4, 5, 6]),
                 (row => (row.Name ?? "none") == options.User.Name, first ? [1] : [3]),
                 (row => (row.Name ?? "none") == "none", [4]),
@@ -93,6 +95,47 @@ public sealed partial class SqlQueryBuilderTests
                 await Assert.That($"{predicate}: {string.Join(", ", actual)}")
                     .IsEqualTo($"{predicate}: {string.Join(", ", expected)}");
             }
+        }
+    }
+
+    /// <summary>Checks null-forgiving selectors preserve SQL NULL values and nullable comparisons.</summary>
+    /// <param name="cached">Whether query templates are cached.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NullForgivingSelectorsPreserveSqlNulls(bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE PredicateValues (Id INTEGER, Name TEXT);
+            INSERT INTO PredicateValues VALUES (1, 'Ada'), (2, NULL), (3, 'Grace');
+            """;
+        await command.ExecuteNonQueryAsync();
+        foreach (var name in new string?[] { null, "Ada" })
+        {
+            var query = factory.CreateSelect<PredicateRow>().Select([row => row.Id, row => row.Name!])
+                .Where(row => row.Name!, WhereOperator.Equal, name).OrderBy(row => row.Id).Build();
+            var predicate = factory.CreateSelect<PredicateRow>().Select([row => row.Id, row => row.Name!])
+                .Where(row => row.Name! == name).OrderBy(row => row.Id).Build();
+            await Assert.That(query.Sql).IsEqualTo(predicate.Sql);
+            await Assert.That(query.Parameters.Select(parameter => parameter.Value)
+                .SequenceEqual(predicate.Parameters.Select(parameter => parameter.Value))).IsTrue();
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            await Assert.That(await reader.ReadAsync()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(name is null ? 2 : 1);
+            await Assert.That(reader.IsDBNull(1)).IsEqualTo(name is null);
+            if (name is not null)
+            {
+                await Assert.That(reader.GetString(1)).IsEqualTo(name);
+            }
+
+            await Assert.That(await reader.ReadAsync()).IsFalse();
         }
     }
 

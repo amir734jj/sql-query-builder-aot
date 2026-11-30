@@ -262,7 +262,7 @@ public sealed partial class QueryAnalyzer
             return false;
         }
 
-        var owner = context.SemanticModel.GetSymbolInfo(member.Expression, context.CancellationToken).Symbol;
+        var owner = context.SemanticModel.GetSymbolInfo(StripExpressionAnnotations(member.Expression), context.CancellationToken).Symbol;
         return SymbolEqualityComparer.Default.Equals(owner, first) || SymbolEqualityComparer.Default.Equals(owner, second);
     }
 
@@ -276,8 +276,8 @@ public sealed partial class QueryAnalyzer
         var right = (StripCorrelationConversion(binary.Right, context) as MemberAccessExpressionSyntax)?.Expression;
         return left is not null && right is not null
             && SymbolEqualityComparer.Default.Equals(
-                context.SemanticModel.GetSymbolInfo(left, context.CancellationToken).Symbol,
-                context.SemanticModel.GetSymbolInfo(right, context.CancellationToken).Symbol);
+                context.SemanticModel.GetSymbolInfo(StripExpressionAnnotations(left), context.CancellationToken).Symbol,
+                context.SemanticModel.GetSymbolInfo(StripExpressionAnnotations(right), context.CancellationToken).Symbol);
     }
 
     /// <summary>Gets or sets the StripCorrelationConversion value.</summary>
@@ -286,11 +286,7 @@ public sealed partial class QueryAnalyzer
     /// <returns>The operation result.</returns>
     private static ExpressionSyntax StripCorrelationConversion(ExpressionSyntax expression, SyntaxNodeAnalysisContext context)
     {
-        while (expression is ParenthesizedExpressionSyntax parenthesized)
-        {
-            expression = parenthesized.Expression;
-        }
-
+        expression = StripExpressionAnnotations(expression);
         if (expression is CastExpressionSyntax cast)
         {
             var source = context.SemanticModel.GetTypeInfo(cast.Expression, context.CancellationToken).Type;
@@ -303,12 +299,7 @@ public sealed partial class QueryAnalyzer
             }
         }
 
-        while (expression is ParenthesizedExpressionSyntax wrapped)
-        {
-            expression = wrapped.Expression;
-        }
-
-        return expression;
+        return StripExpressionAnnotations(expression);
     }
 
     /// <summary>Gets or sets the UsesInlineMySql value.</summary>
@@ -467,7 +458,8 @@ public sealed partial class QueryAnalyzer
             return true;
         }
 
-        if (expression is LambdaExpressionSyntax { Body: MemberAccessExpressionSyntax member }
+        if (expression is LambdaExpressionSyntax { Body: ExpressionSyntax body }
+            && StripExpressionAnnotations(body) is MemberAccessExpressionSyntax member
             && context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is IPropertySymbol property)
         {
             selected.Add((ColumnName(property), member.GetLocation()));
@@ -488,7 +480,8 @@ public sealed partial class QueryAnalyzer
         List<(string Name, Location Location)> selected)
     {
         var lambda = Lambdas(context, call).FirstOrDefault().Lambda;
-        if (lambda?.Body is not (AnonymousObjectCreationExpressionSyntax or ObjectCreationExpressionSyntax))
+        if (lambda?.Body is not ExpressionSyntax body
+            || StripExpressionAnnotations(body) is not (AnonymousObjectCreationExpressionSyntax or ObjectCreationExpressionSyntax))
         {
             return false;
         }
@@ -507,7 +500,7 @@ public sealed partial class QueryAnalyzer
             }
 
             if (!SymbolEqualityComparer.Default.Equals(
-                    context.SemanticModel.GetSymbolInfo(member.Expression, context.CancellationToken).Symbol, input))
+                    context.SemanticModel.GetSymbolInfo(StripExpressionAnnotations(member.Expression), context.CancellationToken).Symbol, input))
             {
                 return false;
             }
@@ -564,7 +557,8 @@ public sealed partial class QueryAnalyzer
 
             foreach (var lambda in lambdas)
             {
-                if (lambda.Body is not MemberAccessExpressionSyntax member
+                if (lambda.Body is not ExpressionSyntax body
+                    || StripExpressionAnnotations(body) is not MemberAccessExpressionSyntax member
                     || context.SemanticModel.GetSymbolInfo(member, context.CancellationToken).Symbol is not IPropertySymbol property)
                 {
                     return false;
