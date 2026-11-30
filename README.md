@@ -53,7 +53,7 @@ using SqlQueryBuilderAot.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-var queryCache = new MemoryQueryCache();
+var queryCache = new MemoryQueryCache(); // Or serviceProvider.GetRequiredService<IMemoryCache>()
 var metadataCache = new DictionaryMetadataCache();
 var queryBuilder = new SqlQueryBuilder(new SqliteDialect(), queryCache, metadataCache);
 var query = queryBuilder.CreateSelect<User>()
