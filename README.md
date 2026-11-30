@@ -388,26 +388,26 @@ The metadata cache is required and can be shared across query builders. See
 <summary>Benchmark results and charts</summary>
 
 <!-- benchmark-results:start -->
-Results for [commit `fd384c74e5cd`](https://github.com/amir734jj/sql-query-builder-aot/commit/fd384c74e5cd47edf9f2556978f20177c9614f1f):
-AMD EPYC 7763, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon), .NET 11.0.0 (11.0.0, 11.0.26.53018),
+Results for [commit `2f7ce532e824`](https://github.com/amir734jj/sql-query-builder-aot/commit/2f7ce532e8246df1e6aa114f2b50329cee51e6c0):
+AMD EPYC 9V74, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon), .NET 11.0.0 (11.0.0, 11.0.26.53018),
 SDK 11.0.100, BenchmarkDotNet 0.16.0-preview.2.
 One launch, 5 warmups, 30 measurements; mean time and managed allocation per operation.
 
 | Library | Simple SELECT | Correlated EXISTS |
 | --- | --: | --: |
-| This library, no SQL cache | 3.02 us / 4.73 KB | 7.74 us / 10.84 KB |
-| This library, memory cache hit | 3.63 us / 5.55 KB | 8.26 us / 10.78 KB |
-| SqlKata | 6.91 us / 13.72 KB | 34.68 us / 58.06 KB |
-| Dapper.SqlBuilder | 0.29 us / 1.04 KB | 0.42 us / 1.87 KB |
-| EF Core SQLite | 17.72 us / 7.95 KB | 46.09 us / 16.73 KB |
+| This library, no SQL cache | 2.22 us / 4.73 KB | 5.65 us / 10.84 KB |
+| This library, memory cache hit | 2.74 us / 5.55 KB | 5.77 us / 10.78 KB |
+| SqlKata | 5.19 us / 13.72 KB | 24.91 us / 58.06 KB |
+| Dapper.SqlBuilder | 0.24 us / 1.04 KB | 0.34 us / 1.87 KB |
+| EF Core SQLite | 10.33 us / 7.95 KB | 24.68 us / 16.87 KB |
 
 ```mermaid
 %%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
     title "Simple SELECT - time"
     x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Mean time (us)" 0 --> 18
-    bar [3.02127148358575, 3.63361381988525, 6.91368838704427, 0.287208802127838, 17.7223242930094]
+    y-axis "Mean time (us)" 0 --> 11
+    bar [2.22448296216329, 2.7428429363392, 5.18535252482096, 0.235204087964126, 10.3293653423168]
 ```
 
 ```mermaid
@@ -424,8 +424,8 @@ xychart-beta vertical
 xychart-beta vertical
     title "Correlated EXISTS - time"
     x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Mean time (us)" 0 --> 47
-    bar [7.74451276245117, 8.26232668958392, 34.6816050872803, 0.421087623341878, 46.0914966148963]
+    y-axis "Mean time (us)" 0 --> 25
+    bar [5.6456469174703, 5.76536826433454, 24.9099204589844, 0.335085972818835, 24.6782421072501]
 ```
 
 ```mermaid
@@ -434,7 +434,7 @@ xychart-beta vertical
     title "Correlated EXISTS - allocation"
     x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
     y-axis "Managed allocation (KB/op)" 0 --> 59
-    bar [10.84375, 10.78125, 58.0576171875, 1.8671875, 16.7275390625]
+    bar [10.84375, 10.78125, 58.0576171875, 1.8671875, 16.8681640625]
 ```
 <!-- benchmark-results:end -->
 
