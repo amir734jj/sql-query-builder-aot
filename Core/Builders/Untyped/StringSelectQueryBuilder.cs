@@ -283,9 +283,16 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
-    public ISelectQueryBuilder OrderBy(string column, SortDirection direction = SortDirection.Ascending)
+    public ISelectQueryBuilder OrderBy(string column)
     {
-        this.AddOrderBy(new ColumnReference(column), direction);
+        this.AddOrderBy(new ColumnReference(column), SortDirection.Ascending);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder OrderByDescending(string column)
+    {
+        this.AddOrderBy(new ColumnReference(column), SortDirection.Descending);
         return this;
     }
 

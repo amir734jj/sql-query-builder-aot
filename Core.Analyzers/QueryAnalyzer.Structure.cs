@@ -406,8 +406,13 @@ public sealed partial class QueryAnalyzer
                     return;
                 }
             }
-            else if (method.Name is "OrderBy" or "SelectJsonText"
-                && !ReadSingleColumn(context, call, "property", "column", method.Name == "OrderBy" && method.Parameters.Any(parameter => parameter.Name == "column") ? ordered : selected))
+            else if (method.Name is "OrderBy" or "OrderByDescending" or "SelectJsonText"
+                && !ReadSingleColumn(
+                    context,
+                    call,
+                    "property",
+                    "column",
+                    (method.Name is "OrderBy" or "OrderByDescending") && method.Parameters.Any(parameter => parameter.Name == "column") ? ordered : selected))
             {
                 return;
             }

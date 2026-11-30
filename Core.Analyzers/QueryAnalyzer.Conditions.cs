@@ -130,7 +130,7 @@ public sealed partial class QueryAnalyzer
 
     private static void AnalyzeOrdering(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
-        if (invocation.TargetMethod.Name is "OrderBy" or "Column"
+        if (invocation.TargetMethod.Name == "Column"
             && Argument(invocation, "direction") is { } direction
             && direction.Parameter?.Type.ToDisplayString() == "SqlQueryBuilderAot.Enums.SortDirection"
             && ConstantInt(direction.Value) is < 0 or > 1)

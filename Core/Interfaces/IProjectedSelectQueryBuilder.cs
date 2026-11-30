@@ -69,11 +69,16 @@ public interface IProjectedSelectQueryBuilder<T>
     /// </summary>
     /// <typeparam name="TValue">The selected property's type.</typeparam>
     /// <param name="property">Selects the projected property to order by.</param>
-    /// <param name="direction">The sort direction.</param>
     /// <returns>The projected query builder.</returns>
-    IProjectedSelectQueryBuilder<T> OrderBy<TValue>(
-        Expression<Func<T, TValue>> property,
-        SortDirection direction = SortDirection.Ascending);
+    IProjectedSelectQueryBuilder<T> OrderBy<TValue>(Expression<Func<T, TValue>> property);
+
+    /// <summary>
+    /// Adds a descending ordering on a projected property.
+    /// </summary>
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">Selects the projected property to order by.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> OrderByDescending<TValue>(Expression<Func<T, TValue>> property);
 
     /// <summary>Sets the maximum number of returned projected rows.</summary>
     /// <param name="count">A non-negative row count.</param>

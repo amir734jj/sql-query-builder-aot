@@ -214,9 +214,15 @@ public interface ISelectQueryBuilder
     /// Adds an ordering, for example <c>ORDER BY "Name" ASC</c>.
     /// </summary>
     /// <param name="column">The name of the column to use.</param>
-    /// <param name="direction">The sort direction.</param>
     /// <returns>The current query builder.</returns>
-    ISelectQueryBuilder OrderBy(string column, SortDirection direction = SortDirection.Ascending);
+    ISelectQueryBuilder OrderBy(string column);
+
+    /// <summary>
+    /// Adds a descending ordering, for example <c>ORDER BY "Name" DESC</c>.
+    /// </summary>
+    /// <param name="column">The name of the column to use.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder OrderByDescending(string column);
 
     /// <summary>Sets the maximum number of returned rows.</summary>
     /// <param name="count">A non-negative row count.</param>
@@ -657,11 +663,17 @@ public interface ISelectQueryBuilder<
     /// Adds a property ordering, for example <c>ORDER BY "Name" ASC</c>.
     /// </summary>
     /// <param name="property">An expression selecting the mapped property to use.</param>
-    /// <param name="direction">The sort direction.</param>
     /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
-    ISelectQueryBuilder<T> OrderBy<TValue>(
-        Expression<Func<T, TValue>> property, SortDirection direction = SortDirection.Ascending);
+    ISelectQueryBuilder<T> OrderBy<TValue>(Expression<Func<T, TValue>> property);
+
+    /// <summary>
+    /// Adds a descending ordering on a root property.
+    /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> OrderByDescending<TValue>(Expression<Func<T, TValue>> property);
 
     /// <summary>Sets the maximum number of returned rows.</summary>
     /// <param name="count">A non-negative row count.</param>
@@ -677,13 +689,23 @@ public interface ISelectQueryBuilder<
     /// Adds an ordering on a property of a mapped source or joined type.
     /// </summary>
     /// <param name="property">An expression selecting the mapped property to use.</param>
-    /// <param name="direction">The sort direction.</param>
     /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
     /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderBy<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
-        Expression<Func<TSource, TValue>> property, SortDirection direction = SortDirection.Ascending);
+        Expression<Func<TSource, TValue>> property);
+
+    /// <summary>
+    /// Adds a descending ordering on a mapped source or joined type.
+    /// </summary>
+    /// <param name="property">An expression selecting the mapped property to use.</param>
+    /// <typeparam name="TSource">The model type containing the selected property.</typeparam>
+    /// <typeparam name="TValue">The selected property or expression value type.</typeparam>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> OrderByDescending<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
+        Expression<Func<TSource, TValue>> property);
 
     /// <summary>
     /// Adds a parameterized property condition using AND, for example <c>WHERE "Id" = @p0</c>.

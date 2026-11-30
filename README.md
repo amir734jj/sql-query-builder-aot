@@ -812,24 +812,23 @@ existence are checked by the database when the statement executes.
 </details>
 
 <details>
-<summary>SQLAOT008: invalid sort direction</summary>
+<summary>SQLAOT008: invalid index sort direction</summary>
 
 Good:
 
 ```csharp
-queryBuilder.CreateSelect<User>()
-    .OrderBy(user => user.Name, SortDirection.Ascending);
+queryBuilder.CreateIndex<User>("ix_users_name")
+    .Column(user => user.Name, SortDirection.Ascending);
 ```
 
 Bad:
 
 ```csharp
-queryBuilder.CreateSelect<User>()
-    .OrderBy(user => user.Name, (SortDirection)999);
+queryBuilder.CreateIndex<User>("ix_users_name")
+    .Column(user => user.Name, (SortDirection)999);
 ```
 
-Use `SortDirection.Ascending` or `SortDirection.Descending` when the value is a constant
-the analyzer can inspect.
+Use `SortDirection.Ascending` or `SortDirection.Descending` for index columns.
 
 </details>
 

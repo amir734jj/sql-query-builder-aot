@@ -119,7 +119,7 @@ public sealed partial class QueryAnalyzer
 
         if (error is null && complete && root.TargetMethod.Name == "CreateSelect" && root.TargetMethod.TypeArguments.Length == 1
             && root.TargetMethod.TypeArguments[0] is INamedTypeSymbol source && family != "IProjectedSelectQueryBuilder"
-            && name is "Build" or "Where" or "OrderBy")
+            && name is "Build" or "Where" or "OrderBy" or "OrderByDescending")
         {
             foreach (var reference in name == "Build" ? calls : calls.Take(1))
             {
@@ -249,7 +249,7 @@ public sealed partial class QueryAnalyzer
                     }
                 }
 
-                foreach (var order in calls.Where(call => call.TargetMethod.Name == "OrderBy"))
+                foreach (var order in calls.Where(call => call.TargetMethod.Name is "OrderBy" or "OrderByDescending"))
                 {
                     if (TryColumns(order, out var ordered) && ordered.Any(column => !names.Any(selected => SameColumn(column, selected, database))))
                     {

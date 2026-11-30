@@ -13,6 +13,18 @@ public interface INamedJoinedSelectQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T,
     TShape> : ISelectQueryBuilder<T>
 {
+    /// <summary>Adds an ascending ordering on a named join-side property.</summary>
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">The named join-side property selector.</param>
+    /// <returns>The named builder.</returns>
+    INamedJoinedSelectQueryBuilder<T, TShape> OrderBy<TValue>(Expression<Func<TShape, TValue>> property);
+
+    /// <summary>Adds a descending ordering on a named join-side property.</summary>
+    /// <typeparam name="TValue">The selected property's type.</typeparam>
+    /// <param name="property">The named join-side property selector.</param>
+    /// <returns>The named builder.</returns>
+    INamedJoinedSelectQueryBuilder<T, TShape> OrderByDescending<TValue>(Expression<Func<TShape, TValue>> property);
+
     /// <summary>Adds an AND filter over the named join sides.</summary>
     /// <param name="predicate">The joined predicate.</param>
     /// <returns>The named builder.</returns>

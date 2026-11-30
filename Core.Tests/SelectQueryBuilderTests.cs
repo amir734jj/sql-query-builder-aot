@@ -709,8 +709,8 @@ public sealed partial class SqlQueryBuilderTests
         var stringBuilder = Queries.CreateSelect().Select("row_id").From("mapped\"rows");
         if (descending)
         {
-            builder.OrderBy(row => row.Name, SortDirection.Descending);
-            stringBuilder.OrderBy("display\"name", SortDirection.Descending);
+            builder.OrderByDescending(row => row.Name);
+            stringBuilder.OrderByDescending("display\"name");
         }
         else
         {
@@ -718,9 +718,9 @@ public sealed partial class SqlQueryBuilderTests
             stringBuilder.OrderBy("display\"name");
         }
 
-        var query = builder.OrderBy(row => row.Id, SortDirection.Descending)
+        var query = builder.OrderByDescending(row => row.Id)
             .Where(row => row.Id, WhereOperator.GreaterThan, 0).Build();
-        var stringQuery = stringBuilder.OrderBy("row_id", SortDirection.Descending)
+        var stringQuery = stringBuilder.OrderByDescending("row_id")
             .Where("row_id", WhereOperator.GreaterThan, 0).Build();
         await Assert.That(query.Sql).IsEqualTo(
             $"SELECT \"row_id\" FROM \"mapped\"\"rows\" WHERE \"row_id\" > @p0 ORDER BY \"display\"\"name\" {keyword}, \"row_id\" DESC");
@@ -760,7 +760,7 @@ public sealed partial class SqlQueryBuilderTests
             .OrderBy(user => user.Id)
             .Join<DepartmentRow>(JoinType.Cross)
             .Select<DepartmentRow>(department => department.Name)
-            .OrderBy((DepartmentRow department) => department.Name, SortDirection.Descending)
+            .OrderByDescending((DepartmentRow department) => department.Name)
             .Build();
 
         await Assert.That(query.Sql).IsEqualTo(
@@ -785,19 +785,21 @@ public sealed partial class SqlQueryBuilderTests
     public async Task InvalidOrderingDoesNotMutateTheBuilder()
     {
         var builder = Queries.CreateSelect().Select("Id").From("Users");
-        await Assert.That(() => builder.OrderBy("Id", (SortDirection)999))
-            .Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => builder.OrderBy(" "))
             .Throws<ArgumentException>();
+        await Assert.That(() => builder.OrderByDescending(" "))
+            .Throws<ArgumentException>();
         await Assert.That(() => builder.OrderBy(null!))
+            .Throws<ArgumentNullException>();
+        await Assert.That(() => builder.OrderByDescending(null!))
             .Throws<ArgumentNullException>();
         await Assert.That(builder.OrderBy("Id").Build().Sql)
             .IsEqualTo("SELECT \"Id\" FROM \"Users\" ORDER BY \"Id\" ASC");
 
         var typed = Queries.CreateSelect<MappedRow>().Select([row => row.Id]);
-        await Assert.That(() => typed.OrderBy(row => row.Id, (SortDirection)999))
-            .Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => typed.OrderBy(row => row.Ignored))
+            .Throws<ArgumentException>();
+        await Assert.That(() => typed.OrderByDescending(row => row.Ignored))
             .Throws<ArgumentException>();
         await Assert.That(() => typed.OrderBy(row => row.Name.Length))
             .Throws<ArgumentException>();
@@ -806,6 +808,8 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(() => typed.OrderBy<int>(null!))
             .Throws<ArgumentNullException>();
         await Assert.That(() => typed.OrderBy((DepartmentRow department) => department.Name))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => typed.OrderByDescending((DepartmentRow department) => department.Name))
             .Throws<InvalidOperationException>();
         await Assert.That(typed.OrderBy(row => row.Id).Build().Sql)
             .IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" ORDER BY \"row_id\" ASC");

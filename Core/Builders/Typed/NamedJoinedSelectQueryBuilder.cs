@@ -30,7 +30,7 @@ internal sealed class NamedJoinedSelectQueryBuilder<
         : base(source)
     {
         Guard.NotNull(shape);
-        if (shape.Body is not NewExpression { Members: { Count: 2 }, Arguments.Count: 2 } creation
+        if (shape.Body is not NewExpression { Members.Count: 2, Arguments.Count: 2 } creation
             || creation.Members.Any(member => member is not System.Reflection.PropertyInfo))
         {
             throw new ArgumentException("Use an anonymous object containing each join parameter exactly once.", nameof(shape));
@@ -46,6 +46,14 @@ internal sealed class NamedJoinedSelectQueryBuilder<
         this.leftName = creation.Members[leftIndex].Name;
         this.rightName = creation.Members[rightIndex].Name;
     }
+
+    /// <inheritdoc />
+    public INamedJoinedSelectQueryBuilder<T, TShape> OrderBy<TValue>(Expression<Func<TShape, TValue>> property)
+        => this.AddOrderBy(property, SortDirection.Ascending);
+
+    /// <inheritdoc />
+    public INamedJoinedSelectQueryBuilder<T, TShape> OrderByDescending<TValue>(Expression<Func<TShape, TValue>> property)
+        => this.AddOrderBy(property, SortDirection.Descending);
 
     /// <inheritdoc />
     public INamedJoinedSelectQueryBuilder<T, TShape> Where(Expression<Func<TShape, bool>> predicate)
@@ -108,5 +116,16 @@ internal sealed class NamedJoinedSelectQueryBuilder<
     private ColumnReference? Column(Expression body, ParameterExpression parameter)
     {
         return JoinedPredicateParser<TLeft, TRight>.Column(body, parameter, this.Context.Cache, this.GetAlias, this.leftName, this.rightName);
+    }
+
+    private INamedJoinedSelectQueryBuilder<T, TShape> AddOrderBy<TValue>(
+        Expression<Func<TShape, TValue>> property,
+        SortDirection direction)
+    {
+        Guard.NotNull(property);
+        var column = this.Column(property.Body, property.Parameters[0])
+            ?? throw new ArgumentException("Select a direct model property of a named join side.", nameof(property));
+        this.AddOrderBy(column, direction);
+        return this;
     }
 }

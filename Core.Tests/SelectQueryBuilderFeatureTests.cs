@@ -33,9 +33,11 @@ public sealed partial class SqlQueryBuilderTests
                 .Where(x => x.Department.Name == label && (x.User.Id > minimum || x.Department.Name == null))
                 .AndWhere(x => x.User.DepartmentId == x.Department.Id)
                 .OrWhere(x => x.Department.Id, WhereOperator.In, new[] { 10, 20 })
+                .OrderBy(x => x.User.Id)
+                .OrderByDescending(x => x.Department.Name)
                 .Build();
             await Assert.That(query.Sql).IsEqualTo(
-                "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE (\"t1\".\"label\" = @p0 AND (\"t0\".\"Id\" > @p1 OR \"t1\".\"label\" IS NULL)) AND \"t0\".\"department_id\" = \"t1\".\"department_key\" OR \"t1\".\"department_key\" IN (@p2, @p3)");
+                "SELECT \"t0\".\"Id\", \"t1\".\"label\" FROM \"Users\" AS \"t0\" LEFT JOIN \"Departments\" AS \"t1\" ON \"t0\".\"department_id\" = \"t1\".\"department_key\" WHERE (\"t1\".\"label\" = @p0 AND (\"t0\".\"Id\" > @p1 OR \"t1\".\"label\" IS NULL)) AND \"t0\".\"department_id\" = \"t1\".\"department_key\" OR \"t1\".\"department_key\" IN (@p2, @p3) ORDER BY \"t0\".\"Id\" ASC, \"t1\".\"label\" DESC");
             await Assert.That(query.Parameters[0].Value).IsEqualTo(label);
             await Assert.That(query.Parameters[1].Value).IsEqualTo(minimum);
             await Assert.That(query.Parameters[2].Value).IsEqualTo(10);
@@ -357,7 +359,7 @@ public sealed partial class SqlQueryBuilderTests
                 var query = factory.CreateSelect().Select("department_id")
                     .Select(AggregateFunction.Count, alias: "Total")
                     .From("Users", "u").Where("Id", WhereOperator.GreaterThan, minimum)
-                    .GroupBy("department_id").OrderBy("Total", SortDirection.Descending).Build();
+                    .GroupBy("department_id").OrderByDescending("Total").Build();
                 await Assert.That(query.Sql.EndsWith($"ORDER BY {dialect.QuoteIdentifier("Total")} DESC", StringComparison.Ordinal)).IsTrue();
                 await Assert.That(query.Parameters[0].Value).IsEqualTo(minimum);
                 await Assert.That(() => factory.CreateSelect().Select("department_id")
@@ -1476,12 +1478,10 @@ public sealed partial class SqlQueryBuilderTests
         var projected = factory.CreateSelect<UserRow>()
             .Select(user => new { Name = user.Name, NextId = user.Id + 1 })
             .Where(item => item.Name, WhereOperator.Equal, null)
-            .OrderBy(item => item.NextId, SortDirection.Descending);
+            .OrderByDescending(item => item.NextId);
         var query = projected.Build();
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"projection\".\"Name\", \"projection\".\"NextId\" FROM (SELECT \"Name\" AS \"Name\", (\"Id\" + @p0) AS \"NextId\" FROM \"Users\") AS \"projection\" WHERE \"projection\".\"Name\" IS NULL ORDER BY \"projection\".\"NextId\" DESC");
-        await Assert.That(() => projected.OrderBy(item => item.NextId, (SortDirection)999))
-            .Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => new { Bad = user.Name!.Length }))
             .Throws<ArgumentException>();
         await Assert.That(() => factory.CreateSelect<UserRow>().Select(user => new { }))

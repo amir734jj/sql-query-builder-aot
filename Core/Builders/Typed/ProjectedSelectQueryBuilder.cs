@@ -85,18 +85,15 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
 
     /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> OrderBy<TValue>(
-        Expression<Func<T, TValue>> property,
-        SortDirection direction = SortDirection.Ascending)
+        Expression<Func<T, TValue>> property)
     {
-        var column = this.GetColumn(property);
-        var keyword = direction switch
-        {
-            SortDirection.Ascending => "ASC",
-            SortDirection.Descending => "DESC",
-            _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Unknown sort direction."),
-        };
-        this.orderBy.Add((column, keyword));
-        return this;
+        return this.AddOrderBy(property, SortDirection.Ascending);
+    }
+
+    /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> OrderByDescending<TValue>(Expression<Func<T, TValue>> property)
+    {
+        return this.AddOrderBy(property, SortDirection.Descending);
     }
 
     /// <inheritdoc />
@@ -137,6 +134,13 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
             this.offset);
         QueryStateValidator.Validate(query, forExists: false, this.context.Dialect);
         return this.context.BuildSelect(query);
+    }
+
+    private IProjectedSelectQueryBuilder<T> AddOrderBy<TValue>(Expression<Func<T, TValue>> property, SortDirection direction)
+    {
+        var keyword = direction == SortDirection.Ascending ? "ASC" : "DESC";
+        this.orderBy.Add((this.GetColumn(property), keyword));
+        return this;
     }
 
     /// <summary>

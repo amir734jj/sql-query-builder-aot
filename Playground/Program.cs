@@ -181,7 +181,7 @@ var filtered = queryBuilder.CreateSelect<User>()
     .AndWhere(group => group
         .Where(user => user.Name, WhereOperator.Like, "Ada%")
         .OrWhere(user => user.Name, WhereOperator.Like, "%Grace%"))
-    .OrderBy(user => user.Id, SortDirection.Descending)
+    .OrderByDescending(user => user.Id)
     .Limit(20)
     .Build();
 await ShowRowsAsync("Filtered users", filtered);
@@ -223,7 +223,7 @@ var withBadge = queryBuilder.CreateSelect<User>()
     .Select([user => user.Name])
     .Where(user => user.Id, WhereOperator.In, sampleIds)
     .WhereExists<UserBadge>(
-        links => links.WhereInSubquery<Badge>(
+        builder => builder.WhereInSubquery<Badge>(
             link => link.BadgeId,
             badges => badges.Select([badge => badge.Id]).Where(badge => badge.Label, WhereOperator.Equal, "Pioneer")),
         (user, link) => user.Id == link.UserId)

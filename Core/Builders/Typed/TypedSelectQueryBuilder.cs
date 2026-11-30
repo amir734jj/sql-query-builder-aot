@@ -188,19 +188,34 @@ internal partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
-    public ISelectQueryBuilder<T> OrderBy<TValue>(
-        Expression<Func<T, TValue>> property, SortDirection direction = SortDirection.Ascending)
+    public ISelectQueryBuilder<T> OrderBy<TValue>(Expression<Func<T, TValue>> property)
     {
-        return this.OrderBy<T, TValue>(property, direction);
+        return this.OrderBy<T, TValue>(property);
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> OrderByDescending<TValue>(Expression<Func<T, TValue>> property)
+    {
+        return this.OrderByDescending<T, TValue>(property);
     }
 
     /// <inheritdoc />
     public ISelectQueryBuilder<T> OrderBy<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
-        Expression<Func<TSource, TValue>> property, SortDirection direction = SortDirection.Ascending)
+        Expression<Func<TSource, TValue>> property)
     {
         var alias = this.GetAlias<TSource>();
-        this.builder.AddOrderBy(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias), direction);
+        this.builder.AddOrderBy(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias), SortDirection.Ascending);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> OrderByDescending<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
+        Expression<Func<TSource, TValue>> property)
+    {
+        var alias = this.GetAlias<TSource>();
+        this.builder.AddOrderBy(new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias), SortDirection.Descending);
         return this;
     }
 
@@ -354,6 +369,14 @@ internal partial class TypedSelectQueryBuilder<
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.builder.Snapshot(resolveProjectionAlias: this.GetAlias));
+    }
+
+    /// <summary>Adds an ordering for a parsed named-join column.</summary>
+    /// <param name="column">The mapped column.</param>
+    /// <param name="direction">The direction.</param>
+    internal void AddOrderBy(ColumnReference column, SortDirection direction)
+    {
+        this.builder.AddOrderBy(column, direction);
     }
 
     /// <summary>Adds a parsed joined filter.</summary>

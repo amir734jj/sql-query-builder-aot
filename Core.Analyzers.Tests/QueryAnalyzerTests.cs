@@ -65,9 +65,8 @@ public sealed class QueryAnalyzerTests
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateDelete<User>().AllowAllRows().Returning(x => x.Id)", "SQLAOT007")]
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Name, \"Ada\").Returning(x => x.Id)", "SQLAOT007")]
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate().Set(x => x.Name, \"Ada\").Returning(x => x.Id)", "SQLAOT007")]
-    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, (SortDirection)999)", "SQLAOT008")]
-    [Arguments("q.CreateSelect().OrderBy(\"Id\", (SortDirection)(-1))", "SQLAOT008")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Hidden, WhereOperator.Equal, 1)", "SQLAOT001")]
+    [Arguments("q.CreateSelect<User>().OrderByDescending(x => x.Hidden)", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Hidden])", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new int[0])", "SQLAOT002")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new object[2])", "SQLAOT002")]
@@ -238,6 +237,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("MariaDb", "CreateTable().Table(\"Rows\").Column(\"Amount\", ColumnType.Decimal, precision: 40, scale: 39)", "SQLAOT012")]
     [Arguments("MySql", "CreateSelect<User>().Select([x => x.Id]).Distinct().OrderBy(x => x.Name).Build()", "SQLAOT010")]
     [Arguments("PostgreSql", "CreateSelect<User>().Select([x => x.Id]).Distinct().OrderBy(x => x.Name).Build()", "SQLAOT010")]
+    [Arguments("MySql", "CreateSelect<User>().Select([x => x.Id]).Distinct().OrderByDescending(x => x.Name).Build()", "SQLAOT010")]
     [Arguments("MySql", "CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]).Limit(1))", "SQLAOT011")]
     [Arguments("MariaDb", "CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]).Limit(1), negated: true)", "SQLAOT011")]
     [Arguments("Sqlite", "CreateInsert().Into(\"Rows\").Value(\"Id\", 1).Value(\"id\", 2)", "SQLAOT010")]
@@ -292,7 +292,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("new SqlQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Name, \"Ada\").Returning(x => x.Id)")]
     [Arguments("new SqlQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateUpdate<User>().Set(x => x.Name, \"Ada\").AllowAllRows().Returning(x => x.Id)")]
     [Arguments("new SqlQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateDelete<User>().AllowAllRows().Returning(x => x.Id)")]
-    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, SortDirection.Descending)")]
+    [Arguments("q.CreateSelect<User>().OrderByDescending(x => x.Id)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, new[] { 1, 2 })")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.Between, 1, 2)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.Equal, null)")]
@@ -397,9 +397,8 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning(name, \"Id\")", "string name")]
     [Arguments("q.CreateDelete().From(\"Users\").AllowAllRows().Returning([..columns, \"Id\"])", "string[] columns")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.In, (int[])[..values])", "int[] values")]
-    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id, direction)", "SortDirection direction")]
     [Arguments("q.CreateDelete<User>().AllowAllRows().Returning(properties)", "System.Linq.Expressions.Expression<Func<User, object>>[] properties")]
-    public async Task UnknownReturningAndOrderingInputsDoNotProduceWarnings(string query, string parameter)
+    public async Task UnknownReturningInputsDoNotProduceWarnings(string query, string parameter)
     {
         var diagnostics = await Analyze(query, parameter);
         await Assert.That(diagnostics.Length).IsEqualTo(0);
@@ -429,7 +428,7 @@ public sealed class QueryAnalyzerTests
         await Assert.That(returning.Id).IsEqualTo("SQLAOT007");
         await Assert.That((await returning.Location.SourceTree!.GetTextAsync()).ToString(returning.Location.SourceSpan)).IsEqualTo(query);
         await Assert.That(returning.GetMessage()).IsEqualTo("Duplicate RETURNING column 'Id'");
-        var direction = (await Analyze("q.CreateSelect<User>().OrderBy(x => x.Id, (SortDirection)999)")).Single();
+        var direction = (await Analyze("q.CreateIndex(\"ix\").Column(\"Id\", (SortDirection)999)")).Single();
         await Assert.That(direction.Id).IsEqualTo("SQLAOT008");
         await Assert.That((await direction.Location.SourceTree!.GetTextAsync()).ToString(direction.Location.SourceSpan))
             .IsEqualTo("(SortDirection)999");
