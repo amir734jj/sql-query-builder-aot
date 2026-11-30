@@ -3,12 +3,24 @@
 namespace SqlQueryBuilderAot;
 
 using SqlQueryBuilderAot.Builders;
+using SqlQueryBuilderAot.Builders.Typed.Queries;
+using SqlQueryBuilderAot.Builders.Typed.Schema;
+using SqlQueryBuilderAot.Builders.Typed.Writes;
+using SqlQueryBuilderAot.Builders.Untyped.Queries;
+using SqlQueryBuilderAot.Builders.Untyped.Schema;
+using SqlQueryBuilderAot.Builders.Untyped.Writes;
 using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Compatibility;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Interfaces.Builders.Queries;
+using SqlQueryBuilderAot.Interfaces.Builders.Schema;
+using SqlQueryBuilderAot.Interfaces.Builders.Writes;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Interfaces.Dialects;
+using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Utilities.Metadata;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>
 /// Creates query builders using a shared SQL dialect and caches.
@@ -19,17 +31,18 @@ public sealed class SqlQueryBuilder
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SqlQueryBuilder"/> class.
-    /// Creates a query factory using the specified dialect and cache.
+    /// Creates a query factory using the specified dialect and optional caches.
     /// </summary>
     /// <param name="dialect">The SQL dialect used to render queries.</param>
-    /// <param name="cache">The cache used for rendered SQL.</param>
-    /// <param name="metadataCache">The cache used for model metadata.</param>
-    public SqlQueryBuilder(ISqlDialect dialect, IQueryCache cache, IMetadataCache metadataCache)
+    /// <param name="cache">The cache used for rendered SQL; defaults to a new <see cref="DictionaryQueryCache"/>.</param>
+    /// <param name="metadataCache">The cache used for model metadata; defaults to a new <see cref="DictionaryMetadataCache"/>.</param>
+    public SqlQueryBuilder(ISqlDialect dialect, IQueryCache? cache = null, IMetadataCache? metadataCache = null)
     {
         Guard.NotNull(dialect);
-        Guard.NotNull(cache);
-        Guard.NotNull(metadataCache);
-        this.context = new QueryBuilderContext(dialect, cache, metadataCache);
+        this.context = new QueryBuilderContext(
+            dialect,
+            cache ?? new DictionaryQueryCache(),
+            metadataCache ?? new DictionaryMetadataCache());
     }
 
     /// <summary>

@@ -2,8 +2,8 @@
 
 namespace SqlQueryBuilderAot.Caching.Metadata;
 
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>Calls the metadata factory on every request without retaining model metadata.</summary>
 public sealed class NoCacheMetadataCache : IMetadataCache

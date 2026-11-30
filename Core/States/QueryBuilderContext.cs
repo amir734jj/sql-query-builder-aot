@@ -4,10 +4,18 @@ namespace SqlQueryBuilderAot.States;
 
 using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
-using SqlQueryBuilderAot.Dialects;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Models;
-using SqlQueryBuilderAot.Rendering;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Interfaces.Dialects;
+using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Inserts;
+using SqlQueryBuilderAot.Models.Output;
+using SqlQueryBuilderAot.Models.Predicates;
+using SqlQueryBuilderAot.Models.Schema;
+using SqlQueryBuilderAot.Rendering.Caching;
+using SqlQueryBuilderAot.Rendering.Queries;
+using SqlQueryBuilderAot.Rendering.Schema;
+using SqlQueryBuilderAot.States.Queries;
+using SqlQueryBuilderAot.States.Schema;
 
 /// <summary>
 /// Holds the dialect and metadata cache shared by query builders.
@@ -103,19 +111,11 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <returns>The operation result.</returns>
     internal IBuiltQuery BuildCreateTable(CreateTableQueryState table)
     {
+        CreateTableQueryRenderer.Validate(table, this.Dialect);
         var shape = this.CreateKey("create-table");
         if (shape is null)
         {
             return CreateTableQueryRenderer.Build(table, this.Dialect);
-        }
-
-        if (this.Dialect is MySqlDialect)
-        {
-            MySqlDialect.ValidateTable(table);
-        }
-        else if (this.Dialect is MariaDbDialect)
-        {
-            MySqlDialect.ValidateTable(table, "MariaDB", validateUniqueKeys: false);
         }
 
         shape.CreateTable(table, this.Dialect);
@@ -227,14 +227,7 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
         }
 
         // Custom dialects can be mutable; their SQL cannot safely be keyed by type or identity.
-        var dialectKey = this.Dialect switch
-        {
-            SqliteDialect => "sqlite",
-            PostgreSqlDialect => "postgresql",
-            MySqlDialect => "mysql",
-            MariaDbDialect => "mariadb",
-            _ => null,
-        };
+        var dialectKey = (this.Dialect as IDialectCapabilities)?.CacheKey;
         return dialectKey is null ? null : new QueryCacheKey(dialectKey, kind);
     }
 

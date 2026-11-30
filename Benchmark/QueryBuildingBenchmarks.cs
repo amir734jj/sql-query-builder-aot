@@ -9,7 +9,8 @@ using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Interfaces.Output;
 
 /// <summary>SQL caching options used by the benchmarks.</summary>
 public enum CacheStrategy

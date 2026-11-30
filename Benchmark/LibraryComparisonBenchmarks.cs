@@ -14,7 +14,7 @@ using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Interfaces.Output;
 
 /// <summary>Compares equivalent SQLite query-generation workloads.</summary>
 [MemoryDiagnoser]

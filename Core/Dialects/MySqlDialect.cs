@@ -6,16 +6,78 @@ using System.Globalization;
 using System.Text;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Rendering;
-using SqlQueryBuilderAot.States;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Interfaces.Dialects;
+using SqlQueryBuilderAot.Interfaces.Dialects.Json;
+using SqlQueryBuilderAot.Interfaces.Dialects.Syntax;
+using SqlQueryBuilderAot.Rendering.Literals;
+using SqlQueryBuilderAot.States.Schema;
+using SqlQueryBuilderAot.Utilities.Formatting;
+using SqlQueryBuilderAot.Utilities.Json;
+using SqlQueryBuilderAot.Utilities.Schema;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>
 /// SQL syntax for MySQL 8.0.13 and later.
 /// </summary>
-public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWriteDialect
+public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWriteDialect, IArithmeticProjectionDialect, IDialectCapabilities
 {
+    /// <inheritdoc />
+    public string CacheKey => "mysql";
+
+    /// <inheritdoc />
+    public string DisplayName => "MySQL";
+
+    /// <inheritdoc />
+    public IEqualityComparer<string?> IdentifierComparer => StringComparer.OrdinalIgnoreCase;
+
+    /// <inheritdoc />
+    public InsertConflictSyntax InsertConflictSyntax => InsertConflictSyntax.OnDuplicateKey;
+
+    /// <inheritdoc />
+    public bool UpsertUsesValuesReference => true;
+
+    /// <inheritdoc />
+    public bool SupportsLimitedInSubquery => false;
+
+    /// <inheritdoc />
+    public bool SupportsDistinctOrderByUnselectedColumns => false;
+
+    /// <inheritdoc />
+    public bool SupportsAlterTable => true;
+
+    /// <inheritdoc />
+    public bool SupportsPartialColumnChanges => false;
+
+    /// <inheritdoc />
+    public DropConstraintSyntax DropConstraintSyntax => DropConstraintSyntax.MySql;
+
+    /// <inheritdoc />
+    public bool RejectsUnprefixedTextKeys => true;
+
+    /// <inheritdoc />
+    public bool SupportsCreateIndex => true;
+
+    /// <inheritdoc />
+    public bool SupportsCreateIndexIfNotExists => false;
+
+    /// <inheritdoc />
+    public bool SupportsPartialIndexes => false;
+
+    /// <inheritdoc />
+    public bool SupportsDropTable => true;
+
+    /// <inheritdoc />
+    public bool SupportsDropIndex => true;
+
+    /// <inheritdoc />
+    public bool DropIndexRequiresTable => true;
+
+    /// <inheritdoc />
+    public bool SupportsDropIndexIfNotExists => false;
+
+    /// <inheritdoc />
+    public bool SupportsDateTimeOffsetArithmetic => false;
+
     /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "AUTO_INCREMENT";
 
@@ -59,6 +121,18 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     }
 
     /// <inheritdoc />
+    public string GetArithmeticCastType(ColumnType type)
+    {
+        return "SIGNED";
+    }
+
+    /// <inheritdoc />
+    public void AppendArithmeticFunction(StringBuilder sql, string function, IReadOnlyList<Action> appendArguments)
+    {
+        ArithmeticFunctionRenderer.Append(sql, function, appendArguments, ArithmeticFunctionFamily.MySql);
+    }
+
+    /// <inheritdoc />
     public string FormatJsonText(string columnExpression, string path)
     {
         Guard.NotNullOrWhiteSpace(columnExpression);
@@ -89,6 +163,24 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
         sql.Append(", ").Append(SqlLiteral.Quote(path)).Append(", ");
         appendValue();
         sql.Append(')');
+    }
+
+    /// <inheritdoc />
+    public bool SupportsArithmeticBinaryOperator(string operatorText)
+    {
+        return operatorText is "+" or "-" or "*" or "/" or "%" or "DIV";
+    }
+
+    /// <inheritdoc />
+    public string GetArithmeticBinaryOperator(string operatorText)
+    {
+        return operatorText;
+    }
+
+    /// <inheritdoc />
+    public bool SupportsArithmeticUnaryOperator(string operatorText)
+    {
+        return operatorText is "-";
     }
 
     /// <summary>Quotes an identifier using shared MySQL-family syntax.</summary>

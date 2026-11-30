@@ -2,8 +2,8 @@
 
 namespace SqlQueryBuilderAot.Caching.Query;
 
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>Calls the factory on every request without storing query SQL.</summary>
 public sealed class NoCacheQueryCache : IQueryCache

@@ -235,7 +235,7 @@ public sealed partial class QueryAnalyzer
 
     private static bool IsJoinedRow(INamedTypeSymbol type) =>
         type.Name == "JoinedRow" && type.Arity == 2
-        && type.ContainingNamespace.ToDisplayString() == "SqlQueryBuilderAot.Models";
+        && type.ContainingNamespace.ToDisplayString() == "SqlQueryBuilderAot.Models.Joins";
 
     private static bool TryColumnName(IOperation value, out string? name)
     {

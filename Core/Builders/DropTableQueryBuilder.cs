@@ -2,8 +2,9 @@
 
 namespace SqlQueryBuilderAot.Builders;
 
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Models;
+using SqlQueryBuilderAot.Interfaces.Builders.Schema;
+using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
 
 /// <summary>Builds a DROP TABLE statement.</summary>

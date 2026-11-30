@@ -5,13 +5,61 @@ namespace SqlQueryBuilderAot.Dialects;
 using System.Globalization;
 using System.Text;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Rendering;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Interfaces.Dialects;
+using SqlQueryBuilderAot.Interfaces.Dialects.Json;
+using SqlQueryBuilderAot.Interfaces.Dialects.Returning;
+using SqlQueryBuilderAot.Interfaces.Dialects.Syntax;
+using SqlQueryBuilderAot.Rendering.Literals;
+using SqlQueryBuilderAot.Utilities.Formatting;
+using SqlQueryBuilderAot.Utilities.Json;
+using SqlQueryBuilderAot.Utilities.Schema;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>Gets or sets the SqliteDialect value.</summary>
-public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect, IJsonTextDialect, IJsonWriteDialect
+public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect, IJsonTextDialect, IJsonWriteDialect, IArithmeticProjectionDialect, IDialectCapabilities
 {
+    /// <inheritdoc />
+    public string CacheKey => "sqlite";
+
+    /// <inheritdoc />
+    public IEqualityComparer<string?> IdentifierComparer => SqlIdentifier.SqliteComparer;
+
+    /// <inheritdoc />
+    public InsertConflictSyntax InsertConflictSyntax => InsertConflictSyntax.OnConflict;
+
+    /// <inheritdoc />
+    public bool RequiresUpsertTargetAlias => true;
+
+    /// <inheritdoc />
+    public bool SupportsQualifiedForeignKeyReferences => false;
+
+    /// <inheritdoc />
+    public bool SupportsAlterTable => true;
+
+    /// <inheritdoc />
+    public bool RequiresFullTableRebuildForAlterations => true;
+
+    /// <inheritdoc />
+    public bool SupportsAddNotNullWithoutDefault => false;
+
+    /// <inheritdoc />
+    public bool AlterDefaultOmitsParentheses => true;
+
+    /// <inheritdoc />
+    public bool SupportsCreateIndex => true;
+
+    /// <inheritdoc />
+    public bool QualifiesIndexNameWithSchema => true;
+
+    /// <inheritdoc />
+    public bool SupportsDropTable => true;
+
+    /// <inheritdoc />
+    public bool SupportsDropIndex => true;
+
+    /// <inheritdoc />
+    public bool SupportsDateTimeOffsetArithmetic => true;
+
     /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "PRIMARY KEY AUTOINCREMENT";
 
@@ -55,6 +103,18 @@ public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDia
     }
 
     /// <inheritdoc />
+    public string GetArithmeticCastType(ColumnType type)
+    {
+        return this.GetColumnType(type);
+    }
+
+    /// <inheritdoc />
+    public void AppendArithmeticFunction(StringBuilder sql, string function, IReadOnlyList<Action> appendArguments)
+    {
+        ArithmeticFunctionRenderer.Append(sql, function, appendArguments, ArithmeticFunctionFamily.Sqlite);
+    }
+
+    /// <inheritdoc />
     public string FormatJsonText(string columnExpression, string path)
     {
         Guard.NotNullOrWhiteSpace(columnExpression);
@@ -86,5 +146,17 @@ public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDia
         sql.Append(", ").Append(SqlLiteral.Quote(path)).Append(", ");
         appendValue();
         sql.Append(')');
+    }
+
+    /// <inheritdoc />
+    public bool SupportsArithmeticBinaryOperator(string operatorText)
+    {
+        return operatorText is "+" or "-" or "*" or "/" or "%" or "DIV";
+    }
+
+    /// <inheritdoc />
+    public bool SupportsArithmeticUnaryOperator(string operatorText)
+    {
+        return operatorText is "-";
     }
 }

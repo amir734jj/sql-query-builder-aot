@@ -1,0 +1,24 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Interfaces.Builders.Schema;
+
+using SqlQueryBuilderAot.Interfaces.Output;
+
+/// <summary>Builds a DROP INDEX statement.</summary>
+public interface IDropIndexQueryBuilder
+{
+    /// <summary>Specifies the indexed table. MySQL and MariaDB require it.</summary>
+    /// <remarks>SQLite and PostgreSQL use only its schema; they do not verify the index belongs to the table.</remarks>
+    /// <param name="table">The literal table name.</param>
+    /// <param name="schema">The optional literal schema name.</param>
+    /// <returns>The DROP INDEX builder.</returns>
+    IDropIndexQueryBuilder Table(string table, string? schema = null);
+
+    /// <summary>Suppresses an error if the index does not exist, when supported.</summary>
+    /// <returns>The DROP INDEX builder.</returns>
+    IDropIndexQueryBuilder IfExists();
+
+    /// <summary>Renders the statement without executing it.</summary>
+    /// <returns>The rendered query.</returns>
+    IBuiltQuery Build();
+}

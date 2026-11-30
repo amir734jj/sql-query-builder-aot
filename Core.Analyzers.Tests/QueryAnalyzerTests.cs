@@ -13,6 +13,30 @@ using SqlQueryBuilderAot;
 /// </summary>
 public sealed class QueryAnalyzerTests
 {
+    /// <summary>Rejects property accesses as typed projections regardless of their return type.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="expectedId">The expected diagnostic identifier.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Id)", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Name)", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => x.Whatever)", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => (x.Whatever))", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id])", "")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { x.Id })", "")]
+    [Arguments("q.CreateSelect<User>().Select(x => new Result { Value = x.Id })", "")]
+    public async Task PropertyAccessRequiresColumnSelectionSyntax(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+        if (expectedId.Length != 0)
+        {
+            var diagnostic = diagnostics.Single();
+            await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
+            await Assert.That(diagnostic.GetMessage().Contains("Select([x => x.Property])")).IsTrue();
+        }
+    }
+
     /// <summary>Checks joined selectors accept direct properties but reject nested properties.</summary>
     /// <param name="query">The query expression.</param>
     /// <param name="expectedId">The expected diagnostic identifier.</param>
@@ -472,7 +496,16 @@ public sealed class QueryAnalyzerTests
             using SqlQueryBuilderAot.Caching.Query;
             using SqlQueryBuilderAot.Dialects;
             using SqlQueryBuilderAot.Enums;
-            using SqlQueryBuilderAot.Interfaces;
+            using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
+            using SqlQueryBuilderAot.Interfaces.Builders.Queries;
+            using SqlQueryBuilderAot.Interfaces.Builders.Schema;
+            using SqlQueryBuilderAot.Interfaces.Builders.Writes;
+            using SqlQueryBuilderAot.Interfaces.Caching;
+            using SqlQueryBuilderAot.Interfaces.Dialects;
+            using SqlQueryBuilderAot.Interfaces.Dialects.Json;
+            using SqlQueryBuilderAot.Interfaces.Dialects.Returning;
+            using SqlQueryBuilderAot.Interfaces.Dialects.Syntax;
+            using SqlQueryBuilderAot.Interfaces.Output;
 
             public sealed class User
             {
@@ -484,6 +517,7 @@ public sealed class QueryAnalyzerTests
                 [Column("display_name")] public string Name { get; set; } = "";
                 [Column("display_name")] public string DisplayName { get; set; } = "";
                 public DateTime CreatedAt { get; set; }
+                public Result Whatever { get; set; } = new Result();
                 [NotMapped] public int Hidden { get; set; }
             }
             public sealed class Department { public int Id { get; set; } public Guid Key { get; set; } }

@@ -1,6 +1,6 @@
 // This file is part of SqlQueryBuilderAot.
 
-namespace Plaground;
+namespace Playground;
 
 using System.ComponentModel.DataAnnotations.Schema;
 

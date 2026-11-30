@@ -68,7 +68,7 @@ public sealed partial class QueryAnalyzer
             }
             else
             {
-                Report(context, Projection, body.GetLocation(), "Use an anonymous object or object initializer for a typed projection");
+                Report(context, Projection, body.GetLocation(), "Use an anonymous object or object initializer for a typed projection; for a single source column, use Select([x => x.Property])");
             }
         }
     }

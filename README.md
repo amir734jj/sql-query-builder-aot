@@ -46,16 +46,12 @@ Reference [Core](Core/Core.csproj) and import `SqlQueryBuilderAot`:
 
 ```csharp
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching.Metadata;
-using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-var queryCache = new MemoryQueryCache(); // Or serviceProvider.GetRequiredService<IMemoryCache>()
-var metadataCache = new DictionaryMetadataCache();
-var queryBuilder = new SqlQueryBuilder(new SqliteDialect(), queryCache, metadataCache);
+var queryBuilder = new SqlQueryBuilder(new SqliteDialect());
 var query = queryBuilder.CreateSelect<User>()
     .Select(user => user.Id, user => user.Name)
     .Where(user => user.Name, WhereOperator.Like, "Ada%")
@@ -154,18 +150,59 @@ Also supported with restricted operands:
   floating-point casts are rejected.
 - **Negation and `Math.Abs`:** operands proven not to overflow, such as a widening
   cast or supported modulo expression.
-- **Coalescing:** strings and integral values.
-- **Conditional expressions:** string or integral results and comparisons of
-  non-nullable `int` or `long` properties and literals.
-- **String expressions:** concatenation with `+`, `ToUpper()`, `ToLower()`,
-  `Trim()`, `Length`, `Substring(start[, length])`, `Contains`, `StartsWith`,
-  and `EndsWith`.
-- **Date expressions:** `DateTime`/`DateOnly` year, month, and day parts;
-  `DateTime` hour, minute, and second parts; and `AddDays`, `AddMonths`, and
-  `AddYears`. Month and year addition clamp to the final day of the target
-  month, matching .NET behavior.
+- **Coalescing:**
+  - Strings
+  - Integral values
+  - Dates
+- **Conditional expressions:**
+  - String or integral results
+  - Comparisons of non-nullable `int` or `long` properties and literals
+- **String expressions:**
+  - Concatenation with `+` or `string.Concat` (two to four string operands,
+    or an inline string array)
+  - `ToUpper()`
+  - `ToLower()`
+  - `Trim()`
+  - `Length`
+  - `Substring(start[, length])`
+  - `Contains`
+  - `StartsWith`
+  - `EndsWith`
+- **Date expressions:**
+  - `DateTime`/`DateOnly` parts:
+    - `Year`
+    - `Month`
+    - `Day`
+  - `DateTime` parts:
+    - `Hour`
+    - `Minute`
+    - `Second`
+  - Date addition:
+    - `AddDays`
+    - `AddMonths`
+    - `AddYears`
+
+  Month and year addition clamp to the final day of the target month,
+  matching .NET behavior.
+- **DateTimeOffset:**
+  - Scalar projections
+  - Coalescing
+  - Date parts
+  - `AddDays`
+  - `AddMonths`
+  - `AddYears`
+
+  Date parts and date addition use **UTC**, not the original offset,
+  on SQLite and PostgreSQL; addition returns a UTC value. MySQL/MariaDB reject
+  these operations because they lack a timezone-aware timestamp type.
+- Date expressions can be nested. Date precision and range follow the database;
+  SQLite date arithmetic currently returns whole seconds.
+- Concatenation treats null strings as empty, supports captured string fields,
+  and rejects object/numeric formatting overloads rather than silently applying
+  database-specific formatting.
 - Function arguments must be constants or captured fields. Arithmetic operands
-  still require mapped properties or literals; arbitrary method calls are rejected.
+  still require mapped properties or literals; captured date fields can also be
+  used as date values. Arbitrary method calls are rejected.
 
 Supported expressions also work as typed filter and ordering selectors:
 
@@ -201,6 +238,9 @@ var projected = queryBuilder.CreateSelect<User>()
 - Result-model properties must match the initializer.
 - For a single source property without a typed projection, use
   `.Select([user => user.Name])` to disambiguate the overload.
+- `.Select(user => user.Property)` selects the typed-projection overload, even when
+  the property is a class. The bundled analyzer rejects this with compile-time error
+  `SQLAOT003`: construct an anonymous object/result model, or use the column syntax above.
 - For multiple source properties, use `.Select(user => user.Id, user => user.Name)`.
 - Object-projection lambdas can produce IL2026 warnings; verify them when publishing AOT.
 
@@ -209,6 +249,17 @@ var projected = queryBuilder.CreateSelect<User>()
 ## Factory and caching
 
 Reuse the factory and cache, but create a new mutable builder for each query:
+
+Both cache arguments are optional. Omitted or `null` arguments create a
+`DictionaryQueryCache` and `DictionaryMetadataCache`, respectively, for that factory.
+These dictionary caches have no expiration or size limits. Pass either cache
+independently when customization is needed:
+
+```csharp
+var defaults = new SqlQueryBuilder(new SqliteDialect());
+var customQueries = new SqlQueryBuilder(new SqliteDialect(), cache: new MemoryQueryCache());
+var customMetadata = new SqlQueryBuilder(new SqliteDialect(), metadataCache: new NoCacheMetadataCache());
+```
 
 <details>
 <summary>Reusing query and metadata caches</summary>
@@ -253,7 +304,8 @@ var uncached = new SqlQueryBuilder(new SqliteDialect(), noCache, new NoCacheMeta
 
 - `DictionaryQueryCache` retains plans without expiration or size limits.
 - `MemoryQueryCache` uses `IMemoryCache`, allowing size and expiration policies.
-- SQL caching is bypassed for custom dialects.
+- SQL caching is bypassed unless the dialect implements `IDialectCapabilities`
+  and provides a stable `CacheKey`.
 
 </details>
 
@@ -292,9 +344,9 @@ var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache
 ```
 
 The metadata cache is required and can be shared across query builders. See
-[IMetadataCache](Core/Interfaces/IMetadataCache.cs) for custom implementations.
+[IMetadataCache](Core/Interfaces/Caching/IMetadataCache.cs) for custom implementations.
 
-- For a fully custom SQL cache, implement [IQueryCache](Core/Interfaces/IQueryCache.cs)
+- For a fully custom SQL cache, implement [IQueryCache](Core/Interfaces/Caching/IQueryCache.cs)
   with thread-safe, ordinal string keys and `CachedQueryPlan` values containing SQL,
   parameter names, and SQL offsets.
 
@@ -400,6 +452,24 @@ Supported SELECT features:
 
 <details>
 <summary>Regular SELECT and WHERE examples</summary>
+
+- **Expression predicates**
+
+  ```csharp
+  var minimum = 10;
+  var filtered = queryBuilder.CreateSelect<User>()
+      .Select(user => user.Id, user => user.Name)
+      .Where(user => user.Id > minimum && (user.Name == "Ada" || user.Name == null))
+      .Build();
+  ```
+
+  Typed SELECT, UPDATE, DELETE, projected queries, and typed condition groups
+  support direct property comparisons (`==`, `!=`, `>`, `>=`, `<`, `<=`),
+  including column-to-column comparisons, combined with `&&` and `||`.
+  Values may be constants or captured fields and are parameterized. Null
+  equality checks use SQL `IS NULL`/`IS NOT NULL`. Unsupported expressions,
+  such as method calls or arithmetic, throw `ArgumentException`; use the
+  existing enum overloads for `LIKE`, `IN`, and `BETWEEN`.
 
 - **WHERE comparison**
 
@@ -633,10 +703,16 @@ queryBuilder.CreateSelect<User>()
     .Select(user => new { Value = user.Name.Replace("a", "b") });
 queryBuilder.CreateSelect<User>()
     .Select(user => new { Name = user.Name, name = user.DisplayName });
+queryBuilder.CreateSelect<User>()
+    .Select(user => user.Name);
 ```
 
 Use supported arithmetic/projection expressions, at least one projected member, and unique
 aliases (case-insensitive). `Math.Abs(user.Id)` may overflow; use `Math.Abs((long)user.Id)`.
+Direct property accesses are not typed projections, regardless of whether the property
+is a value type, string, or another class. Use `.Select([user => user.Property])` for a
+single source column. This is an analyzer error by default; disabling or suppressing
+the analyzer leaves runtime validation in place.
 
 </details>
 
@@ -1531,7 +1607,8 @@ incoming `excluded` row. SQLite also handles case variants such as `EXCLUDED`.
   for compatibility with the existing 8.0.13+ baseline; MySQL deprecated this syntax
   in 8.0.20. MariaDB continues to support it.
 - Native database rules apply to triggers, affected-row counts, and multiple input
-  rows conflicting with the same stored row. Upserts are built-in-dialect-only.
+  rows conflicting with the same stored row. Custom dialects opt into an upsert
+  syntax through `IDialectCapabilities.InsertConflictSyntax`.
 
 </details>
 
@@ -2009,7 +2086,7 @@ var removeCheck = maria.CreateAlterTable().Table("Users")
 <details>
 <summary>Custom dialects</summary>
 
-Implement [ISqlDialect](Core/Interfaces/ISqlDialect.cs) to customize:
+Implement [ISqlDialect](Core/Interfaces/Dialects/ISqlDialect.cs) to customize:
 
 - Identifier quoting
 - Parameter names
@@ -2024,18 +2101,38 @@ Custom dialect rules:
 - Escape SQL correctly and throw for unsupported features.
 - Customize SQL details, not clause structure.
 - Implement `IJoinTypeDialect` to reject unsupported join types.
-- Implement [IJsonTextDialect](Core/Interfaces/IJsonTextDialect.cs) to support `SelectJsonText`; other custom dialects reject it explicitly.
-- Implement [IJsonWriteDialect](Core/Interfaces/IJsonWriteDialect.cs) for JSON writes. Its callbacks append parameters directly so cached layouts and debug offsets stay correct.
+- Implement [IJsonTextDialect](Core/Interfaces/Dialects/Json/IJsonTextDialect.cs) to support `SelectJsonText`; other custom dialects reject it explicitly.
+- Implement [IJsonWriteDialect](Core/Interfaces/Dialects/Json/IJsonWriteDialect.cs) for JSON writes. Its callbacks append parameters directly so cached layouts and debug offsets stay correct.
+- Implement [IDialectCapabilities](Core/Interfaces/Dialects/IDialectCapabilities.cs)
+  to declare cache identity, identifier comparison, upsert syntax, schema support,
+  and other syntax capabilities. The core query builders consume these contracts
+  and do not branch on concrete dialect types.
 
 </details>
 
+## Source layout
+
+- Typed and untyped builders, and their interfaces, are grouped by `Queries`,
+  `Writes`, `Schema`, and `Predicates`.
+- Statement state is grouped by `Queries`, `Writes`, and `Schema`; the shared
+  `QueryBuilderContext` remains at the state root.
+- Dialect contracts separate `Json`, `Returning`, and `Syntax` capabilities.
+- Tests separate shared models from query, schema, JSON, caching, diagnostics,
+  factory, dialect, and benchmark tests. Parts of one test class stay together.
+
+Namespaces follow folders relative to the project root namespace. Cohesive
+type families and analyzer partial classes stay together rather than being
+split solely to meet a file-count limit. Compatibility polyfills retain their
+required `System.*` namespaces.
+
 ## Debugging and limitations
 
-- `query.ToString()` (or `query.ToString(false)`) produces **unformatted SQL** with substituted values for a **debug-only** preview.
-- `query.ToString(formatted: true)` produces an **indented, multiline** preview with the same substituted values.
-- The preview does not change SQL/parameters and may expose sensitive data.
-- Always execute `query.Sql` with `query.Parameters`, not the preview.
-- Unsupported preview values and non-finite numbers throw.
+- `query.ToString()` (or `query.ToString(formatted: false)`) produces **unformatted SQL** with parameter placeholders.
+- `query.ToString(formatted: true)` produces **indented, multiline SQL**, keeping parameter placeholders.
+- Pass `inlineParameters: true` alongside `formatted` to substitute values for a **debug-only** preview. Substitution is disabled by default.
+- The preview does not change SQL/parameters. Substituted previews may expose sensitive data.
+- Always execute `query.Sql` with `query.Parameters`, not a substituted preview.
+- Unsupported preview values and non-finite numbers throw only when substitution is enabled.
 
 <details>
 <summary>Formatted debug preview scenario</summary>
@@ -2044,8 +2141,10 @@ Custom dialect rules:
 var query = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
     .Where("Id", WhereOperator.Equal, 42).Build();
 Console.WriteLine(query);
+// SELECT "Id", "Name" FROM "Users" WHERE "Id" = @p0
+Console.WriteLine(query.ToString(formatted: false, inlineParameters: true));
 // SELECT "Id", "Name" FROM "Users" WHERE "Id" = 42
-Console.WriteLine(query.ToString(formatted: true));
+Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
 // SELECT
 //     "Id",
 //     "Name"

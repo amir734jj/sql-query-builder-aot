@@ -5,11 +5,12 @@ namespace Core.Tests;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
-using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Interfaces.Builders.Schema;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Interfaces.Dialects;
 
 /// <summary>Checks ALTER TABLE syntax, execution, validation, and cached snapshots.</summary>
 public sealed class AlterTableQueryBuilderTests
@@ -26,7 +27,7 @@ public sealed class AlterTableQueryBuilderTests
     public async Task SqliteSchemaChangesExecuteAndPreserveData(bool typed, bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
-        var factory = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache());
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache);
         var untyped = factory.CreateAlterTable().Table("people\"rows");
         var mapped = factory.CreateAlterTable<MappedRow>();
         var add = typed
@@ -36,7 +37,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(defaulted.Sql).IsEqualTo(
             "ALTER TABLE \"people\"\"rows\" ADD COLUMN \"display\"\"name\" TEXT NOT NULL DEFAULT 'O''Brien @p0; DROP TABLE Users; --'");
         await Assert.That(defaulted.Parameters.Count).IsEqualTo(0);
-        await Assert.That(defaulted.ToString(true)).IsEqualTo(
+        await Assert.That(defaulted.ToString(formatted: true)).IsEqualTo(
             """
             ALTER TABLE "people""rows"
                 ADD COLUMN "display""name" TEXT NOT NULL DEFAULT 'O''Brien @p0; DROP TABLE Users; --'
@@ -81,7 +82,7 @@ public sealed class AlterTableQueryBuilderTests
     {
         ISqlDialect dialect = mysql ? new MySqlDialect() : new PostgreSqlDialect();
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
-        var table = new SqlQueryBuilder(dialect, cache, new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(dialect, cache).CreateAlterTable().Table("Rows");
         var prefix = mysql ? "ALTER TABLE `Rows` " : "ALTER TABLE \"Rows\" ";
         string Quote(string name) => dialect.QuoteIdentifier(name);
         await Assert.That(table.AddColumn("Label", ColumnType.Text, length: 40).Build().Sql)
@@ -133,7 +134,7 @@ public sealed class AlterTableQueryBuilderTests
     public async Task MariaDbAlterTableUsesNativeTypesAndConstraintSyntax(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
-        var factory = new SqlQueryBuilder(new MariaDbDialect(), cache, new DictionaryMetadataCache());
+        var factory = new SqlQueryBuilder(new MariaDbDialect(), cache);
         var table = factory.CreateAlterTable().Table("Rows");
         await Assert.That(table.AddColumn("Token", ColumnType.Guid).Build().Sql).IsEqualTo("ALTER TABLE `Rows` ADD COLUMN `Token` UUID");
         await Assert.That(table.ChangeColumn("Amount", ColumnType.Decimal, false, precision: 65, scale: 38).Default(1.25m).Build().Sql)
@@ -152,7 +153,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(table.DropConstraint("fk", TableConstraintType.ForeignKey).Build().Sql).IsEqualTo("ALTER TABLE `Rows` DROP FOREIGN KEY `fk`");
         var removed = table.DropConstraint("ck", TableConstraintType.Check).Build();
         await Assert.That(removed.Sql).IsEqualTo("ALTER TABLE `Rows` DROP CONSTRAINT `ck`");
-        await Assert.That(new SqlQueryBuilder(new MySqlDialect(), cache, new DictionaryMetadataCache()).CreateAlterTable().Table("Rows").DropConstraint("ck", TableConstraintType.Check).Build().Sql)
+        await Assert.That(new SqlQueryBuilder(new MySqlDialect(), cache).CreateAlterTable().Table("Rows").DropConstraint("ck", TableConstraintType.Check).Build().Sql)
             .IsEqualTo("ALTER TABLE `Rows` DROP CHECK `ck`");
         await Assert.That(() => table.ChangeColumnType("Id", ColumnType.BigInt).Build()).Throws<NotSupportedException>()
             .WithMessage("MariaDB requires ChangeColumn with a complete type and nullability definition.");
@@ -166,19 +167,19 @@ public sealed class AlterTableQueryBuilderTests
     [Test]
     public async Task PartialChangesUseDialectSpecificCapabilities()
     {
-        var postgres = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var postgres = new SqlQueryBuilder(new PostgreSqlDialect()).CreateAlterTable().Table("Rows");
         await Assert.That(postgres.ChangeColumnType("Id", ColumnType.BigInt).Build().Sql)
             .IsEqualTo("ALTER TABLE \"Rows\" ALTER COLUMN \"Id\" TYPE BIGINT");
         await Assert.That(postgres.SetNullable("Id", false).Build().Sql)
             .IsEqualTo("ALTER TABLE \"Rows\" ALTER COLUMN \"Id\" SET NOT NULL");
         await Assert.That(postgres.SetNullable("Id", true).Build().Sql)
             .IsEqualTo("ALTER TABLE \"Rows\" ALTER COLUMN \"Id\" DROP NOT NULL");
-        var sqlite = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var sqlite = new SqlQueryBuilder(new SqliteDialect()).CreateAlterTable().Table("Rows");
         await Assert.That(sqlite.SetNullable("Id", false).Build().Sql)
             .IsEqualTo("ALTER TABLE \"Rows\" ALTER COLUMN \"Id\" SET NOT NULL");
         await Assert.That(sqlite.SetNullable("Id", true).Build().Sql)
             .IsEqualTo("ALTER TABLE \"Rows\" ALTER COLUMN \"Id\" DROP NOT NULL");
-        var mysql = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var mysql = new SqlQueryBuilder(new MySqlDialect()).CreateAlterTable().Table("Rows");
         await Assert.That(() => mysql.ChangeColumnType("Id", ColumnType.BigInt).Build()).Throws<NotSupportedException>();
         await Assert.That(() => mysql.SetNullable("Id", false).Build()).Throws<NotSupportedException>();
     }
@@ -188,7 +189,7 @@ public sealed class AlterTableQueryBuilderTests
     [Test]
     public async Task SqliteNullabilityChangesExecute()
     {
-        var table = new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(new SqliteDialect()).CreateAlterTable().Table("Rows");
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         await using var command = connection.CreateCommand();
@@ -213,7 +214,7 @@ public sealed class AlterTableQueryBuilderTests
     [Test]
     public async Task SqliteRejectsUnsupportedOperationsAndMissingNotNullDefault()
     {
-        var table = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(new SqliteDialect()).CreateAlterTable().Table("Rows");
         await Assert.That(() => table.ChangeColumn("Id", ColumnType.BigInt, false).Build()).Throws<NotSupportedException>();
         await Assert.That(() => table.ChangeColumnType("Id", ColumnType.BigInt).Build()).Throws<NotSupportedException>();
         await Assert.That(() => table.AddPrimaryKey("pk", "Id").Build()).Throws<NotSupportedException>();
@@ -239,7 +240,7 @@ public sealed class AlterTableQueryBuilderTests
     public async Task CheckConstraintsUseValidatedLiteralConditions(bool mysql)
     {
         ISqlDialect dialect = mysql ? new MySqlDialect() : new PostgreSqlDialect();
-        var table = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(dialect).CreateAlterTable().Table("Rows");
         var prefix = "ALTER TABLE " + dialect.QuoteIdentifier("Rows") + " ADD CONSTRAINT " + dialect.QuoteIdentifier("ck") + " CHECK (" + dialect.QuoteIdentifier("Id");
         await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.In, new[] { 1, 2 }).Build().Sql)
             .IsEqualTo(prefix + " IN (1, 2))");
@@ -256,7 +257,7 @@ public sealed class AlterTableQueryBuilderTests
             : "E'O''Brien\\\\files @p0; --'";
         await Assert.That(literal.Sql).IsEqualTo(prefix + " = " + expectedLiteral + ")");
         await Assert.That(literal.Parameters.Count).IsEqualTo(0);
-        await Assert.That(literal.ToString(true)).IsEqualTo(
+        await Assert.That(literal.ToString(formatted: true)).IsEqualTo(
             "ALTER TABLE " + dialect.QuoteIdentifier("Rows") + Environment.NewLine
             + "    ADD CONSTRAINT " + dialect.QuoteIdentifier("ck") + " CHECK (" + dialect.QuoteIdentifier("Id")
             + " = " + expectedLiteral + ")");
@@ -272,7 +273,7 @@ public sealed class AlterTableQueryBuilderTests
     [Test]
     public async Task TypedOperationsResolveMappingsAndRejectUnsupportedSelectors()
     {
-        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect());
         var table = factory.CreateAlterTable<MappedRow>();
         var prefix = "ALTER TABLE \"people\"\"rows\" ";
         await Assert.That(table.DropColumn(row => row.Id).Build().Sql).IsEqualTo(prefix + "DROP COLUMN \"row_id\"");
@@ -302,7 +303,7 @@ public sealed class AlterTableQueryBuilderTests
     public async Task CacheShapesIncludeOperationOptionsAndLiteralValues()
     {
         var cache = new MemoryQueryCache();
-        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), cache, new DictionaryMetadataCache());
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect(), cache);
         var start = factory.CreateAlterTable();
         var table = start.Table("Rows");
         var column = table.AddColumn("Data", ColumnType.Binary);
@@ -341,7 +342,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(check.Build().Sql).IsEqualTo("ALTER TABLE \"Rows\" ADD CONSTRAINT \"ck\" CHECK (\"Id\" IN (1, 2))");
         await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.In, new[] { 1, 3 }).Build().Sql).IsNotEqualTo(check.Build().Sql);
         await Assert.That(table.AddConstraint("ck", "Id", WhereOperator.Between, 1, 3).Build().Sql).IsNotEqualTo(check.Build().Sql);
-        var mysql = new SqlQueryBuilder(new MySqlDialect(), cache, new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var mysql = new SqlQueryBuilder(new MySqlDialect(), cache).CreateAlterTable().Table("Rows");
         await Assert.That(mysql.AddColumn("Data", ColumnType.Binary).Build().Sql).IsEqualTo("ALTER TABLE `Rows` ADD COLUMN `Data` BLOB");
         await Assert.That(mysql.DropConstraint("key", TableConstraintType.Unique).Build().Sql)
             .IsNotEqualTo(mysql.DropConstraint("key", TableConstraintType.ForeignKey).Build().Sql);
@@ -363,7 +364,7 @@ public sealed class AlterTableQueryBuilderTests
             2 => new MySqlDialect(),
             _ => throw new ArgumentOutOfRangeException(nameof(dialectIndex)),
         };
-        var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache());
+        var factory = new SqlQueryBuilder(dialect);
         var table = factory.CreateAlterTable<MappedRow>();
         var prefix = "ALTER TABLE " + dialect.QuoteIdentifier("people\"rows") + " ";
         var id = dialect.QuoteIdentifier("row_id");
@@ -406,7 +407,7 @@ public sealed class AlterTableQueryBuilderTests
     public async Task SqliteLiteralDefaultsPopulateExistingRows(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
-        var table = new SqlQueryBuilder(new SqliteDialect(), cache, new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(new SqliteDialect(), cache).CreateAlterTable().Table("Rows");
         var bytes = new byte[] { 0, 255 };
         var binary = table.AddColumn("Data", ColumnType.Binary).Default(bytes);
         bytes[0] = 42;
@@ -451,7 +452,7 @@ public sealed class AlterTableQueryBuilderTests
     public async Task CheckScalarOperatorsRenderTheirSqlPredicates(bool mysql)
     {
         ISqlDialect dialect = mysql ? new MySqlDialect() : new PostgreSqlDialect();
-        var table = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(dialect).CreateAlterTable().Table("Rows");
         var prefix = "ALTER TABLE " + dialect.QuoteIdentifier("Rows") + " ADD CONSTRAINT " + dialect.QuoteIdentifier("ck") + " CHECK (" + dialect.QuoteIdentifier("Id") + " ";
         (WhereOperator Operator, string Sql)[] comparisons =
         [
@@ -485,7 +486,7 @@ public sealed class AlterTableQueryBuilderTests
     public async Task BinaryCheckValuesAreSnapshottedBeforeRendering(bool mysql)
     {
         ISqlDialect dialect = mysql ? new MySqlDialect() : new PostgreSqlDialect();
-        var table = new SqlQueryBuilder(dialect, new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(dialect).CreateAlterTable().Table("Rows");
         var lower = new byte[] { 1 };
         var upper = new byte[] { 255 };
         var between = table.AddConstraint("ck", "Data", WhereOperator.Between, lower, upper);
@@ -509,7 +510,7 @@ public sealed class AlterTableQueryBuilderTests
     [Test]
     public async Task DefaultAndConstraintChangesCannotReuseStaleSql()
     {
-        var table = new SqlQueryBuilder(new PostgreSqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache()).CreateAlterTable().Table("Rows");
+        var table = new SqlQueryBuilder(new PostgreSqlDialect()).CreateAlterTable().Table("Rows");
         var column = table.AddColumn("Id", ColumnType.Integer);
         var plain = column.Build();
         var nullDefault = column.Default(null).Build();
@@ -539,7 +540,7 @@ public sealed class AlterTableQueryBuilderTests
     [Test]
     public async Task InvalidDefinitionsAndConstraintListsAreRejectedAtomically()
     {
-        var factory = new SqlQueryBuilder(new MySqlDialect(), new MemoryQueryCache(), new DictionaryMetadataCache());
+        var factory = new SqlQueryBuilder(new MySqlDialect());
         await Assert.That(() => factory.CreateAlterTable().Table(" ")).Throws<ArgumentException>();
         await Assert.That(() => ((IAlterTableOperationsQueryBuilder)factory.CreateAlterTable()).DropColumn("Id")).Throws<InvalidOperationException>();
         var table = factory.CreateAlterTable().Table("Rows");

@@ -4,14 +4,14 @@ using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using Plaground;
+using Playground;
 using Spectre.Console;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Interfaces.Output;
 
 var services = new ServiceCollection();
 services.AddMemoryCache();
@@ -311,7 +311,7 @@ return;
 
 async Task<int> ExecuteAsync(IBuiltQuery query)
 {
-    WriteSql(query.ToString(formatted: true));
+    WriteSql(query.ToString(formatted: true, inlineParameters: true));
 
     return await connection.ExecuteAsync(query.Sql, Parameters(query));
 }
@@ -319,7 +319,7 @@ async Task<int> ExecuteAsync(IBuiltQuery query)
 async Task ShowRowsAsync(string title, IBuiltQuery query)
 {
     Console.WriteLine($"\n{title}:");
-    WriteSql(query.ToString(formatted: true));
+    WriteSql(query.ToString(formatted: true, inlineParameters: true));
     await using var command = connection.CreateCommand();
     command.CommandText = query.Sql;
     foreach (var parameter in query.Parameters)

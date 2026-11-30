@@ -3,8 +3,8 @@
 namespace SqlQueryBuilderAot.Caching.Metadata;
 
 using System.Collections.Concurrent;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>A thread-safe cache for model metadata.</summary>
 public sealed class DictionaryMetadataCache : IMetadataCache

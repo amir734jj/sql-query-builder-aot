@@ -4,8 +4,8 @@ namespace SqlQueryBuilderAot.Caching.Query;
 
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Caching.Memory;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>Stores query SQL in a thread-safe, unbounded in-memory cache.</summary>
 public sealed class MemoryQueryCache : IQueryCache, IDisposable

@@ -11,7 +11,8 @@ using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Interfaces.Dialects;
+using SqlQueryBuilderAot.Interfaces.Output;
 
 /// <summary>Runs the generated SQL against real SQLite, PostgreSQL, and MariaDB databases.</summary>
 public sealed class DatabaseIntegrationTests

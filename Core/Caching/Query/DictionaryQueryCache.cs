@@ -3,8 +3,8 @@
 namespace SqlQueryBuilderAot.Caching.Query;
 
 using System.Collections.Concurrent;
-using SqlQueryBuilderAot.Interfaces;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.Interfaces.Caching;
+using SqlQueryBuilderAot.Utilities.Validation;
 
 /// <summary>Stores rendered query plans in a thread-safe concurrent dictionary.</summary>
 public sealed class DictionaryQueryCache : IQueryCache

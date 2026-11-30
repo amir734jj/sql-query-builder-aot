@@ -96,7 +96,7 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     private static bool IsBuilderMethod(IMethodSymbol method) =>
         method.ContainingType.TypeKind == TypeKind.Interface
         && method.ContainingAssembly.Name == "SqlQueryBuilderAot"
-        && method.ContainingNamespace.ToDisplayString() == "SqlQueryBuilderAot.Interfaces";
+        && method.ContainingNamespace.ToDisplayString().StartsWith("SqlQueryBuilderAot.Interfaces.Builders.", StringComparison.Ordinal);
 
     /// <summary>Gets or sets the IsExpressionParameter value.</summary>
     /// <param name="type">The type value.</param>

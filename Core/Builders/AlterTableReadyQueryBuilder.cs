@@ -2,9 +2,11 @@
 
 namespace SqlQueryBuilderAot.Builders;
 
-using SqlQueryBuilderAot.Interfaces;
+using SqlQueryBuilderAot.Interfaces.Builders.Schema;
+using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.States;
-using SqlQueryBuilderAot.Utilities;
+using SqlQueryBuilderAot.States.Schema;
+using SqlQueryBuilderAot.Utilities.Schema;
 
 /// <summary>Builds an immutable schema operation.</summary>
 /// <param name="context">The shared dialect and caches.</param>
