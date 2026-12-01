@@ -56,11 +56,10 @@ public sealed partial class QueryAnalyzer
             }
         }
 
-        if (error is null && name == "AutoIncrement" && TryColumns(invocation, out var generated)
-            && BuilderCalls(invocation).Skip(1).Any(call => call.TargetMethod.Name == "AutoIncrement"
-                && TryColumns(call, out var previous) && generated.Length == 1 && previous.Length == 1 && generated[0] != previous[0]))
+        if (error is null && name == "AutoIncrement"
+            && BuilderCalls(invocation).Skip(1).Any(call => call.TargetMethod.Name == "AutoIncrement"))
         {
-            error = "Only one auto-increment column is supported";
+            error = "Auto-increment can only be specified once per table";
         }
 
         var calls = BuilderCalls(invocation).ToArray();

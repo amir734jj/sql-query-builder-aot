@@ -67,6 +67,7 @@ internal partial class TypedSelectQueryBuilder<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure)
     {
+        this.builder.ValidateSourceNotSpecified();
         var source = SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, this.context));
         this.builder.SetSource(source, this.GetAlias<T>());
         return this;

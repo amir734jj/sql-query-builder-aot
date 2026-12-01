@@ -7,7 +7,7 @@ using SqlQueryBuilderAot.Interfaces.Output;
 /// <summary>Starts a DROP TABLE statement.</summary>
 public interface IDropTableQueryBuilder
 {
-    /// <summary>Selects the table to drop.</summary>
+    /// <summary>Selects the table to drop once per statement.</summary>
     /// <param name="table">The literal table name.</param>
     /// <param name="schema">The optional literal schema name.</param>
     /// <returns>The DROP TABLE builder.</returns>

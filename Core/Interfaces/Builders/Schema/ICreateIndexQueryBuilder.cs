@@ -10,7 +10,7 @@ using SqlQueryBuilderAot.Interfaces.Output;
 /// <summary>Defines an index using literal table and column names.</summary>
 public interface ICreateIndexQueryBuilder
 {
-    /// <summary>Specifies the indexed table and optional schema.</summary>
+    /// <summary>Specifies the indexed table and optional schema once per statement.</summary>
     /// <param name="table">The literal table name.</param>
     /// <param name="schema">The optional literal schema name.</param>
     /// <returns>The index builder.</returns>

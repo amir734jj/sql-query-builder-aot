@@ -38,6 +38,11 @@ internal sealed class DropTableQueryBuilder(QueryBuilderContext context) : IDrop
     /// <returns>The DROP TABLE builder.</returns>
     internal IDropTableReadyQueryBuilder Table(TableName table)
     {
+        if (this.table is not null)
+        {
+            throw new InvalidOperationException("The table can only be specified once per query.");
+        }
+
         this.table = table;
         return this;
     }

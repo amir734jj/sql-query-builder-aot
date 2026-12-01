@@ -506,7 +506,7 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(table.AddConstraint("ck", "Data", WhereOperator.Between, lower, upper).Build().Sql).IsNotEqualTo(snapshot.Sql);
     }
 
-    /// <summary>Checks omitted/default NULL, replacement defaults, key kinds, and referenced tables have independent SQL shapes.</summary>
+    /// <summary>Checks omitted/default NULL, branched defaults, key kinds, and referenced tables have independent SQL shapes.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task DefaultAndConstraintChangesCannotReuseStaleSql()
@@ -519,7 +519,9 @@ public sealed class AlterTableQueryBuilderTests
         await Assert.That(nullDefault.Sql).IsNotEqualTo(plain.Sql);
         await Assert.That(ReferenceEquals(column.Default(DBNull.Value).Build().Sql, nullDefault.Sql)).IsTrue();
         var original = column.Default(7);
-        var changed = original.Default(8);
+        var changed = column.Default(8);
+        await Assert.That(() => original.Default(8)).Throws<InvalidOperationException>();
+        await Assert.That(() => column.Default(null).Default(8)).Throws<InvalidOperationException>();
         await Assert.That(original.Build().Sql).IsEqualTo("ALTER TABLE \"Rows\" ADD COLUMN \"Id\" INTEGER DEFAULT (7)");
         await Assert.That(changed.Build().Sql).IsEqualTo("ALTER TABLE \"Rows\" ADD COLUMN \"Id\" INTEGER DEFAULT (8)");
         await Assert.That(() => original.Default("invalid")).Throws<ArgumentException>();

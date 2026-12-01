@@ -56,6 +56,11 @@ internal sealed class DropIndexQueryBuilder : IDropIndexQueryBuilder
     /// <returns>The DROP INDEX builder.</returns>
     internal DropIndexQueryBuilder Table(TableName table)
     {
+        if (this.table is not null)
+        {
+            throw new InvalidOperationException("The index table can only be specified once per query.");
+        }
+
         this.table = table;
         return this;
     }

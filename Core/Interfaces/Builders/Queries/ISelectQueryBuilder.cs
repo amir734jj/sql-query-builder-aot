@@ -56,7 +56,7 @@ public interface ISelectQueryBuilder
         string? sourceAlias = null);
 
     /// <summary>
-    /// Sets the source table and optional alias, for example <c>FROM "Users" AS "u"</c>.
+    /// Sets the source table and optional alias once, for example <c>FROM "Users" AS "u"</c>.
     /// </summary>
     /// <param name="table">The name of the source table.</param>
     /// <param name="alias">The SQL alias for the source or selected expression.</param>
@@ -64,7 +64,7 @@ public interface ISelectQueryBuilder
     ISelectQueryBuilder From(string table, string? alias = null);
 
     /// <summary>
-    /// Uses a SELECT as the source table, for example <c>FROM (SELECT "Id" FROM "Users") AS "u"</c>.
+    /// Sets the source once using a SELECT, for example <c>FROM (SELECT "Id" FROM "Users") AS "u"</c>.
     /// </summary>
     /// <param name="configure">The callback that configures the nested query or condition group.</param>
     /// <param name="alias">The SQL alias for the source or selected expression.</param>
@@ -226,12 +226,12 @@ public interface ISelectQueryBuilder
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder OrderByDescending(string column);
 
-    /// <summary>Sets the maximum number of returned rows.</summary>
+    /// <summary>Sets the maximum number of returned rows. Can only be specified once per query.</summary>
     /// <param name="count">A non-negative row count.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Limit(int count);
 
-    /// <summary>Sets the number of rows to skip. Requires a limit before building.</summary>
+    /// <summary>Sets the number of rows to skip. Can only be specified once per query. Requires a limit before building.</summary>
     /// <param name="count">A non-negative row count.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Offset(int count);
@@ -303,7 +303,7 @@ public interface ISelectQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
-    /// Uses a SELECT as the source table. Its output column names must match the outer model's mapped columns.
+    /// Replaces the implicit mapped source once, before joins. Output column names must match the outer model's mapped columns.
     /// </summary>
     /// <param name="configure">The callback that configures the nested query or condition group.</param>
     /// <typeparam name="TInner">The inner query model type.</typeparam>
@@ -677,12 +677,12 @@ public interface ISelectQueryBuilder<
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrderByDescending<TValue>(Expression<Func<T, TValue>> property);
 
-    /// <summary>Sets the maximum number of returned rows.</summary>
+    /// <summary>Sets the maximum number of returned rows. Can only be specified once per query.</summary>
     /// <param name="count">A non-negative row count.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Limit(int count);
 
-    /// <summary>Sets the number of rows to skip. Requires a limit before building.</summary>
+    /// <summary>Sets the number of rows to skip. Can only be specified once per query. Requires a limit before building.</summary>
     /// <param name="count">A non-negative row count.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Offset(int count);

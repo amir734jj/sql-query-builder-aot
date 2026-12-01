@@ -16,6 +16,21 @@ using SqlQueryBuilderAot.Interfaces.Output;
 
 public sealed partial class SqlQueryBuilderTests
 {
+    /// <summary>Checks saved initial stages cannot retarget configured UPDATE and DELETE statements.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task SingleUseWriteTargetsRejectSavedStageReplacement()
+    {
+        var update = Queries.CreateUpdate();
+        var configuredUpdate = update.Table("Users").Set("Name", "Ada").AllowAllRows();
+        var delete = Queries.CreateDelete();
+        var configuredDelete = delete.From("Users").AllowAllRows();
+        await Assert.That(() => update.Table("Other")).Throws<InvalidOperationException>();
+        await Assert.That(() => delete.From("Other")).Throws<InvalidOperationException>();
+        await Assert.That(configuredUpdate.Build().Sql).IsEqualTo("UPDATE \"Users\" SET \"Name\" = @p0");
+        await Assert.That(configuredDelete.Build().Sql).IsEqualTo("DELETE FROM \"Users\"");
+    }
+
     /// <summary>Checks mapped and string multi-row upserts, explicit values, RETURNING, previews, and cached rebinding.</summary>
     /// <param name="cached">Whether to cache SQL shapes.</param>
     /// <returns>A task representing the asynchronous test.</returns>

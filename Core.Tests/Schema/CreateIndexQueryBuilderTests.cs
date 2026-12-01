@@ -14,6 +14,16 @@ using SqlQueryBuilderAot.Interfaces.Dialects;
 /// <summary>Checks CREATE INDEX rendering and execution.</summary>
 public sealed class CreateIndexQueryBuilderTests
 {
+    /// <summary>Checks repeated targets cannot redirect an index definition.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task SingleUseIndexTargetRejectsReplacement()
+    {
+        var builder = new SqlQueryBuilder(new SqliteDialect()).CreateIndex("ix").Table("Rows").Column("Id");
+        await Assert.That(() => builder.Table("Other")).Throws<InvalidOperationException>();
+        await Assert.That(builder.Build().Sql).IsEqualTo("CREATE INDEX \"ix\" ON \"Rows\" (\"Id\" ASC)");
+    }
+
     /// <summary>Renders mapped and literal names across supported dialects and caches.</summary>
     /// <param name="database">The dialect.</param>
     /// <param name="cached">Whether SQL caching is enabled.</param>

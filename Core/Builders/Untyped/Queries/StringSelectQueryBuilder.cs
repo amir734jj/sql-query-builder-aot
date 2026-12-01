@@ -48,6 +48,8 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
     private QueryState? source;
 
+    private bool sourceSpecified;
+
     private int? limit;
 
     private int? offset;
@@ -112,12 +114,8 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     /// <inheritdoc />
     public ISelectQueryBuilder From(string table, string? alias = null)
     {
-        if (this.joins.Count > 0)
-        {
-            throw new InvalidOperationException("The source cannot be changed after adding joins.");
-        }
-
         this.SetTable(new TableName(table), alias);
+        this.sourceSpecified = true;
         this.forceAlias = alias is not null;
         return this;
     }
@@ -126,11 +124,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     public ISelectQueryBuilder FromSubquery(Action<ISelectQueryBuilder> configure, string alias)
     {
         Guard.NotNullOrWhiteSpace(alias);
-        if (this.joins.Count > 0)
-        {
-            throw new InvalidOperationException("The source cannot be changed after adding joins.");
-        }
-
+        this.ValidateSourceNotSpecified();
         this.SetSource(SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, this.context)), alias);
         return this;
     }
@@ -350,6 +344,11 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     public ISelectQueryBuilder Limit(int count)
     {
         Guard.NotNegative(count);
+        if (this.limit.HasValue)
+        {
+            throw new InvalidOperationException("LIMIT can only be specified once per query.");
+        }
+
         this.limit = count;
         return this;
     }
@@ -358,6 +357,11 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     public ISelectQueryBuilder Offset(int count)
     {
         Guard.NotNegative(count);
+        if (this.offset.HasValue)
+        {
+            throw new InvalidOperationException("OFFSET can only be specified once per query.");
+        }
+
         this.offset = count;
         return this;
     }
@@ -487,6 +491,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             Guard.NotNullOrWhiteSpace(alias);
         }
 
+        this.ValidateSourceNotSpecified();
         this.table = table;
         this.alias = alias;
         this.source = null;
@@ -499,10 +504,26 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     /// <param name="alias">The SQL alias, if any.</param>
     internal void SetSource(QueryState source, string alias)
     {
+        this.ValidateSourceNotSpecified();
         this.table = new TableName(alias);
         this.alias = alias;
         this.source = source;
+        this.sourceSpecified = true;
         this.forceAlias = true;
+    }
+
+    /// <summary>Rejects replacement of an explicit source or a source with joins.</summary>
+    internal void ValidateSourceNotSpecified()
+    {
+        if (this.joins.Count > 0)
+        {
+            throw new InvalidOperationException("The source cannot be changed after adding joins.");
+        }
+
+        if (this.sourceSpecified)
+        {
+            throw new InvalidOperationException("The source can only be specified once per query.");
+        }
     }
 
     /// <summary>

@@ -13,6 +13,24 @@ using SqlQueryBuilderAot.Interfaces.Dialects;
 /// <summary>Checks DROP TABLE and DROP INDEX statements.</summary>
 public sealed class DropSchemaQueryBuilderTests
 {
+    /// <summary>Checks literal and mapped DROP targets cannot be replaced.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task SingleUseDropTargetsRejectReplacement()
+    {
+        var factory = new SqlQueryBuilder(new MySqlDialect());
+        var table = factory.CreateDropTable();
+        var configuredTable = table.Table("Rows");
+        await Assert.That(() => table.Table("Other")).Throws<InvalidOperationException>();
+        await Assert.That(configuredTable.Build().Sql).IsEqualTo("DROP TABLE `Rows`");
+        var index = factory.CreateDropIndex("ix").Table("Rows");
+        await Assert.That(() => index.Table("Other")).Throws<InvalidOperationException>();
+        await Assert.That(index.Build().Sql).IsEqualTo("DROP INDEX `ix` ON `Rows`");
+        var mapped = factory.CreateDropIndex<DropRow>("ix", table: "Chosen", schema: "custom");
+        await Assert.That(() => mapped.Table("Other")).Throws<InvalidOperationException>();
+        await Assert.That(mapped.Build().Sql).IsEqualTo("DROP INDEX `ix` ON `custom`.`Chosen`");
+    }
+
     /// <summary>Checks dialect syntax, mappings, identifier quoting, and caching.</summary>
     /// <param name="database">The dialect.</param>
     /// <param name="cached">Whether caching is enabled.</param>

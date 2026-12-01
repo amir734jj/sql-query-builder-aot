@@ -88,6 +88,11 @@ internal sealed class StringCreateIndexQueryBuilder : ICreateIndexQueryBuilder
     /// <returns>The index builder.</returns>
     internal StringCreateIndexQueryBuilder Table(TableName table)
     {
+        if (this.state.Table is not null)
+        {
+            throw new InvalidOperationException("The index table can only be specified once per query.");
+        }
+
         this.state.Table = table;
         return this;
     }

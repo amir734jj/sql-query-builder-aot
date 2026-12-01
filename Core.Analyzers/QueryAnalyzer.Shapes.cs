@@ -17,9 +17,42 @@ public sealed partial class QueryAnalyzer
         var family = invocation.TargetMethod.ContainingType.Name;
         var database = KnownDialect(context, invocation);
         string? error = null;
-        if (name is "From" or "FromSubquery" && calls.Skip(1).Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery"))
+        if (name is "Limit" or "Offset"
+            && calls.Skip(1)
+                .TakeWhile(call => call.TargetMethod.Name != "Select" || Argument(call, "projection") is null)
+                .Any(call => call.TargetMethod.Name == name))
+        {
+            error = $"{name.ToUpperInvariant()} can only be specified once per query";
+        }
+        else if (name is "From" or "FromSubquery" && calls.Skip(1).Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery"))
         {
             error = "The source cannot be changed after adding joins";
+        }
+        else if (name is "From" or "FromSubquery"
+            && calls.Skip(1).Any(call => call.TargetMethod.Name is "From" or "FromSubquery"))
+        {
+            error = "The source can only be specified once per query";
+        }
+        else if (name == "Table" && family != "IAlterTableQueryBuilder"
+            && (calls.Skip(1).Any(call => call.TargetMethod.Name == "Table")
+                || (complete && root.TargetMethod.IsGenericMethod)))
+        {
+            error = "The table can only be specified once per query";
+        }
+        else if (name == "PrimaryKey" && calls.Skip(1).Any(call => call.TargetMethod.Name == "PrimaryKey"))
+        {
+            error = "The primary key can only be specified once per table";
+        }
+        else if (name == "Default"
+            && ((family.StartsWith("ICreateTable", StringComparison.Ordinal)
+                    && TryColumns(invocation, out var defaultColumns)
+                    && calls.Skip(1).Any(call => call.TargetMethod.Name == "Default"
+                        && TryColumns(call, out var previousColumns)
+                        && defaultColumns.SequenceEqual(previousColumns, StringComparer.Ordinal)))
+                || (family == "IAlterTableColumnQueryBuilder"
+                    && calls.Skip(1).Any(call => call.TargetMethod.Name == "Default"))))
+        {
+            error = "A default can only be specified once per column";
         }
         else if (name == "Select" && Argument(invocation, "projection") is not null
             && calls.Skip(1).Any(call => call.TargetMethod.Name is "Select" or "SelectColumn" or "SelectSubquery" or "SelectJsonText"))

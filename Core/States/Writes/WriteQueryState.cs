@@ -68,6 +68,11 @@ internal sealed class WriteQueryState
     /// <param name="table">The table mapping.</param>
     internal void SetTable(TableName table)
     {
+        if (this.table is not null)
+        {
+            throw new InvalidOperationException("The write table can only be specified once per query.");
+        }
+
         this.table = table;
     }
 

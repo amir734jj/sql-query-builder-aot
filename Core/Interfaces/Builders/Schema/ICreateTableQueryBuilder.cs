@@ -14,7 +14,7 @@ using SqlQueryBuilderAot.Interfaces.Output;
 public interface ICreateTableQueryBuilder
 {
     /// <summary>
-    /// Specifies the table to create.
+    /// Specifies the table to create once per statement.
     /// </summary>
     /// <param name="table">The name of the table to create.</param>
     /// <returns>A builder for defining columns.</returns>
@@ -81,14 +81,14 @@ public interface ICreateTableReadyQueryBuilder
         int? scale = null);
 
     /// <summary>
-    /// Defines the primary key, for example <c>PRIMARY KEY ("Id")</c>.
+    /// Defines the primary key once per table, for example <c>PRIMARY KEY ("Id")</c>.
     /// </summary>
     /// <param name="columns">The primary-key columns, in key order.</param>
     /// <returns>The table-definition builder.</returns>
     ICreateTableReadyQueryBuilder PrimaryKey(params string[] columns);
 
     /// <summary>
-    /// Marks a primary-key column as database-generated using the dialect's syntax.
+    /// Marks one primary-key column as database-generated. Can only be specified once per table.
     /// </summary>
     /// <param name="column">The primary-key column to generate.</param>
     /// <returns>The table-definition builder.</returns>
@@ -102,7 +102,7 @@ public interface ICreateTableReadyQueryBuilder
     ICreateTableReadyQueryBuilder Unique(params string[] columns);
 
     /// <summary>
-    /// Sets a column default, for example <c>DEFAULT (0)</c>.
+    /// Sets a column default once per column, for example <c>DEFAULT (0)</c>.
     /// </summary>
     /// <param name="column">The column whose default is set.</param>
     /// <param name="value">The default value.</param>
@@ -159,14 +159,14 @@ public interface ICreateTableQueryBuilder<
         int? scale = null);
 
     /// <summary>
-    /// Defines the primary key from mapped properties.
+    /// Defines the primary key from mapped properties once per table.
     /// </summary>
     /// <param name="properties">The primary-key properties, in key order.</param>
     /// <returns>The typed table-definition builder.</returns>
     ICreateTableQueryBuilder<T> PrimaryKey(params Expression<Func<T, object?>>[] properties);
 
     /// <summary>
-    /// Marks a primary-key property as database-generated using the dialect's syntax.
+    /// Marks one primary-key property as database-generated. Can only be specified once per table.
     /// </summary>
     /// <typeparam name="TValue">The selected property's type.</typeparam>
     /// <param name="property">Selects the primary-key property to generate.</param>
@@ -181,7 +181,7 @@ public interface ICreateTableQueryBuilder<
     ICreateTableQueryBuilder<T> Unique(params Expression<Func<T, object?>>[] properties);
 
     /// <summary>
-    /// Sets a property column's default, for example <c>DEFAULT (0)</c>.
+    /// Sets a property column's default once per column, for example <c>DEFAULT (0)</c>.
     /// </summary>
     /// <typeparam name="TValue">The selected property's type.</typeparam>
     /// <param name="property">Selects the property whose column default is set.</param>

@@ -7,8 +7,8 @@ using SqlQueryBuilderAot.Interfaces.Output;
 /// <summary>Builds a DROP INDEX statement.</summary>
 public interface IDropIndexQueryBuilder
 {
-    /// <summary>Specifies the indexed table. MySQL and MariaDB require it.</summary>
-    /// <remarks>SQLite and PostgreSQL use only its schema; they do not verify the index belongs to the table.</remarks>
+    /// <summary>Specifies the indexed table once per statement. MySQL and MariaDB require it.</summary>
+    /// <remarks>Typed factories already set the table. SQLite and PostgreSQL use only its schema; they do not verify index ownership.</remarks>
     /// <param name="table">The literal table name.</param>
     /// <param name="schema">The optional literal schema name.</param>
     /// <returns>The DROP INDEX builder.</returns>

@@ -27,6 +27,11 @@ internal sealed class AlterTableReadyQueryBuilder(QueryBuilderContext context, A
             DefaultValue = value is byte[] bytes ? bytes.ToArray() : value,
         };
         ColumnDefinitionValidator.ValidateDefault(column, primaryKey: false);
+        if (change.Column.HasDefault)
+        {
+            throw new InvalidOperationException("A default can only be specified once per column.");
+        }
+
         return new AlterTableReadyQueryBuilder(context, state with { Action = change with { Column = column } });
     }
 

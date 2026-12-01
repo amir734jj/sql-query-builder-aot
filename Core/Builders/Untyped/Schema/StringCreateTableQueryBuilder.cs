@@ -89,7 +89,13 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     /// <returns>The operation result.</returns>
     public ICreateTableReadyQueryBuilder PrimaryKey(params string[] columns)
     {
-        this.state.PrimaryKey = ConstraintColumns.Validate(columns);
+        var names = ConstraintColumns.Validate(columns);
+        if (this.state.PrimaryKey.Length > 0)
+        {
+            throw new InvalidOperationException("The primary key can only be specified once per table.");
+        }
+
+        this.state.PrimaryKey = names;
         return this;
     }
 
@@ -99,9 +105,9 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     public ICreateTableReadyQueryBuilder AutoIncrement(string column)
     {
         Guard.NotNullOrWhiteSpace(column);
-        if (this.state.GeneratedKey is not null && this.state.GeneratedKey != column)
+        if (this.state.GeneratedKey is not null)
         {
-            throw new InvalidOperationException("Only one auto-increment column is supported.");
+            throw new InvalidOperationException("Auto-increment can only be specified once per table.");
         }
 
         this.state.GeneratedKey = column;
@@ -130,6 +136,11 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
             DefaultValue = value is byte[] bytes ? bytes.ToArray() : value,
         };
         ColumnDefinitionValidator.ValidateDefault(definition, this.state.PrimaryKey.Contains(column));
+        if (this.state.Columns[index].HasDefault)
+        {
+            throw new InvalidOperationException("A default can only be specified once per column.");
+        }
+
         this.state.Columns[index] = definition;
         return this;
     }
@@ -157,6 +168,11 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     /// <returns>The columns builder.</returns>
     internal ICreateTableColumnsQueryBuilder Table(TableName table)
     {
+        if (this.state.Table is not null)
+        {
+            throw new InvalidOperationException("The table can only be specified once per query.");
+        }
+
         this.state.Table = table;
         return this;
     }

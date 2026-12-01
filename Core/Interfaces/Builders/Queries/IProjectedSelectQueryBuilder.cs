@@ -96,12 +96,12 @@ public interface IProjectedSelectQueryBuilder<T>
     /// <returns>The projected query builder.</returns>
     IProjectedSelectQueryBuilder<T> OrderByDescending<TValue>(Expression<Func<T, TValue>> property);
 
-    /// <summary>Sets the maximum number of returned projected rows.</summary>
+    /// <summary>Sets the maximum number of returned projected rows. Can only be specified once per query.</summary>
     /// <param name="count">A non-negative row count.</param>
     /// <returns>The projected query builder.</returns>
     IProjectedSelectQueryBuilder<T> Limit(int count);
 
-    /// <summary>Sets the number of projected rows to skip. Requires a limit before building.</summary>
+    /// <summary>Sets the number of projected rows to skip. Can only be specified once per query. Requires a limit before building.</summary>
     /// <param name="count">A non-negative row count.</param>
     /// <returns>The projected query builder.</returns>
     IProjectedSelectQueryBuilder<T> Offset(int count);

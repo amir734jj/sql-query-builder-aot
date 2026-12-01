@@ -20,6 +20,31 @@ public sealed class CreateTableQueryBuilderTests
     private static readonly SqlQueryBuilder Queries =
         new(new SqliteDialect());
 
+    /// <summary>Checks targets, keys, generated columns, and defaults reject replacement without mutation.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task SingleUseTableSettingsRejectReplacement()
+    {
+        var initial = Queries.CreateTable();
+        var table = initial.Table("Rows").Column("Id", ColumnType.Integer).Column("Other", ColumnType.Integer)
+            .PrimaryKey("Id").AutoIncrement("Id").Default("Other", null);
+        var original = table.Build().Sql;
+        await Assert.That(() => initial.Table("Changed")).Throws<InvalidOperationException>();
+        await Assert.That(() => table.PrimaryKey("Other")).Throws<InvalidOperationException>();
+        await Assert.That(() => table.AutoIncrement("Id")).Throws<InvalidOperationException>();
+        await Assert.That(() => table.Default("Other", 1)).Throws<InvalidOperationException>();
+        await Assert.That(table.Build().Sql).IsEqualTo(original);
+
+        var typed = Queries.CreateTable<ChildRow>()
+            .Column(row => row.Id, ColumnType.Integer).Column(row => row.ParentId, ColumnType.Integer)
+            .PrimaryKey(row => row.Id).AutoIncrement(row => row.Id).Default(row => row.ParentId, (int?)null);
+        var typedOriginal = typed.Build().Sql;
+        await Assert.That(() => typed.PrimaryKey(row => row.ParentId)).Throws<InvalidOperationException>();
+        await Assert.That(() => typed.AutoIncrement(row => row.Id)).Throws<InvalidOperationException>();
+        await Assert.That(() => typed.Default(row => row.ParentId, (int?)1)).Throws<InvalidOperationException>();
+        await Assert.That(typed.Build().Sql).IsEqualTo(typedOriginal);
+    }
+
     /// <summary>Checks that table definitions do not infer columns or model attributes.</summary>
     /// <returns>The operation result.</returns>
     [Test]
@@ -330,7 +355,8 @@ public sealed class CreateTableQueryBuilderTests
         await Assert.That(() => builder.ForeignKey(["Id"], "Parents", "A", "B")).Throws<ArgumentException>();
         await Assert.That(() => builder.Default("Id", "not an integer")).Throws<ArgumentException>();
         await Assert.That(builder.Build().Sql).IsEqualTo("CREATE TABLE \"Rows\" (\"Id\" INTEGER)");
-        await Assert.That(() => builder.PrimaryKey("Missing").Build()).Throws<ArgumentException>();
+        await Assert.That(() => Queries.CreateTable().Table("Rows").Column("Id", ColumnType.Integer)
+            .PrimaryKey("Missing").Build()).Throws<ArgumentException>();
         builder.PrimaryKey("Id");
         await Assert.That(() => builder.Default("Id", null)).Throws<ArgumentException>();
         await Assert.That(() => builder.Default("Id", long.MaxValue)).Throws<ArgumentException>();

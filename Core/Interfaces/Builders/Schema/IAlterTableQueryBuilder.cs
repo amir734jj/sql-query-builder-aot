@@ -119,7 +119,7 @@ public interface IAlterTableReadyQueryBuilder
 /// <summary>Configures a literal default for an added or changed column.</summary>
 public interface IAlterTableColumnQueryBuilder : IAlterTableReadyQueryBuilder
 {
-    /// <summary>Sets a compatible literal default, returning a new definition without modifying this builder.</summary>
+    /// <summary>Sets a compatible literal default once per definition, returning a new builder without modifying this one.</summary>
     /// <param name="value">The default value.</param>
     /// <returns>A new column-definition builder.</returns>
     IAlterTableColumnQueryBuilder Default(object? value);

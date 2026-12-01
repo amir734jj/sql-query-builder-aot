@@ -485,8 +485,11 @@ public sealed class QueryAnalyzerTests
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate().Set(x => x.Name, \"Ada\").Build()")]
     [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).Build()")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Offset(1).Limit(2).Build()")]
-    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Default(\"Id\", null).Default(\"Id\", 1).PrimaryKey(\"Id\").Build()")]
-    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Missing\").PrimaryKey(\"Id\").Build()")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Default(\"Id\", 1).PrimaryKey(\"Id\").Build()")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Id\").Build()")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Column(\"Other\", ColumnType.Integer).Default(\"Id\", null).Default(\"Other\", 1).Build()")]
+    [Arguments("q.CreateSelect<User>().FromSubquery<User>(s => s.Select([x => x.Id])).Select([x => x.Id]).Build()")]
+    [Arguments("q.CreateTable<User>().Column(x => x.Id, ColumnType.Integer).Column(x => x.Name, ColumnType.Text).Default(x => x.Id, 0).Default(x => x.Name, \"Ada\").Build()")]
     [Arguments("q.CreateUpdate<User>().SetJson(x => x.Name, \"{}\").SetJsonPath(x => x.Name, \"$.name\", \"\\\"Ada\\\"\").AllowAllRows().Build()")]
     [Arguments("new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateAlterTable().Table(\"Rows\").AddColumn(\"Id\", ColumnType.Integer, nullable: false).Default(1).Build()")]
     [Arguments("new SqlQueryBuilder(new SqliteDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateAlterTable().Table(\"Rows\").SetNullable(\"Id\", true).Build()")]
@@ -498,7 +501,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Join<User, Department>(JoinType.Left, (a, b) => a.Id == b.Id).Where<Department, int>(x => x.Id, WhereOperator.Equal, 1).OrderBy<Department, int>(x => x.Id).Select<Department>([x => x.Id]).Build()")]
     [Arguments("q.CreateSelect<User>().Select<Department>([x => x.Id]).Join<User, Department>(JoinType.Left, (a, b) => a.Id == b.Id).Build()")]
     [Arguments("q.CreateSelect<User>().JoinSubquery<User, Department>(JoinType.Left, s => s.Select([x => x.Id]), (a, b) => a.Id == b.Id).Select<Department>([x => x.Id]).Build()")]
-    [Arguments("q.CreateDropIndex<User>(\"ix\", schema: \"one\").Table(\"Rows\", \"two\").Build()")]
+    [Arguments("q.CreateDropIndex<User>(\"ix\", table: \"Rows\", schema: \"two\").Build()")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name, WhereOperator.NotEqual, DBNull.Value)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNull, DBNull.Value)")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id, WhereOperator.IsNotNull, DBNull.Value)")]
@@ -545,6 +548,65 @@ public sealed class QueryAnalyzerTests
     {
         var diagnostics = await Analyze(query);
         await Assert.That(diagnostics.Length).IsEqualTo(0);
+    }
+
+    /// <summary>Rejects repeated source, target, key, and default configuration.</summary>
+    /// <param name="query">The invalid fluent expression.</param>
+    /// <param name="expectedId">The expected compile-time error.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect().From(\"Users\").From(\"Other\")", "SQLAOT010")]
+    [Arguments("q.CreateSelect().From(\"Users\").FromSubquery(s => s.Select(\"Id\").From(\"Other\"), \"page\")", "SQLAOT010")]
+    [Arguments("q.CreateSelect().FromSubquery(s => s.Select(\"Id\").From(\"Users\"), \"page\").From(\"Other\")", "SQLAOT010")]
+    [Arguments("q.CreateSelect().FromSubquery(s => s.Select(\"Id\").From(\"Users\"), \"page\").FromSubquery(s => s.Select(\"Id\").From(\"Other\"), \"other\")", "SQLAOT010")]
+    [Arguments("q.CreateSelect<User>().FromSubquery<User>(s => s.Select([x => x.Id])).FromSubquery<User>(s => s.Select([x => x.Id]))", "SQLAOT010")]
+    [Arguments("q.CreateIndex(\"ix\").Table(\"Rows\").Table(\"Other\")", "SQLAOT010")]
+    [Arguments("q.CreateDropIndex(\"ix\").Table(\"Rows\").Table(\"Rows\")", "SQLAOT010")]
+    [Arguments("q.CreateDropIndex<User>(\"ix\").Table(\"Other\")", "SQLAOT010")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Id\").PrimaryKey(\"Other\")", "SQLAOT010")]
+    [Arguments("q.CreateTable<User>().PrimaryKey(x => x.Id).PrimaryKey(x => x.Id)", "SQLAOT010")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Default(\"Id\", null).Default(\"Id\", 1)", "SQLAOT010")]
+    [Arguments("q.CreateTable<User>().Column(x => x.Name, ColumnType.Text).Default(x => x.Name, \"Ada\").Default(x => x.DisplayName, \"Grace\")", "SQLAOT010")]
+    [Arguments("q.CreateAlterTable().Table(\"Rows\").AddColumn(\"Id\", ColumnType.Integer).Default(null).Default(1)", "SQLAOT010")]
+    [Arguments("q.CreateAlterTable<User>().AddColumn(x => x.Id, ColumnType.Integer).Default(0).Default(1)", "SQLAOT010")]
+    [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).AutoIncrement(\"Id\").AutoIncrement(\"Id\")", "SQLAOT012")]
+    [Arguments("q.CreateTable<User>().AutoIncrement(x => x.Id).AutoIncrement(x => x.Id)", "SQLAOT012")]
+    public async Task SingleUseSettingsReportCompileTimeErrors(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Id).IsEqualTo(expectedId);
+        await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
+    }
+
+    /// <summary>Checks pagination is assigned once per query, independently of nested queries.</summary>
+    /// <param name="query">The pagination expression.</param>
+    /// <param name="clause">The repeated clause, or an empty string for valid pagination.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect().Limit(0).Limit(0)", "LIMIT")]
+    [Arguments("q.CreateSelect().Offset(5).Limit(20).Offset(2)", "OFFSET")]
+    [Arguments("q.CreateSelect<User>().Limit(5).Limit(2)", "LIMIT")]
+    [Arguments("q.CreateSelect<User>().Offset(0).Offset(0)", "OFFSET")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { x.Id }).Limit(5).Limit(2)", "LIMIT")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { x.Id }).Offset(5).Limit(20).Offset(2)", "OFFSET")]
+    [Arguments("var builder = q.CreateSelect<User>(); builder.Offset(5).Offset(2)", "OFFSET")]
+    [Arguments("q.CreateSelect<User>().Limit(10).Offset(5).Select(x => new { x.Id }).Limit(2).Offset(1).Build()", "")]
+    [Arguments("q.CreateSelect().FromSubquery(s => s.From(\"Users\").Select(\"Id\").Limit(10).Offset(5), \"page\").Select(\"Id\").Limit(2).Offset(1).Build()", "")]
+    public async Task PaginationRejectsRepeatedClauses(string query, string clause)
+    {
+        var diagnostics = await Analyze(query);
+        if (clause.Length == 0)
+        {
+            await Assert.That(diagnostics.Length).IsEqualTo(0);
+        }
+        else
+        {
+            await Assert.That(diagnostics.Length).IsEqualTo(1);
+            await Assert.That(diagnostics[0].Id).IsEqualTo("SQLAOT010");
+            await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
+            await Assert.That(diagnostics[0].GetMessage()).IsEqualTo($"{clause} can only be specified once per query");
+        }
     }
 
     /// <summary>Checks staged interfaces reject incomplete statements without relying on analyzers.</summary>

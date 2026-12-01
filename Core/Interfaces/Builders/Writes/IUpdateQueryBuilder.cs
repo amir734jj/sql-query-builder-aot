@@ -15,7 +15,7 @@ using SqlQueryBuilderAot.Interfaces.Output;
 public interface IUpdateQueryBuilder
 {
     /// <summary>
-    /// Specifies the table to update.
+    /// Specifies the table to update once per statement.
     /// </summary>
     /// <param name="table">The table to update.</param>
     /// <returns>A builder for specifying the first assignment.</returns>

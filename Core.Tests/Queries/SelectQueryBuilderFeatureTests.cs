@@ -17,6 +17,55 @@ using SqlQueryBuilderAot.Interfaces.Output;
 
 public sealed partial class SqlQueryBuilderTests
 {
+    /// <summary>Checks table and derived sources cannot overwrite one another or run duplicate callbacks.</summary>
+    /// <param name="derived">Whether the first source is a subquery.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SingleUseSelectSourceRejectsReplacement(bool derived)
+    {
+        var builder = Queries.CreateSelect().Select("Id");
+        if (derived)
+        {
+            builder.FromSubquery(sub => sub.Select("Id").From("Users"), "page");
+        }
+        else
+        {
+            builder.From("Users");
+        }
+
+        var original = builder.Build().Sql;
+        var callbacks = 0;
+        Action<ISelectQueryBuilder> configure = sub =>
+        {
+            callbacks++;
+            sub.Select("Id").From("Other");
+        };
+        await Assert.That(() => builder.From("Other")).Throws<InvalidOperationException>();
+        await Assert.That(() => builder.FromSubquery(configure, "other")).Throws<InvalidOperationException>();
+        await Assert.That(callbacks).IsEqualTo(0);
+        await Assert.That(builder.Build().Sql).IsEqualTo(original);
+    }
+
+    /// <summary>Checks the mapped source may become a derived source once, but not after joins.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task SingleUseTypedSelectSourcePreservesMappedInitialization()
+    {
+        var builder = Queries.CreateSelect<UserRow>()
+            .FromSubquery<UserRow>(sub => sub.Select([row => row.Id]))
+            .Select([row => row.Id]);
+        var original = builder.Build().Sql;
+        await Assert.That(() => builder.FromSubquery<UserRow>(sub => sub.Select([row => row.Id])))
+            .Throws<InvalidOperationException>();
+        await Assert.That(builder.Build().Sql).IsEqualTo(original);
+        var joined = Queries.CreateSelect<UserRow>();
+        joined.Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id);
+        await Assert.That(() => joined.FromSubquery<UserRow>(sub => sub.Select([row => row.Id])))
+            .Throws<InvalidOperationException>();
+    }
+
     /// <summary>Executes expanded predicates, including SQL null and literal string semantics.</summary>
     /// <param name="cached">Whether query templates are cached.</param>
     /// <returns>A task representing the asynchronous test.</returns>
@@ -924,7 +973,7 @@ public sealed partial class SqlQueryBuilderTests
                     """.ReplaceLineEndings(Environment.NewLine));
             }
 
-            var limitOnly = factory.CreateSelect().Select("Id").From("Users").Limit(10).Limit(5).Build();
+            var limitOnly = factory.CreateSelect().Select("Id").From("Users").Limit(5).Build();
             await Assert.That(limitOnly.Sql).IsEqualTo($"SELECT {id} FROM {table} LIMIT @p0");
             await Assert.That(limitOnly.Parameters.Count).IsEqualTo(1);
             await Assert.That(limitOnly.Parameters[0].Value).IsEqualTo(5);
@@ -993,6 +1042,56 @@ public sealed partial class SqlQueryBuilderTests
             await Assert.That(query.Parameters[2].Value).IsEqualTo(25);
             await Assert.That(query.Parameters[3].Value).IsEqualTo(2);
         }
+    }
+
+    /// <summary>Checks repeated pagination is rejected without changing the original page.</summary>
+    /// <param name="cached">Whether to use SQL caching.</param>
+    /// <param name="count">The initial count, including zero.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false, 0)]
+    [Arguments(true, 0)]
+    [Arguments(false, 5)]
+    [Arguments(true, 5)]
+    public async Task PaginationRejectsRepeatedCounts(bool cached, int count)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache);
+        var untyped = factory.CreateSelect().Select("Id").From("Users");
+        var typed = factory.CreateSelect<UserRow>().Select([row => row.Id]);
+        var projected = factory.CreateSelect<UserRow>().Select(row => new { row.Id });
+        foreach (var builder in new (Action<int> Limit, Action<int> Offset, Func<IBuiltQuery> Build)[]
+        {
+            (value => untyped.Limit(value), value => untyped.Offset(value), () => untyped.Build()),
+            (value => typed.Limit(value), value => typed.Offset(value), () => typed.Build()),
+            (value => projected.Limit(value), value => projected.Offset(value), () => projected.Build()),
+        })
+        {
+            builder.Limit(count);
+            builder.Offset(count);
+            await Assert.That(() => builder.Limit(count)).Throws<InvalidOperationException>()
+                .WithMessage("LIMIT can only be specified once per query.");
+            await Assert.That(() => builder.Limit(count + 1)).Throws<InvalidOperationException>()
+                .WithMessage("LIMIT can only be specified once per query.");
+            await Assert.That(() => builder.Offset(count)).Throws<InvalidOperationException>()
+                .WithMessage("OFFSET can only be specified once per query.");
+            await Assert.That(() => builder.Offset(count + 1)).Throws<InvalidOperationException>()
+                .WithMessage("OFFSET can only be specified once per query.");
+            var query = builder.Build();
+            await Assert.That(query.Parameters[0].Value).IsEqualTo(count);
+            await Assert.That(query.Parameters[1].Value).IsEqualTo(count);
+            await Assert.That(builder.Build().Sql).IsEqualTo(query.Sql);
+        }
+    }
+
+    /// <summary>Checks source and projected queries have independent pagination.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task PaginationBeforeAndAfterProjectionIsIndependent()
+    {
+        var query = Queries.CreateSelect<UserRow>().Limit(10).Offset(5)
+            .Select(row => new { row.Id }).Limit(2).Offset(1).Build();
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("10,5,2,1");
     }
 
     /// <summary>Checks invalid pagination is rejected before rendering or using cached SQL.</summary>

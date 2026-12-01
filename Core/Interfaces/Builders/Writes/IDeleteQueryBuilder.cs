@@ -15,7 +15,7 @@ using SqlQueryBuilderAot.Interfaces.Output;
 public interface IDeleteQueryBuilder
 {
     /// <summary>
-    /// Specifies the table to delete rows from.
+    /// Specifies the table to delete rows from once per statement.
     /// </summary>
     /// <param name="table">The table from which rows will be deleted.</param>
     /// <returns>A builder for specifying the rows to delete.</returns>

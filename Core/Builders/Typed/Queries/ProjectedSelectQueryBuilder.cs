@@ -117,6 +117,11 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     public IProjectedSelectQueryBuilder<T> Limit(int count)
     {
         Guard.NotNegative(count);
+        if (this.limit.HasValue)
+        {
+            throw new InvalidOperationException("LIMIT can only be specified once per query.");
+        }
+
         this.limit = count;
         return this;
     }
@@ -125,6 +130,11 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     public IProjectedSelectQueryBuilder<T> Offset(int count)
     {
         Guard.NotNegative(count);
+        if (this.offset.HasValue)
+        {
+            throw new InvalidOperationException("OFFSET can only be specified once per query.");
+        }
+
         this.offset = count;
         return this;
     }

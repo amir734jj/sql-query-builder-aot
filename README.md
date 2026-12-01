@@ -143,7 +143,10 @@ var page = queryBuilder.CreateSelect<User>()
 - `Offset` requires `Limit` before building, for portability across all supported dialects.
 - MySQL/MariaDB reject `Limit` directly inside an IN/NOT IN subquery. Use a limited
   FROM subquery inside the membership subquery instead.
-- Repeated calls replace the previous count. Use `OrderBy` for predictable pages.
+- `Limit` and `Offset` can each be specified only once per query. Repeated calls
+  throw `InvalidOperationException`; duplicates visible in a fluent chain also produce
+  the `SQLAOT010` compile-time error when the analyzer is enabled.
+- Use `OrderBy` for predictable pages. Create a new builder for each page.
 - Pagination in a subquery applies to that subquery; pagination after a typed projection
   applies to the outer query.
 
@@ -505,6 +508,23 @@ xychart-beta vertical
 </details>
 
 ## Filtering and SELECT features
+
+Single-use settings reject accidental replacement:
+
+- A query's explicit source (`From` or `FromSubquery`) and a statement's target
+  table can each be specified only once. A typed SELECT may replace its implicit
+  mapped source with `FromSubquery` once, before adding joins. For typed index
+  drops, pass table/schema overrides to `CreateDropIndex<T>` rather than `Table`.
+- A CREATE TABLE definition accepts one `PrimaryKey` and one `AutoIncrement`
+  call; supply composite primary-key columns together.
+- `Default` can be specified once per column. For immutable ALTER TABLE builders,
+  separate defaults may branch from an undefaulted column builder, but cannot
+  replace a default on an already-defaulted definition.
+- Violations throw `InvalidOperationException`. The bundled analyzer also reports
+  provable fluent-chain duplicates as compile-time errors.
+- Accumulating calls (`Select`, `Where`, `OrderBy`, `Join`, and assignments to
+  different columns) and idempotent flags (`Distinct`, `IfExists`, `IfNotExists`)
+  remain repeatable. Each nested query has independent settings.
 
 Supported SELECT features:
 
