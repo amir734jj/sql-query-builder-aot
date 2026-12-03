@@ -2056,6 +2056,20 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(() => source.Select(row => new { Value = Math.Abs(row.Id) })).Throws<ArgumentException>();
         await Assert.That(() => source.Select(row => new { Value = (short)row.Id })).Throws<ArgumentException>();
         await Assert.That(() => source.Select(row => new { Value = row.Name == "x" ? 1 : 2 })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = row.Name != "x" ? 1 : 2 })).Throws<ArgumentException>();
+        await Assert.That(() => source.Select(row => new { Value = row.Name == null ? 1 : 2 })).Throws<ArgumentException>();
+
+        Expression<Func<SafeProjectionRow, string?>> name = row => row.Name;
+        foreach (var value in new[] { Expression.Constant("x"), Expression.Constant(null, typeof(string)) })
+        {
+            foreach (var comparison in new[] { Expression.ReferenceEqual(name.Body, value), Expression.ReferenceNotEqual(name.Body, value) })
+            {
+                var selector = Expression.Lambda<Func<SafeProjectionRow, int>>(
+                    Expression.Condition(comparison, Expression.Constant(1), Expression.Constant(2)), name.Parameters);
+                await Assert.That(() => source.Select(selector, "Value")).Throws<ArgumentException>();
+            }
+        }
+
         await Assert.That(source.Select([row => row.Id]).Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"ProjectionValues\"");
     }
 

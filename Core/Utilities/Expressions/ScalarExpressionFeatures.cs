@@ -170,6 +170,8 @@ internal static class ScalarExpressionFeatures
         }
 
         if (expression is BinaryExpression comparison
+            && comparison.Left.Type != typeof(string)
+            && comparison.Right.Type != typeof(string)
             && (comparison.Method is null || comparison.Method.DeclaringType == typeof(decimal)
                 || comparison.Method.DeclaringType == typeof(DateTime) || comparison.Method.DeclaringType == typeof(DateTimeOffset)))
         {
