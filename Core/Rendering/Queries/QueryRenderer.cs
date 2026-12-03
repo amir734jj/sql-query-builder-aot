@@ -140,7 +140,16 @@ internal static class QueryRenderer
                 }
 
                 var expression = query.Columns[index];
-                if (expression.Subquery is { } subquery)
+                if (expression.IsWildcard)
+                {
+                    if (expression.Column?.Alias is { } wildcardAlias)
+                    {
+                        sql.Append(dialect.QuoteIdentifier(wildcardAlias)).Append('.');
+                    }
+
+                    sql.Append('*');
+                }
+                else if (expression.Subquery is { } subquery)
                 {
                     sql.Append('(');
                     AppendQuery(sql, parameters, subquery, dialect);

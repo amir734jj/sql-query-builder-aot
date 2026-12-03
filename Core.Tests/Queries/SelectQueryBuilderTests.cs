@@ -220,6 +220,59 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(query.Parameters[0].Value).IsEqualTo("Ada");
     }
 
+    /// <summary>Checks wildcard projections execute and preserve source qualification.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task WildcardSelectionsExecute()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE Users (Id INTEGER, Name TEXT); INSERT INTO Users VALUES (1, 'Ada');";
+        command.ExecuteNonQuery();
+
+        var all = Queries.CreateSelect().Select("*").From("Users", "u")
+            .Where("Id", WhereOperator.Equal, 1).Build();
+        await Assert.That(all.Sql).IsEqualTo("SELECT * FROM \"Users\" AS \"u\" WHERE \"u\".\"Id\" = @p0");
+        SetQuery(command, all);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.FieldCount).IsEqualTo(2);
+            await Assert.That(reader.GetString(1)).IsEqualTo("Ada");
+        }
+
+        var joined = Queries.CreateSelect().SelectColumn("*", "u").From("Users", "u")
+            .Join(JoinType.Cross, "Users", "other").Build();
+        await Assert.That(joined.Sql).IsEqualTo(
+            "SELECT \"u\".* FROM \"Users\" AS \"u\" CROSS JOIN \"Users\" AS \"other\"");
+        SetQuery(command, joined);
+        await using var joinedReader = await command.ExecuteReaderAsync();
+        await Assert.That(joinedReader.Read()).IsTrue();
+        await Assert.That(joinedReader.FieldCount).IsEqualTo(2);
+    }
+
+    /// <summary>Checks wildcard validation and unknown UNION output sizes.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task WildcardSelectionsRespectQueryShapes()
+    {
+        var builder = Queries.CreateSelect().Select("Id").From("Users");
+        await Assert.That(() => builder.SelectSubquery(sub => sub.Select("*").From("Users"), "Value"))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => builder.WhereInSubquery("Id", sub => sub.Select("*").From("Users")))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => Queries.CreateSelect().Select("Id")
+            .FromSubquery(sub => sub.Select("*").From("Users"), "u")).Throws<InvalidOperationException>();
+        await Assert.That(() => Queries.CreateSelect().Select("*").From("Users").GroupBy("Id").Build())
+            .Throws<InvalidOperationException>();
+
+        var union = Queries.CreateSelect().Select("*").From("Users")
+            .UnionAll(sub => sub.Select("Id", "Name").From("Users")).OrderBy("Id").Build();
+        await Assert.That(union.Sql).IsEqualTo(
+            "SELECT * FROM \"Users\" UNION ALL SELECT \"Id\", \"Name\" FROM \"Users\" ORDER BY \"Id\" ASC");
+    }
+
     /// <summary>Gets or sets the ComparisonOperatorsProduceCorrectSqlAndRows value.</summary>
     /// <param name="operator">The SQL comparison operator.</param>
     /// <param name="keyword">The keyword value.</param>

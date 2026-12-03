@@ -470,6 +470,23 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
     }
 
+    /// <summary>Accepts DISTINCT ordering with wildcard projections.</summary>
+    /// <param name="database">The dialect.</param>
+    /// <param name="selection">The wildcard selection.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments("MySql", "Select(\"*\")")]
+    [Arguments("PostgreSql", "Select(\"*\")")]
+    [Arguments("MySql", "SelectColumn(\"*\", \"u\")")]
+    [Arguments("PostgreSql", "SelectColumn(\"*\", \"u\")")]
+    public async Task WildcardDistinctOrderingIsAccepted(string database, string selection)
+    {
+        var diagnostics = await Analyze(
+            $"new SqlQueryBuilder(new {database}Dialect(), new NoCacheQueryCache(), new NoCacheMetadataCache())"
+            + $".CreateSelect().{selection}.From(\"Rows\", \"u\").Distinct().OrderBy(\"Name\").Build()");
+        await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
+    }
+
     /// <summary>Accepts DateTimeOffset predicates only for dialects with UTC-aware date support.</summary>
     /// <param name="database">The supported dialect.</param>
     /// <returns>The asynchronous test.</returns>

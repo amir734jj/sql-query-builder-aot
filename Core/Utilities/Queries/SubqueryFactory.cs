@@ -52,7 +52,8 @@ internal static class SubqueryFactory
     /// <param name="query">The query value.</param>
     internal static QueryState SingleColumn(QueryState query)
     {
-        if (query.Columns.Length != 1)
+        if (query.Columns.Length != 1 || query.Columns[0].IsWildcard
+            || (query.Unions?.Any(union => HasWildcard(union.Query)) ?? false))
         {
             throw new InvalidOperationException("The subquery must select exactly one column.");
         }
@@ -70,6 +71,11 @@ internal static class SubqueryFactory
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var column in query.Columns)
         {
+            if (column.IsWildcard)
+            {
+                throw new InvalidOperationException("Derived-table columns must have unique, identifiable names.");
+            }
+
             var name = column.Alias ?? (column.Aggregate is null && column.Arithmetic is null && column.Subquery is null ? column.Column?.Name : null);
             if (string.IsNullOrWhiteSpace(name) || !names.Add(name))
             {
@@ -98,4 +104,7 @@ internal static class SubqueryFactory
             _ => throw new ArgumentOutOfRangeException(nameof(op), op, "Scalar subqueries require a comparison operator."),
         };
     }
+
+    private static bool HasWildcard(QueryState query) =>
+        query.Columns.Any(column => column.IsWildcard) || (query.Unions?.Any(union => HasWildcard(union.Query)) ?? false);
 }

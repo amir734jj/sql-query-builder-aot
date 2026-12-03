@@ -126,6 +126,12 @@ var byName = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
 // @p0 = 7
 ```
 
+Use `.Select("*")` for `SELECT *`, or `.SelectColumn("*", "u")` for
+`SELECT "u".*` from a source with alias `u`. Wildcards have an unknown output
+shape and cannot be used where a single column or uniquely named derived-table
+columns are required. For a literal column named `*`, use
+`.SelectColumn("*", "u", "outputName")`.
+
 </details>
 
 <details>

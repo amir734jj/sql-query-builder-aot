@@ -77,7 +77,21 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     public ISelectQueryBuilder Select(params string[] columns)
     {
         Guard.NotNull(columns);
-        this.AddColumns(columns.Select(column => new ColumnReference(column)).ToArray());
+        if (columns.Length == 0)
+        {
+            throw new ArgumentException("At least one column is required.", nameof(columns));
+        }
+
+        foreach (var column in columns)
+        {
+            Guard.NotNullOrWhiteSpace(column);
+        }
+
+        foreach (var column in columns)
+        {
+            this.AddExpression(new SqlExpression(new ColumnReference(column), IsWildcard: column == "*"));
+        }
+
         return this;
     }
 
@@ -86,7 +100,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     {
         Guard.NotNullOrWhiteSpace(column);
         Guard.NotNullOrWhiteSpace(sourceAlias);
-        this.AddColumns([new ColumnReference(column, sourceAlias)]);
+        this.AddExpression(new SqlExpression(new ColumnReference(column, sourceAlias), IsWildcard: column == "*"));
         return this;
     }
 

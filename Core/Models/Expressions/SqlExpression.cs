@@ -15,6 +15,7 @@ using SqlQueryBuilderAot.Utilities.Json;
 /// <param name="Subquery">The subquery value.</param>
 /// <param name="SubqueryCorrelated">The subquery correlated value.</param>
 /// <param name="JsonPath">An optional portable JSON text extraction path.</param>
+/// <param name="IsWildcard">Whether this is a wildcard projection.</param>
 internal sealed record SqlExpression(
     ColumnReference? Column,
     AggregateFunction? Aggregate = null,
@@ -22,4 +23,5 @@ internal sealed record SqlExpression(
     ArithmeticExpression? Arithmetic = null,
     QueryState? Subquery = null,
     bool SubqueryCorrelated = false,
-    string? JsonPath = null);
+    string? JsonPath = null,
+    bool IsWildcard = false);

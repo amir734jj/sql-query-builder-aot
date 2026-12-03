@@ -71,7 +71,9 @@ internal static class QueryStateValidator
         foreach (var union in unions)
         {
             var unionColumnCount = union.Query.Columns.Length == 0 ? 1 : union.Query.Columns.Length;
-            if (columnCount != unionColumnCount)
+            if (!query.Columns.Any(column => column.IsWildcard)
+                && !union.Query.Columns.Any(column => column.IsWildcard)
+                && columnCount != unionColumnCount)
             {
                 throw new InvalidOperationException("UNION queries must select the same number of columns.");
             }
@@ -107,7 +109,8 @@ internal static class QueryStateValidator
                 Guard.NotNullOrWhiteSpace(expression.Column.Name);
             }
 
-            if (grouped && expression.Aggregate is null && expression.Column is { } column && !query.GroupBy.Contains(column))
+            if (grouped && (expression.IsWildcard
+                || (expression.Aggregate is null && expression.Column is { } column && !query.GroupBy.Contains(column))))
             {
                 throw new InvalidOperationException("Every non-aggregate selected column must appear in GROUP BY.");
             }
@@ -144,9 +147,11 @@ internal static class QueryStateValidator
                 if (expression.Arithmetic is not null
                     || expression.Column is not { } column
                     || (GetOrderByAlias(query, expression, dialect) is null && !query.Columns.Any(selected =>
-                    selected is { Aggregate: null, Arithmetic: null, Subquery: null, JsonPath: null, Column: { } selectedColumn }
+                    (selected.IsWildcard && (selected.Column?.Alias is null
+                        || comparer.Equals(selected.Column.Alias, column.Alias ?? query.Alias)))
+                    || (selected is { Aggregate: null, Arithmetic: null, Subquery: null, JsonPath: null, Column: { } selectedColumn }
                     && comparer.Equals(selectedColumn.Name, column.Name)
-                    && comparer.Equals(selectedColumn.Alias ?? query.Alias, column.Alias ?? query.Alias))))
+                    && comparer.Equals(selectedColumn.Alias ?? query.Alias, column.Alias ?? query.Alias)))))
                 {
                     throw new InvalidOperationException(
                         "The SQL dialect requires DISTINCT ORDER BY columns to appear in the SELECT list.");
@@ -192,6 +197,13 @@ internal static class QueryStateValidator
         }
 
         var comparer = SqlIdentifier.ColumnComparer(dialect);
+        if (query.Columns.Any(selected => selected.IsWildcard
+            && (selected.Column?.Alias is null || orderedColumn.Alias is null
+                || comparer.Equals(selected.Column.Alias, orderedColumn.Alias))))
+        {
+            return orderedColumn.Name;
+        }
+
         var matches = query.Columns.Where(selected =>
                 selected.Arithmetic is null
                 && selected.Subquery is null

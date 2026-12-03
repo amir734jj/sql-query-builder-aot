@@ -10,10 +10,10 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.22</Version>
+        <Version>1.0.23</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
-        <PackageReleaseNotes>Union and recursive joins are now supported.</PackageReleaseNotes>
+        <PackageReleaseNotes>Added support for wildcard selections.</PackageReleaseNotes>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageTags>sql;query;builder;aot</PackageTags>
         <RepositoryUrl>https://github.com/amir734jj/sql-query-builder-aot</RepositoryUrl>

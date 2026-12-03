@@ -17,12 +17,13 @@ public interface ISelectQueryBuilder
     /// <summary>
     /// Adds columns to the SELECT list.
     /// </summary>
-    /// <param name="columns">The names of the columns to select or group by.</param>
+    /// <param name="columns">The names of the columns to select; use <c>*</c> for all columns.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Select(params string[] columns);
 
     /// <summary>
     /// Selects a column from a specific source alias, for example <c>SELECT "d"."Name"</c>.
+    /// Use <c>*</c> to select all columns from the source.
     /// </summary>
     /// <param name="column">The name of the column to use.</param>
     /// <param name="sourceAlias">The alias of the source containing the column.</param>

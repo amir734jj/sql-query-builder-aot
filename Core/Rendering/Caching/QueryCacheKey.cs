@@ -408,6 +408,7 @@ internal sealed class QueryCacheKey
         this.Column(expression.Column);
         this.Add(expression.JsonPath);
         this.Add(expression.Aggregate is null ? null : ((int)expression.Aggregate.Value).ToString(CultureInfo.InvariantCulture));
+        this.Add(expression.IsWildcard ? "wildcard" : null);
     }
 
     private void Arithmetic(ArithmeticExpression expression)

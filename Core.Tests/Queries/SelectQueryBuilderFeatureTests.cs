@@ -890,6 +890,32 @@ public sealed partial class SqlQueryBuilderTests
         }
     }
 
+    /// <summary>Checks wildcard rendering, literal star identifiers and DISTINCT ordering across dialects and caches.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task WildcardSelectionsRespectDialectAndCaching(bool cached)
+    {
+        foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+        {
+            IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+            var factory = new SqlQueryBuilder(dialect, cache);
+            var source = dialect.QuoteIdentifier("u");
+            var table = dialect.QuoteIdentifier("Users");
+            var name = dialect.QuoteIdentifier("Name");
+            var star = dialect.QuoteIdentifier("*");
+            var output = dialect.QuoteIdentifier("output");
+            var wildcard = factory.CreateSelect().Select("*").From("Users", "u").Distinct().OrderBy("Name").Build();
+            await Assert.That(wildcard.Sql).IsEqualTo($"SELECT DISTINCT * FROM {table} AS {source} ORDER BY {source}.{name} ASC");
+            var qualified = factory.CreateSelect().SelectColumn("*", "u").From("Users", "u").Build();
+            await Assert.That(qualified.Sql).IsEqualTo($"SELECT {source}.* FROM {table} AS {source}");
+            var literal = factory.CreateSelect().SelectColumn("*", "u", "output").From("Users", "u").Build();
+            await Assert.That(literal.Sql).IsEqualTo($"SELECT {source}.{star} AS {output} FROM {table} AS {source}");
+        }
+    }
+
     /// <summary>Checks selected aggregate aliases sort without source qualification and preserve cached SQL.</summary>
     /// <param name="cached">Whether to cache SQL.</param>
     /// <returns>A task representing the asynchronous test.</returns>

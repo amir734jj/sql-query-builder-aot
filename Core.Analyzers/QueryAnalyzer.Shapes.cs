@@ -278,6 +278,11 @@ public sealed partial class QueryAnalyzer
                             return null;
                         }
 
+                        if (selected.Contains("*"))
+                        {
+                            return null;
+                        }
+
                         names.AddRange(selected);
                     }
                 }
