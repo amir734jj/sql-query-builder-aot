@@ -99,74 +99,89 @@ public class User
 
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
   database provider.
-- Every completed fluent builder also exposes `BuildPlan()`. The resulting
-  `QueryPlan` is a resolved, dialect-neutral description that can be passed
-  directly to a renderer:
+- Completed fluent builders also expose `BuildPlan()` for a resolved,
+  dialect-neutral `QueryPlan`. Optimization is optional: the separate
+  `Core.Optimizer` project provides a semantics-preserving optimizer for SELECT
+  plans. Use the expandable examples below if you need direct plan control or a
+  configured pipeline.
 
-  ```csharp
-  var plan = queryBuilder.CreateSelect<User>()
-      .Select(user => user.Id)
-      .Where(user => user.Name, WhereOperator.Equal, "Ada")
-      .BuildPlan();
+<details>
+<summary>Build a plan and render it directly</summary>
 
-  var query = new SqlQueryRenderer(new SqliteDialect()).Render(plan);
-  ```
+```csharp
+var plan = queryBuilder.CreateSelect<User>()
+    .Select(user => user.Id)
+    .Where(user => user.Name, WhereOperator.Equal, "Ada")
+    .BuildPlan();
 
-  Optimization is explicit and dialect-independent:
+var query = new SqlQueryRenderer(new PostgreSqlDialect()).Render(plan);
+// SELECT "Id" FROM "Users" WHERE "Name" = @p0
+// @p0 = "Ada"
+```
 
-  ```csharp
-  var optimizer = new QueryPlanOptimizer();
-  var renderer = new SqlQueryRenderer(new PostgreSqlDialect());
-  var optimized = optimizer.Optimize(plan);
-  var query = renderer.Render(optimized);
-  ```
+The renderer selects identifier quoting, parameter placeholders, and supported
+SQL syntax for its dialect.
 
-  Or use the pipeline from the optional optimizer project:
+</details>
 
-  ```csharp
-  var pipeline = new SqlQueryPipeline(new PostgreSqlDialect())
-      .SetOptimizers(new QueryPlanOptimizer())
-      .SetQueryCache(new DictionaryQueryCache())
-      .SetMetadataCache(new DictionaryMetadataCache());
+<details>
+<summary>Optimize a plan explicitly</summary>
 
-  var query = pipeline.Build(builder =>
-      builder.CreateSelect<User>()
-          .Select([user => user.Id])
-          .Where(user => user.Name, WhereOperator.Equal, "Ada"));
-  ```
+```csharp
+var optimizer = new QueryPlanOptimizer();
+var renderer = new SqlQueryRenderer(new PostgreSqlDialect());
 
-  The pipeline is the configured factory and accepts its completed builders.
-  It can also process an existing immutable `QueryPlan`. Call `SetOptimizers`
-  only when optimization is wanted. Stages run in array order, with each stage
-  receiving the prior stage's plan. The pipeline defaults to dictionary-backed
-  caches, which can be replaced with `SetQueryCache` and `SetMetadataCache`.
+var plan = queryBuilder.CreateSelect<User>()
+    .Select(user => user.Id)
+    .Where(user => user.Name, WhereOperator.Equal, "Ada")
+    .BuildPlan();
 
-  Supported optimizations are:
+var query = renderer.Render(optimizer.Optimize(plan));
+// SELECT "Id" FROM "Users" WHERE "Name" = @p0
+// @p0 = "Ada"
+```
 
-  - Fold constant boolean predicates and negated constants.
-  - Fold constant equality, ordering, `IN`, `BETWEEN`, `IS NULL`, and
-    `IS NOT NULL` comparisons when values are comparable.
-  - Remove `TRUE` terms and eliminate `AND` branches containing `FALSE`.
-  - Collapse nested single-predicate groups.
-  - Remove `OFFSET 0`.
-  - Deduplicate identical `ORDER BY` expressions while preserving the first
-    direction.
-  - Prune unused plain-column projections from eligible derived tables.
-  - Recursively optimize CTEs, UNION branches, derived sources, subqueries, and
-    JOIN predicates.
+No optimization runs unless you call the optimizer.
 
-  Intentional limits:
+</details>
 
-  - Optimizations are dialect-independent and do not perform cost-based planning.
-  - JOINs are never removed solely because a referenced column is unused, since
-    that can change row counts.
-  - DISTINCT, UNION, wildcard, aggregate, arithmetic, and subquery projections
-    are not pruned.
-  - INSERT, UPDATE, DELETE, and schema plans are currently passed through unchanged.
+<details>
+<summary>Configure a query pipeline with optimization and caches</summary>
 
-  Builder callbacks and model expressions are resolved before a plan is created;
-  identifier quoting, parameter placeholders, and supported SQL syntax are
-  selected when `SqlQueryRenderer` receives the target dialect.
+```csharp
+var pipeline = new SqlQueryPipeline(new PostgreSqlDialect())
+    .SetOptimizers(new QueryPlanOptimizer())
+    .SetQueryCache(new DictionaryQueryCache())
+    .SetMetadataCache(new DictionaryMetadataCache());
+
+var query = pipeline.Build(builder =>
+    builder.CreateSelect<User>()
+        .Select([user => user.Id])
+        .Where(user => user.Name, WhereOperator.Equal, "Ada"));
+// SELECT "Id" FROM "Users" WHERE "Name" = @p0
+// @p0 = "Ada"
+```
+
+The pipeline accepts a builder callback, a completed builder, or an existing
+`QueryPlan`. Optimizer stages run in order; query-plan and metadata caches use
+dictionary-backed implementations unless replaced.
+
+</details>
+
+<details>
+<summary>Optimizer behavior and limits</summary>
+
+The optimizer simplifies constant predicates, removes redundant `OFFSET 0` and
+duplicate `ORDER BY` expressions, and can prune unused plain-column projections
+from eligible derived tables. These transformations also apply within SELECT
+subqueries, CTEs, UNION branches, and JOIN predicates.
+
+It is dialect-independent, not cost-based, and conservative: it does not remove
+JOINs, rewrite INSERT/UPDATE/DELETE or schema plans, or prune wildcard,
+DISTINCT, aggregate, arithmetic, or subquery projections.
+
+</details>
+
 - Examples reuse `queryBuilder` and `User`; C# factories use PostgreSQL unless another
   dialect is selected explicitly.
 - SQL comments compare PostgreSQL, SQLite, and MariaDB with the corresponding

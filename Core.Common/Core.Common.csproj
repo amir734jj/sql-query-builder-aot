@@ -13,4 +13,7 @@
     <InternalsVisibleTo Include="SqlQueryBuilderAot.Analyzers" />
     <AssemblyMetadata Include="IsTrimmable" Value="True" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Update="StyleCop.Analyzers" Version="1.4.47-beta" PrivateAssets="all" IncludeAssets="build; analyzers; buildtransitive" />
+  </ItemGroup>
 </Project>
