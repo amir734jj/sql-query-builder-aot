@@ -14,7 +14,7 @@ internal static class JsonPathGrammar
     internal static bool TryParse(string? path, out string[] segments)
     {
         segments = [];
-        if (path is null || path.Length == 0 || path[0] != '$')
+        if (string.IsNullOrEmpty(path) || path[0] != '$')
         {
             return false;
         }
