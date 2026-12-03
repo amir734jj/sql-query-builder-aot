@@ -12,6 +12,7 @@ public sealed partial class QueryAnalyzer
     {
         var name = invocation.TargetMethod.Name;
         var database = KnownDialect(context, invocation);
+        var capabilities = Capabilities(database);
         var type = ConstantInt(Argument(invocation, "type")?.Value);
         var length = ConstantInt(Argument(invocation, "length")?.Value);
         var precision = ConstantInt(Argument(invocation, "precision")?.Value);
@@ -29,15 +30,15 @@ public sealed partial class QueryAnalyzer
             {
                 error = "Decimal precision must be 1..1000 and scale must be 0..precision";
             }
-            else if (database is "MySQL" or "MariaDB")
+            else if (capabilities is { } limits)
             {
-                if (type is 13 or 14)
+                if (!limits.SupportsTimeZoneColumnTypes && type is 13 or 14)
                 {
                     error = $"{database} does not support timezone-aware timestamps or intervals";
                 }
-                else if (precision > 65 || scale > (database == "MariaDB" ? 38 : 30) || length > 65535)
+                else if (precision > limits.MaximumDecimalPrecision || scale > limits.MaximumDecimalScale || length > limits.MaximumTextLength)
                 {
-                    error = $"{database} supports decimal precision up to 65, scale up to {(database == "MariaDB" ? 38 : 30)}, and VARCHAR length up to 65535";
+                    error = $"{database} supports decimal precision up to {limits.MaximumDecimalPrecision}, scale up to {limits.MaximumDecimalScale}, and VARCHAR length up to {limits.MaximumTextLength}";
                 }
             }
         }
@@ -66,7 +67,7 @@ public sealed partial class QueryAnalyzer
         var root = calls[calls.Length - 1];
         if (error is null && IsFactoryMethod(root.TargetMethod))
         {
-            if (database == "SQLite" && root.TargetMethod.Name == "CreateTable" && name == "Build")
+            if (capabilities is { SupportsQualifiedForeignKeyReferences: false } && root.TargetMethod.Name == "CreateTable" && name == "Build")
             {
                 var owner = Argument(root, "schema");
                 var ownerType = root.TargetMethod.TypeArguments.FirstOrDefault();
@@ -105,7 +106,7 @@ public sealed partial class QueryAnalyzer
                     error = ValidateDefault(change, definition, primaryKey: false, database);
                 }
 
-                if (error is null && database == "SQLite" && change?.TargetMethod.Name == "AddColumn"
+                if (error is null && capabilities is { SupportsAddNotNullWithoutDefault: false } && change?.TargetMethod.Name == "AddColumn"
                     && Argument(change, "nullable")?.Value.ConstantValue is { HasValue: true, Value: false }
                     && (definition is null || IsNull(Argument(definition, "value"))))
                 {
@@ -130,6 +131,7 @@ public sealed partial class QueryAnalyzer
 
     private static string? ValidateTableDefinition(IInvocationOperation invocation, IInvocationOperation[] calls, bool final, string? database)
     {
+        var capabilities = Capabilities(database);
         var definitions = calls.Where(call => call.TargetMethod.Name == "Column").ToArray();
         var columns = new Dictionary<string, IInvocationOperation>(StringComparer.Ordinal);
         foreach (var definition in definitions)
@@ -160,7 +162,8 @@ public sealed partial class QueryAnalyzer
                 return $"Unknown constraint column '{missing}'";
             }
 
-            if (database is "MySQL" or "MariaDB" && (database == "MySQL" || constraint.TargetMethod.Name != "Unique"))
+            if (capabilities is { RejectsUnprefixedTextKeys: true }
+                && (capabilities.ValidatesUniqueTextKeys || constraint.TargetMethod.Name != "Unique"))
             {
                 foreach (var key in names)
                 {

@@ -1,0 +1,39 @@
+name: Detect production changes
+description: Detect production changes after checkout with fetch-depth set to 0.
+
+outputs:
+  changed:
+    description: Whether production code or shared build configuration changed.
+    value: ${{ steps.changes.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check for production changes
+      id: changes
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+        PRODUCTION_PATHS: |
+          Core/
+          Common/
+          Core.Analyzers/
+          Directory.Build.props
+          global.json
+          sql-query-builder-aot.slnx
+      run: |
+        mapfile -t paths <<< "${PRODUCTION_PATHS%$'\n'}"
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          changed_files=$(git diff --name-only "$BEFORE...$AFTER" -- "${paths[@]}")
+        elif [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+          changed_files=$(git ls-tree -r --name-only "$AFTER" -- "${paths[@]}")
+        else
+          changed_files=$(git diff --name-only "$BEFORE" "$AFTER" -- "${paths[@]}")
+        fi
+        if [ -n "$changed_files" ]; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+        fi

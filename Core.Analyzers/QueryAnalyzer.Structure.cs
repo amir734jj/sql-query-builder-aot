@@ -76,7 +76,9 @@ public sealed partial class QueryAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(Subquery, lambda.GetLocation(), count));
         }
-        else if (hasLimit && invocation.TargetMethod.Name == "WhereInSubquery" && InlineMySqlFamily(context, invocation) is { } database)
+        else if (hasLimit && invocation.TargetMethod.Name == "WhereInSubquery"
+            && KnownDialect(context, invocation) is { } database
+            && Capabilities(database) is { SupportsLimitedInSubquery: false })
         {
             Report(context, Dialect, lambda.GetLocation(), $"{database} does not support LIMIT in IN or NOT IN subqueries");
         }
@@ -187,8 +189,8 @@ public sealed partial class QueryAnalyzer
                 }
             }
 
-            var database = InlineMySqlFamily(context, invocation);
-            if (error is null && join == 3 && database is not null)
+            var database = KnownDialect(context, invocation);
+            if (error is null && join == 3 && Capabilities(database) is { SupportsFullJoin: false })
             {
                 error = $"{database} does not support FULL JOIN";
             }
@@ -300,21 +302,6 @@ public sealed partial class QueryAnalyzer
         }
 
         return StripExpressionAnnotations(expression);
-    }
-
-    /// <summary>Gets or sets the UsesInlineMySql value.</summary>
-    /// <param name="context">The analysis context.</param>
-    /// <param name="invocation">The invocation value.</param>
-    /// <returns>The operation result.</returns>
-    private static bool UsesInlineMySql(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
-    {
-        return InlineMySqlFamily(context, invocation) == "MySQL";
-    }
-
-    private static string? InlineMySqlFamily(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
-    {
-        var database = KnownDialect(context, invocation);
-        return database is "MySQL" or "MariaDB" ? database : null;
     }
 
     /// <summary>Gets or sets the AnalyzeGrouping value.</summary>

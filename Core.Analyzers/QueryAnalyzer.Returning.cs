@@ -15,9 +15,20 @@ public sealed partial class QueryAnalyzer
             return;
         }
 
-        if (UsesInlineMySql(context, invocation))
+        var database = KnownDialect(context, invocation);
+        var returningInterface = BuilderCalls(invocation).Last().TargetMethod.Name switch
         {
-            Report(context, Returning, invocation.Syntax.GetLocation(), "MySQL does not support RETURNING");
+            "CreateInsert" => "IInsertReturningDialect",
+            "CreateUpdate" => "IUpdateReturningDialect",
+            "CreateDelete" => "IDeleteReturningDialect",
+            _ => null,
+        };
+        if (Capabilities(database) is not null && returningInterface is not null
+            && KnownDialectValue(context, invocation)?.Type is { } dialectType
+            && !dialectType.AllInterfaces.Any(contract => contract.ToDisplayString()
+                == "SqlQueryBuilderAot.Interfaces.Dialects.Returning." + returningInterface))
+        {
+            Report(context, Returning, invocation.Syntax.GetLocation(), $"{database} does not support RETURNING");
             return;
         }
 

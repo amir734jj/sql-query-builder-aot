@@ -20,27 +20,38 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for production changes
+        id: production-changes
+        uses: ./.github/actions/production-changes
 
       - uses: actions/setup-dotnet@v4
+        if: steps.production-changes.outputs.changed == 'true'
         with:
           dotnet-version: 11.0.x
 
       - name: Test report generation
+        if: steps.production-changes.outputs.changed == 'true'
         run: dotnet test --project Core.Tests/Core.Tests.csproj --treenode-filter '/*/*/BenchmarkReportUpdaterTests/*'
 
       - name: Run benchmarks
+        if: steps.production-changes.outputs.changed == 'true'
         run: >-
           dotnet run -c Release --project Benchmark/Benchmark.csproj --
           --iterationCount 30 --warmupCount 5 --launchCount 1
           --filter '*LibraryComparisonBenchmarks*' --exporters json
 
       - name: Update README
+        if: steps.production-changes.outputs.changed == 'true'
         run: >-
           dotnet run -c Release --no-build --project Benchmark/Benchmark.csproj -- --update-readme
           BenchmarkDotNet.Artifacts/results/Benchmark.LibraryComparisonBenchmarks-report-full-compressed.json
           README.md
 
       - name: Commit results
+        if: steps.production-changes.outputs.changed == 'true'
         run: |
           git fetch --no-tags origin "+refs/heads/$GITHUB_REF_NAME:refs/remotes/origin/$GITHUB_REF_NAME"
           if [ "$(git rev-parse "refs/remotes/origin/$GITHUB_REF_NAME")" != "$GITHUB_SHA" ]; then

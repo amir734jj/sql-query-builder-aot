@@ -3,53 +3,41 @@
 namespace Core.IntegrationTests;
 
 using System.Data.Common;
-using Microsoft.Data.Sqlite;
-using MySqlConnector;
-using Npgsql;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
-using SqlQueryBuilderAot.Interfaces.Dialects;
 using SqlQueryBuilderAot.Interfaces.Output;
 
 /// <summary>Runs the generated SQL against real SQLite, PostgreSQL, and MariaDB databases.</summary>
-public sealed class DatabaseIntegrationTests
+public sealed partial class DatabaseIntegrationTests
 {
     /// <summary>Executes a query against an SQLite in-memory database.</summary>
     /// <returns>The asynchronous test result.</returns>
     [Test]
-    public async Task SqliteExecutesARealSelectQuery()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await ExecuteSelectAsync(connection, new SqliteDialect());
-    }
+    [Category("sqlite")]
+    public Task SqliteExecutesARealSelectQuery()
+        => ExecuteSelectAsync("sqlite");
 
     /// <summary>Executes a query against the PostgreSQL Docker container.</summary>
     /// <returns>The asynchronous test result.</returns>
     [Test]
-    public async Task PostgreSqlExecutesARealSelectQuery()
-    {
-        await using var connection = new NpgsqlConnection(
-            "Host=localhost;Port=55432;Database=query_builder;Username=query_builder;Password=query_builder");
-        await ExecuteSelectAsync(connection, new PostgreSqlDialect());
-    }
+    [Category("postgres")]
+    public Task PostgreSqlExecutesARealSelectQuery()
+        => ExecuteSelectAsync("postgres");
 
     /// <summary>Executes a query against the MariaDB Docker container.</summary>
     /// <returns>The asynchronous test result.</returns>
     [Test]
-    public async Task MariaDbExecutesARealSelectQuery()
-    {
-        await using var connection = new MySqlConnection(
-            "Server=localhost;Port=3307;Database=query_builder;User ID=query_builder;Password=query_builder");
-        await ExecuteSelectAsync(connection, new MariaDbDialect());
-    }
+    [Category("mariadb")]
+    public Task MariaDbExecutesARealSelectQuery()
+        => ExecuteSelectAsync("mariadb");
 
-    private static async Task ExecuteSelectAsync(
-        DbConnection connection,
-        ISqlDialect dialect)
+    private static async Task ExecuteSelectAsync(string database)
     {
+        var (connection, dialect) = CreateDatabase(database);
+        await using var ownedConnection = connection;
         await connection.OpenAsync();
 
         var factory = new SqlQueryBuilder(
@@ -117,11 +105,11 @@ public sealed class DatabaseIntegrationTests
         await Assert.That(await reader.ReadAsync()).IsFalse();
     }
 
-    private static async Task ExecuteAsync(DbConnection connection, IBuiltQuery query)
+    private static async Task<int> ExecuteAsync(DbConnection connection, IBuiltQuery query)
     {
         await using var command = connection.CreateCommand();
         SetCommand(command, query);
-        await command.ExecuteNonQueryAsync();
+        return await command.ExecuteNonQueryAsync();
     }
 
     private static void SetCommand(DbCommand command, IBuiltQuery query)

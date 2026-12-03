@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Utilities;
 
 public sealed partial class QueryAnalyzer
@@ -27,6 +28,28 @@ public sealed partial class QueryAnalyzer
     }
 
     private static string? KnownDialect(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        var value = KnownDialectValue(context, invocation);
+        return value?.Type?.ToDisplayString() switch
+        {
+            "SqlQueryBuilderAot.Dialects.SqliteDialect" => "SQLite",
+            "SqlQueryBuilderAot.Dialects.PostgreSqlDialect" => "PostgreSQL",
+            "SqlQueryBuilderAot.Dialects.MySqlDialect" => "MySQL",
+            "SqlQueryBuilderAot.Dialects.MariaDbDialect" => "MariaDB",
+            _ => value is IObjectCreationOperation ? "Custom" : null,
+        };
+    }
+
+    private static BuiltInDialectCapabilities? Capabilities(string? database) => database switch
+    {
+        "SQLite" => BuiltInDialectCapabilities.Sqlite,
+        "PostgreSQL" => BuiltInDialectCapabilities.PostgreSql,
+        "MySQL" => BuiltInDialectCapabilities.MySql,
+        "MariaDB" => BuiltInDialectCapabilities.MariaDb,
+        _ => null,
+    };
+
+    private static IOperation? KnownDialectValue(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
         var root = BuilderCalls(invocation).Last();
         var factory = root.Instance is null ? null : Unwrap(root.Instance);
@@ -54,54 +77,48 @@ public sealed partial class QueryAnalyzer
         }
 
         var dialect = creation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "dialect");
-        var value = dialect is null ? null : Unwrap(dialect.Value);
-        return value?.Type?.ToDisplayString() switch
-        {
-            "SqlQueryBuilderAot.Dialects.SqliteDialect" => "SQLite",
-            "SqlQueryBuilderAot.Dialects.PostgreSqlDialect" => "PostgreSQL",
-            "SqlQueryBuilderAot.Dialects.MySqlDialect" => "MySQL",
-            "SqlQueryBuilderAot.Dialects.MariaDbDialect" => "MariaDB",
-            _ => value is IObjectCreationOperation ? "Custom" : null,
-        };
+        return dialect is null ? null : Unwrap(dialect.Value);
     }
 
     private static void AnalyzeDialect(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
         var database = KnownDialect(context, invocation);
+        var capabilities = Capabilities(database);
         var method = invocation.TargetMethod;
         var name = method.Name;
         var family = method.ContainingType.Name;
         string? error = null;
-        if (name == "OnConflict" && database is "MySQL" or "MariaDB" or "Custom")
+        if (name == "OnConflict" && (database == "Custom" || capabilities is { SupportsOnConflict: false }))
         {
             error = "ON CONFLICT requires the built-in PostgreSQL or SQLite dialect";
         }
-        else if (name == "OnDuplicateKeyUpdate" && database is "PostgreSQL" or "SQLite" or "Custom")
+        else if (name == "OnDuplicateKeyUpdate" && (database == "Custom" || capabilities is { SupportsOnDuplicateKeyUpdate: false }))
         {
             error = "ON DUPLICATE KEY UPDATE requires the built-in MySQL or MariaDB dialect";
         }
         else if (family.StartsWith("ICreateIndex", StringComparison.Ordinal))
         {
-            if (name == "IfNotExists" && database == "MySQL")
+            if (name == "IfNotExists" && capabilities is { SupportsCreateIndexIfNotExists: false })
             {
-                error = "MySQL does not support CREATE INDEX IF NOT EXISTS";
+                error = $"{database} does not support CREATE INDEX IF NOT EXISTS";
             }
-            else if (name is "Where" or "OrWhere" && database is "MySQL" or "MariaDB")
+            else if (name is "Where" or "OrWhere" && capabilities is { SupportsPartialIndexes: false })
             {
                 error = $"{database} does not support partial indexes";
             }
         }
-        else if (family == "IDropIndexQueryBuilder" && name == "IfExists" && database == "MySQL")
+        else if (family == "IDropIndexQueryBuilder" && name == "IfExists" && capabilities is { SupportsDropIndexIfNotExists: false })
         {
-            error = "MySQL does not support DROP INDEX IF EXISTS";
+            error = $"{database} does not support DROP INDEX IF EXISTS";
         }
         else if (family.StartsWith("IAlterTable", StringComparison.Ordinal))
         {
-            if (database == "SQLite" && name is "ChangeColumn" or "ChangeColumnType" or "AddPrimaryKey" or "AddUnique" or "AddForeignKey" or "AddConstraint" or "DropConstraint")
+            if (capabilities is { RequiresFullTableRebuildForAlterations: true }
+                && name is "ChangeColumn" or "ChangeColumnType" or "AddPrimaryKey" or "AddUnique" or "AddForeignKey" or "AddConstraint" or "DropConstraint")
             {
-                error = $"SQLite does not support {name} without rebuilding the table";
+                error = $"{database} does not support {name} without rebuilding the table";
             }
-            else if (database is "MySQL" or "MariaDB" && name is "ChangeColumnType" or "SetNullable")
+            else if (capabilities is { SupportsPartialColumnChanges: false } && name is "ChangeColumnType" or "SetNullable")
             {
                 error = $"{database} requires ChangeColumn with a complete column definition";
             }
@@ -114,7 +131,7 @@ public sealed partial class QueryAnalyzer
             error = "Schema statements require a built-in dialect";
         }
 
-        if (error is null && database is "MySQL" or "MariaDB"
+        if (error is null && capabilities is { SupportsDateTimeOffsetArithmetic: false }
             && UnsupportedDateTimeOffsetOperation(context, invocation) is { } unsupportedDateOperation)
         {
             Report(

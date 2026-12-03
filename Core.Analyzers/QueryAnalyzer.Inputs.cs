@@ -66,7 +66,8 @@ public sealed partial class QueryAnalyzer
                     error = $"'{parameter.Name}' must not be null, empty, or whitespace";
                 }
                 else if (value.ConstantValue is { HasValue: true, Value: string identifier }
-                    && identifier.Contains('\0') && KnownDialect(context, invocation) is "MySQL" or "MariaDB")
+                    && identifier.Contains('\0')
+                    && Capabilities(KnownDialect(context, invocation)) is { RejectsNulIdentifiers: true })
                 {
                     error = "MySQL-family identifiers cannot contain NUL";
                 }

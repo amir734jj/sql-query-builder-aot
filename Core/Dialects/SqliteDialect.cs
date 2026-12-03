@@ -25,13 +25,15 @@ public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDia
     public IEqualityComparer<string?> IdentifierComparer => SqlIdentifier.SqliteComparer;
 
     /// <inheritdoc />
-    public InsertConflictSyntax InsertConflictSyntax => InsertConflictSyntax.OnConflict;
+    public InsertConflictSyntax InsertConflictSyntax => BuiltInDialectCapabilities.Sqlite.SupportsOnConflict
+        ? InsertConflictSyntax.OnConflict
+        : InsertConflictSyntax.None;
 
     /// <inheritdoc />
     public bool RequiresUpsertTargetAlias => true;
 
     /// <inheritdoc />
-    public bool SupportsQualifiedForeignKeyReferences => false;
+    public bool SupportsQualifiedForeignKeyReferences => BuiltInDialectCapabilities.Sqlite.SupportsQualifiedForeignKeyReferences;
 
     /// <inheritdoc />
     public bool SupportsCommonTableExpressions => true;
@@ -46,10 +48,10 @@ public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDia
     public bool SupportsAlterTable => true;
 
     /// <inheritdoc />
-    public bool RequiresFullTableRebuildForAlterations => true;
+    public bool RequiresFullTableRebuildForAlterations => BuiltInDialectCapabilities.Sqlite.RequiresFullTableRebuildForAlterations;
 
     /// <inheritdoc />
-    public bool SupportsAddNotNullWithoutDefault => false;
+    public bool SupportsAddNotNullWithoutDefault => BuiltInDialectCapabilities.Sqlite.SupportsAddNotNullWithoutDefault;
 
     /// <inheritdoc />
     public bool AlterDefaultOmitsParentheses => true;
@@ -67,7 +69,34 @@ public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDia
     public bool SupportsDropIndex => true;
 
     /// <inheritdoc />
-    public bool SupportsDateTimeOffsetArithmetic => true;
+    public bool SupportsDateTimeOffsetArithmetic => BuiltInDialectCapabilities.Sqlite.SupportsDateTimeOffsetArithmetic;
+
+    /// <inheritdoc />
+    public bool SupportsCreateIndexIfNotExists => BuiltInDialectCapabilities.Sqlite.SupportsCreateIndexIfNotExists;
+
+    /// <inheritdoc />
+    public bool SupportsPartialIndexes => BuiltInDialectCapabilities.Sqlite.SupportsPartialIndexes;
+
+    /// <inheritdoc />
+    public bool SupportsDropIndexIfNotExists => BuiltInDialectCapabilities.Sqlite.SupportsDropIndexIfNotExists;
+
+    /// <inheritdoc />
+    public bool SupportsPartialColumnChanges => BuiltInDialectCapabilities.Sqlite.SupportsPartialColumnChanges;
+
+    /// <inheritdoc />
+    public bool RejectsUnprefixedTextKeys => BuiltInDialectCapabilities.Sqlite.RejectsUnprefixedTextKeys;
+
+    /// <inheritdoc />
+    public bool ValidatesUniqueTextKeys => BuiltInDialectCapabilities.Sqlite.ValidatesUniqueTextKeys;
+
+    /// <inheritdoc />
+    public bool DropIndexRequiresTable => BuiltInDialectCapabilities.Sqlite.DropIndexRequiresTable;
+
+    /// <inheritdoc />
+    public bool SupportsDistinctOrderByUnselectedColumns => BuiltInDialectCapabilities.Sqlite.SupportsDistinctOrderByUnselectedColumns;
+
+    /// <inheritdoc />
+    public bool SupportsLimitedInSubquery => BuiltInDialectCapabilities.Sqlite.SupportsLimitedInSubquery;
 
     /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "PRIMARY KEY AUTOINCREMENT";

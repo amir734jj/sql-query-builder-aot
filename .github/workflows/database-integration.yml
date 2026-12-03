@@ -13,17 +13,26 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for production changes
+        id: production-changes
+        uses: ./.github/actions/production-changes
 
       - uses: actions/setup-dotnet@v4
+        if: steps.production-changes.outputs.changed == 'true'
         with:
           dotnet-version: 11.0.x
 
       - name: Start PostgreSQL and MariaDB
+        if: steps.production-changes.outputs.changed == 'true'
         run: docker compose -f docker-compose.integration.yml up -d --wait
 
       - name: Run database integration tests
+        if: steps.production-changes.outputs.changed == 'true'
         run: dotnet test --project Core.IntegrationTests/Core.IntegrationTests.csproj
 
       - name: Stop database containers
-        if: always()
+        if: always() && steps.production-changes.outputs.changed == 'true'
         run: docker compose -f docker-compose.integration.yml down --volumes

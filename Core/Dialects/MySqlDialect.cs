@@ -31,16 +31,18 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     public IEqualityComparer<string?> IdentifierComparer => StringComparer.OrdinalIgnoreCase;
 
     /// <inheritdoc />
-    public InsertConflictSyntax InsertConflictSyntax => InsertConflictSyntax.OnDuplicateKey;
+    public InsertConflictSyntax InsertConflictSyntax => BuiltInDialectCapabilities.MySql.SupportsOnDuplicateKeyUpdate
+        ? InsertConflictSyntax.OnDuplicateKey
+        : InsertConflictSyntax.None;
 
     /// <inheritdoc />
     public bool UpsertUsesValuesReference => true;
 
     /// <inheritdoc />
-    public bool SupportsLimitedInSubquery => false;
+    public bool SupportsLimitedInSubquery => BuiltInDialectCapabilities.MySql.SupportsLimitedInSubquery;
 
     /// <inheritdoc />
-    public bool SupportsDistinctOrderByUnselectedColumns => false;
+    public bool SupportsDistinctOrderByUnselectedColumns => BuiltInDialectCapabilities.MySql.SupportsDistinctOrderByUnselectedColumns;
 
     /// <inheritdoc />
     public bool SupportsCommonTableExpressions => true;
@@ -55,22 +57,22 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     public bool SupportsAlterTable => true;
 
     /// <inheritdoc />
-    public bool SupportsPartialColumnChanges => false;
+    public bool SupportsPartialColumnChanges => BuiltInDialectCapabilities.MySql.SupportsPartialColumnChanges;
 
     /// <inheritdoc />
     public DropConstraintSyntax DropConstraintSyntax => DropConstraintSyntax.MySql;
 
     /// <inheritdoc />
-    public bool RejectsUnprefixedTextKeys => true;
+    public bool RejectsUnprefixedTextKeys => BuiltInDialectCapabilities.MySql.RejectsUnprefixedTextKeys;
 
     /// <inheritdoc />
     public bool SupportsCreateIndex => true;
 
     /// <inheritdoc />
-    public bool SupportsCreateIndexIfNotExists => false;
+    public bool SupportsCreateIndexIfNotExists => BuiltInDialectCapabilities.MySql.SupportsCreateIndexIfNotExists;
 
     /// <inheritdoc />
-    public bool SupportsPartialIndexes => false;
+    public bool SupportsPartialIndexes => BuiltInDialectCapabilities.MySql.SupportsPartialIndexes;
 
     /// <inheritdoc />
     public bool SupportsDropTable => true;
@@ -79,13 +81,25 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     public bool SupportsDropIndex => true;
 
     /// <inheritdoc />
-    public bool DropIndexRequiresTable => true;
+    public bool DropIndexRequiresTable => BuiltInDialectCapabilities.MySql.DropIndexRequiresTable;
 
     /// <inheritdoc />
-    public bool SupportsDropIndexIfNotExists => false;
+    public bool SupportsDropIndexIfNotExists => BuiltInDialectCapabilities.MySql.SupportsDropIndexIfNotExists;
 
     /// <inheritdoc />
-    public bool SupportsDateTimeOffsetArithmetic => false;
+    public bool SupportsDateTimeOffsetArithmetic => BuiltInDialectCapabilities.MySql.SupportsDateTimeOffsetArithmetic;
+
+    /// <inheritdoc />
+    public bool RequiresFullTableRebuildForAlterations => BuiltInDialectCapabilities.MySql.RequiresFullTableRebuildForAlterations;
+
+    /// <inheritdoc />
+    public bool SupportsQualifiedForeignKeyReferences => BuiltInDialectCapabilities.MySql.SupportsQualifiedForeignKeyReferences;
+
+    /// <inheritdoc />
+    public bool SupportsAddNotNullWithoutDefault => BuiltInDialectCapabilities.MySql.SupportsAddNotNullWithoutDefault;
+
+    /// <inheritdoc />
+    public bool ValidatesUniqueTextKeys => BuiltInDialectCapabilities.MySql.ValidatesUniqueTextKeys;
 
     /// <summary>Gets the AutoIncrementClause value.</summary>
     public string AutoIncrementClause => "AUTO_INCREMENT";
@@ -96,7 +110,7 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     /// <inheritdoc />
     public string QuoteIdentifier(string identifier)
     {
-        return QuoteIdentifierCore(identifier, "MySQL");
+        return QuoteIdentifierCore(identifier, "MySQL", BuiltInDialectCapabilities.MySql);
     }
 
     /// <inheritdoc />
@@ -112,7 +126,7 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
         return joinType switch
         {
             JoinType.Inner or JoinType.Left or JoinType.Right or JoinType.Cross => true,
-            JoinType.Full => false,
+            JoinType.Full => BuiltInDialectCapabilities.MySql.SupportsFullJoin,
             _ => throw new ArgumentOutOfRangeException(nameof(joinType), joinType, "Unknown join type."),
         };
     }
@@ -120,7 +134,7 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     /// <inheritdoc />
     public string GetColumnType(ColumnType type, int? length = null, int? precision = null, int? scale = null)
     {
-        return GetColumnTypeCore(type, length, precision, scale, "MySQL", 30);
+        return GetColumnTypeCore(type, length, precision, scale, "MySQL", BuiltInDialectCapabilities.MySql);
     }
 
     /// <inheritdoc />
@@ -195,11 +209,12 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     /// <summary>Quotes an identifier using shared MySQL-family syntax.</summary>
     /// <param name="identifier">The identifier.</param>
     /// <param name="database">The database name used in validation errors.</param>
+    /// <param name="capabilities">The shared identifier restrictions.</param>
     /// <returns>The escaped identifier.</returns>
-    internal static string QuoteIdentifierCore(string identifier, string database)
+    internal static string QuoteIdentifierCore(string identifier, string database, BuiltInDialectCapabilities capabilities)
     {
         Guard.NotNullOrWhiteSpace(identifier);
-        if (identifier.Contains('\0'))
+        if (capabilities.RejectsNulIdentifiers && identifier.Contains('\0'))
         {
             throw new ArgumentException($"{database} identifiers cannot contain NUL.", nameof(identifier));
         }
@@ -213,24 +228,29 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     /// <param name="precision">The decimal precision.</param>
     /// <param name="scale">The decimal scale.</param>
     /// <param name="database">The database name.</param>
-    /// <param name="maximumScale">The supported decimal scale.</param>
+    /// <param name="capabilities">The shared column limits.</param>
     /// <returns>The SQL type.</returns>
-    internal static string GetColumnTypeCore(ColumnType type, int? length, int? precision, int? scale, string database, int maximumScale)
+    internal static string GetColumnTypeCore(ColumnType type, int? length, int? precision, int? scale, string database, BuiltInDialectCapabilities capabilities)
     {
         ColumnDefinitionValidator.ValidateType(type, length, precision, scale);
-        if (precision > 65)
+        if (precision > capabilities.MaximumDecimalPrecision)
         {
-            throw new ArgumentOutOfRangeException(nameof(precision), $"{database} supports decimal precision up to 65.");
+            throw new ArgumentOutOfRangeException(nameof(precision), $"{database} supports decimal precision up to {capabilities.MaximumDecimalPrecision}.");
         }
 
-        if (scale > maximumScale)
+        if (scale > capabilities.MaximumDecimalScale)
         {
-            throw new ArgumentOutOfRangeException(nameof(scale), $"{database} supports decimal scale up to {maximumScale}.");
+            throw new ArgumentOutOfRangeException(nameof(scale), $"{database} supports decimal scale up to {capabilities.MaximumDecimalScale}.");
         }
 
-        if (length > 65535)
+        if (length > capabilities.MaximumTextLength)
         {
-            throw new ArgumentOutOfRangeException(nameof(length), $"{database} VARCHAR length cannot exceed 65535.");
+            throw new ArgumentOutOfRangeException(nameof(length), $"{database} VARCHAR length cannot exceed {capabilities.MaximumTextLength}.");
+        }
+
+        if (!capabilities.SupportsTimeZoneColumnTypes && type is ColumnType.TimestampWithTimeZone or ColumnType.Interval)
+        {
+            throw new NotSupportedException($"{database} does not support column type {type}.");
         }
 
         return type switch
@@ -248,8 +268,6 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
             ColumnType.Date => "DATE",
             ColumnType.Time => "TIME(6)",
             ColumnType.Timestamp => "DATETIME(6)",
-            ColumnType.TimestampWithTimeZone or ColumnType.Interval =>
-                throw new NotSupportedException($"{database} does not support column type {type}."),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown column type."),
         };
     }

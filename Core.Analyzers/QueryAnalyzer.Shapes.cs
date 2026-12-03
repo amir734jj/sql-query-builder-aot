@@ -329,7 +329,7 @@ public sealed partial class QueryAnalyzer
             return "A table must be specified";
         }
 
-        if (kind == "CreateDropIndex" && !hasTable && database is "MySQL" or "MariaDB")
+        if (kind == "CreateDropIndex" && !hasTable && Capabilities(database) is { DropIndexRequiresTable: true })
         {
             return $"{database} DROP INDEX requires the indexed table";
         }
@@ -367,7 +367,8 @@ public sealed partial class QueryAnalyzer
                 return "SELECT requires at least one column";
             }
 
-            if (database is "PostgreSQL" or "MySQL" && calls.Any(call => call.TargetMethod.Name == "Distinct"))
+            if (Capabilities(database) is { SupportsDistinctOrderByUnselectedColumns: false }
+                && calls.Any(call => call.TargetMethod.Name == "Distinct"))
             {
                 var names = new List<string>();
                 foreach (var selection in selections)

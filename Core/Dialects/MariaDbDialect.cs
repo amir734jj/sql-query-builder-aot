@@ -26,13 +26,15 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
     public IEqualityComparer<string?> IdentifierComparer => StringComparer.OrdinalIgnoreCase;
 
     /// <inheritdoc />
-    public InsertConflictSyntax InsertConflictSyntax => InsertConflictSyntax.OnDuplicateKey;
+    public InsertConflictSyntax InsertConflictSyntax => BuiltInDialectCapabilities.MariaDb.SupportsOnDuplicateKeyUpdate
+        ? InsertConflictSyntax.OnDuplicateKey
+        : InsertConflictSyntax.None;
 
     /// <inheritdoc />
     public bool UpsertUsesValuesReference => true;
 
     /// <inheritdoc />
-    public bool SupportsLimitedInSubquery => false;
+    public bool SupportsLimitedInSubquery => BuiltInDialectCapabilities.MariaDb.SupportsLimitedInSubquery;
 
     /// <inheritdoc />
     public bool SupportsCommonTableExpressions => true;
@@ -47,22 +49,22 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
     public bool SupportsAlterTable => true;
 
     /// <inheritdoc />
-    public bool SupportsPartialColumnChanges => false;
+    public bool SupportsPartialColumnChanges => BuiltInDialectCapabilities.MariaDb.SupportsPartialColumnChanges;
 
     /// <inheritdoc />
     public DropConstraintSyntax DropConstraintSyntax => DropConstraintSyntax.MariaDb;
 
     /// <inheritdoc />
-    public bool RejectsUnprefixedTextKeys => true;
+    public bool RejectsUnprefixedTextKeys => BuiltInDialectCapabilities.MariaDb.RejectsUnprefixedTextKeys;
 
     /// <inheritdoc />
-    public bool ValidatesUniqueTextKeys => false;
+    public bool ValidatesUniqueTextKeys => BuiltInDialectCapabilities.MariaDb.ValidatesUniqueTextKeys;
 
     /// <inheritdoc />
     public bool SupportsCreateIndex => true;
 
     /// <inheritdoc />
-    public bool SupportsPartialIndexes => false;
+    public bool SupportsPartialIndexes => BuiltInDialectCapabilities.MariaDb.SupportsPartialIndexes;
 
     /// <inheritdoc />
     public bool SupportsDropTable => true;
@@ -71,13 +73,31 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
     public bool SupportsDropIndex => true;
 
     /// <inheritdoc />
-    public bool DropIndexRequiresTable => true;
+    public bool DropIndexRequiresTable => BuiltInDialectCapabilities.MariaDb.DropIndexRequiresTable;
 
     /// <inheritdoc />
     public string AutoIncrementClause => SharedSyntax.AutoIncrementClause;
 
     /// <inheritdoc />
-    public bool SupportsDateTimeOffsetArithmetic => false;
+    public bool SupportsDateTimeOffsetArithmetic => BuiltInDialectCapabilities.MariaDb.SupportsDateTimeOffsetArithmetic;
+
+    /// <inheritdoc />
+    public bool SupportsCreateIndexIfNotExists => BuiltInDialectCapabilities.MariaDb.SupportsCreateIndexIfNotExists;
+
+    /// <inheritdoc />
+    public bool SupportsDropIndexIfNotExists => BuiltInDialectCapabilities.MariaDb.SupportsDropIndexIfNotExists;
+
+    /// <inheritdoc />
+    public bool RequiresFullTableRebuildForAlterations => BuiltInDialectCapabilities.MariaDb.RequiresFullTableRebuildForAlterations;
+
+    /// <inheritdoc />
+    public bool SupportsQualifiedForeignKeyReferences => BuiltInDialectCapabilities.MariaDb.SupportsQualifiedForeignKeyReferences;
+
+    /// <inheritdoc />
+    public bool SupportsAddNotNullWithoutDefault => BuiltInDialectCapabilities.MariaDb.SupportsAddNotNullWithoutDefault;
+
+    /// <inheritdoc />
+    public bool SupportsDistinctOrderByUnselectedColumns => BuiltInDialectCapabilities.MariaDb.SupportsDistinctOrderByUnselectedColumns;
 
     /// <inheritdoc />
     public bool AutoIncrementIncludesPrimaryKey => SharedSyntax.AutoIncrementIncludesPrimaryKey;
@@ -85,7 +105,7 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
     /// <inheritdoc />
     public string QuoteIdentifier(string identifier)
     {
-        return MySqlDialect.QuoteIdentifierCore(identifier, "MariaDB");
+        return MySqlDialect.QuoteIdentifierCore(identifier, "MariaDB", BuiltInDialectCapabilities.MariaDb);
     }
 
     /// <inheritdoc />
@@ -97,7 +117,9 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
     /// <inheritdoc />
     public bool SupportsJoin(JoinType joinType)
     {
-        return SharedSyntax.SupportsJoin(joinType);
+        return joinType == JoinType.Full
+            ? BuiltInDialectCapabilities.MariaDb.SupportsFullJoin
+            : SharedSyntax.SupportsJoin(joinType);
     }
 
     /// <inheritdoc />
@@ -109,7 +131,7 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
             return "UUID";
         }
 
-        return MySqlDialect.GetColumnTypeCore(type, length, precision, scale, "MariaDB", 38);
+        return MySqlDialect.GetColumnTypeCore(type, length, precision, scale, "MariaDB", BuiltInDialectCapabilities.MariaDb);
     }
 
     /// <inheritdoc />
