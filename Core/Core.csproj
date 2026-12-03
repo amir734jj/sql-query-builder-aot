@@ -10,10 +10,10 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.21</Version>
+        <Version>1.0.22</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
-        <PackageReleaseNotes>More compile time checks.</PackageReleaseNotes>
+        <PackageReleaseNotes>Union and recursive joins are now supported.</PackageReleaseNotes>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageTags>sql;query;builder;aot</PackageTags>
         <RepositoryUrl>https://github.com/amir734jj/sql-query-builder-aot</RepositoryUrl>
