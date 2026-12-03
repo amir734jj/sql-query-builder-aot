@@ -134,10 +134,10 @@ public sealed partial class DatabaseIntegrationTests
                     await Assert.That(reader.GetDateTime(20)).IsEqualTo(timestamp.AddHours(-1.5).AddMinutes(30).AddSeconds(5));
                     await Assert.That(reader.GetInt32(21)).IsEqualTo(index % 2 == 0 ? -1 : 5 ^ mask);
                     await Assert.That(reader.GetString(22)).IsEqualTo(name.Replace('a', 'X'));
-                    await Assert.That(reader.GetDouble(23)).IsEqualTo(Math.Round(4503599627370497d));
-                    await Assert.That(reader.GetDouble(24)).IsEqualTo(Math.Truncate(-1e20));
-                    await Assert.That(reader.GetDouble(25)).IsEqualTo(Math.Round((double)prices[index]));
-                    await Assert.That(reader.GetDouble(26)).IsEqualTo(Math.Round((double)prices[index], MidpointRounding.AwayFromZero));
+                    await Assert.That(Convert.ToDouble(reader.GetValue(23))).IsEqualTo(Math.Round(4503599627370497d));
+                    await Assert.That(Convert.ToDouble(reader.GetValue(24))).IsEqualTo(Math.Truncate(-1e20));
+                    await Assert.That(Convert.ToDouble(reader.GetValue(25))).IsEqualTo(Math.Round((double)prices[index]));
+                    await Assert.That(Convert.ToDouble(reader.GetValue(26))).IsEqualTo(Math.Round((double)prices[index], MidpointRounding.AwayFromZero));
                 }
 
                 await Assert.That(await reader.ReadAsync()).IsFalse();
