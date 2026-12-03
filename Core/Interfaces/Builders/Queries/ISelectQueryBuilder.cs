@@ -663,6 +663,11 @@ public interface ISelectQueryBuilder<
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties);
 
+    /// <summary>Adds all source columns to the SELECT list.</summary>
+    /// <param name="wildcard">Must be <c>*</c>. With joins, selects columns from every source.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Select(string wildcard);
+
     /// <summary>Extracts a mapped JSON property's value as text, using SQL NULL for missing values and JSON null.</summary>
     /// <param name="property">The mapped JSON property.</param>
     /// <param name="path">A path starting with $, using .property names or [non-negative array indexes].</param>

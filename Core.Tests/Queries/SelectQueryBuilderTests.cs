@@ -252,6 +252,56 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(joinedReader.FieldCount).IsEqualTo(2);
     }
 
+    /// <summary>Checks typed wildcard selection with expression filters and diagnostic previews.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task TypedWildcardSelectionExecutes()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Users (Id INTEGER, department_id INTEGER, Name TEXT);
+            INSERT INTO Users VALUES (1, 10, 'a*gmail.com'), (2, 20, 'a@gmail.com');
+            """;
+        command.ExecuteNonQuery();
+
+        var query = Queries.CreateSelect<UserRow>()
+            .Where(user => user.Name.EndsWith("*gmail.com"))
+            .Select("*").Build();
+        await Assert.That(query.Sql.StartsWith("SELECT * FROM \"Users\" WHERE ", StringComparison.Ordinal)).IsTrue();
+        var preview = query.ToString(formatted: true, inlineParameters: true);
+        await Assert.That(preview.Contains("'*gmail.com'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(preview.Contains("@p", StringComparison.Ordinal)).IsFalse();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(reader.Read()).IsTrue();
+        await Assert.That(reader.FieldCount).IsEqualTo(3);
+        await Assert.That(reader.GetInt32(0)).IsEqualTo(1);
+        await Assert.That(reader.Read()).IsFalse();
+    }
+
+    /// <summary>Checks typed wildcard validation and joined query semantics.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task TypedWildcardSelectionValidatesAndIncludesJoinedSources()
+    {
+        var builder = Queries.CreateSelect<UserRow>().Select([row => row.Id]);
+        foreach (var invalid in new string[] { null!, string.Empty, "Name", " * " })
+        {
+            await Assert.That(() => builder.Select(invalid)).Throws<ArgumentException>();
+        }
+
+        await Assert.That(builder.Build().Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\"");
+        var joined = Queries.CreateSelect<UserRow>().Join<DepartmentRow>(JoinType.Cross).Select("*").Build();
+        await Assert.That(joined.Sql).IsEqualTo(
+            "SELECT * FROM \"Users\" AS \"t0\" CROSS JOIN \"Departments\" AS \"t1\"");
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select("*").GroupBy(row => row.Id).Build())
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select([row => row.Id])
+            .WhereInSubquery<UserRow>(row => row.Id, sub => sub.Select("*"))).Throws<InvalidOperationException>();
+    }
+
     /// <summary>Checks wildcard validation and unknown UNION output sizes.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]

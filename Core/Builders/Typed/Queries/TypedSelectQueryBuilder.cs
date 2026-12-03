@@ -163,6 +163,18 @@ internal partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder<T> Select(string wildcard)
+    {
+        if (wildcard != "*")
+        {
+            throw new ArgumentException("Only '*' is supported for a typed wildcard selection.", nameof(wildcard));
+        }
+
+        this.builder.Select(wildcard);
+        return this;
+    }
+
+    /// <inheritdoc />
     public ISelectQueryBuilder<T> SelectJsonText(Expression<Func<T, object?>> property, string path, string alias)
     {
         return this.SelectJsonText<T>(property, path, alias);

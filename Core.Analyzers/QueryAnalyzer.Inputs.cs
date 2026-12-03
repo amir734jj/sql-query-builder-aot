@@ -51,7 +51,12 @@ public sealed partial class QueryAnalyzer
             }
 
             string? error = null;
-            if (parameter.Name is "table" or "schema" or "name" or "newName" or "column" or "referencedTable"
+            if (parameter.Name == "wildcard" && value.ConstantValue is { HasValue: true } wildcard
+                && !Equals(wildcard.Value, "*"))
+            {
+                error = "Typed wildcard selection only accepts '*'";
+            }
+            else if (parameter.Name is "table" or "schema" or "name" or "newName" or "column" or "referencedTable"
                 or "alias" or "sourceAlias" or "leftColumn" or "rightColumn" or "leftAlias")
             {
                 if (value.ConstantValue is { HasValue: true } constant
@@ -260,7 +265,7 @@ public sealed partial class QueryAnalyzer
 
     private static bool TryColumns(IInvocationOperation call, out string[] names)
     {
-        var argument = Argument(call, "columns") ?? Argument(call, "properties") ?? Argument(call, "column")
+        var argument = Argument(call, "columns") ?? Argument(call, "properties") ?? Argument(call, "wildcard") ?? Argument(call, "column")
             ?? Argument(call, "property") ?? (call.TargetMethod.Name == "Column" ? Argument(call, "name") : null);
         return TryColumns(argument, out names);
     }

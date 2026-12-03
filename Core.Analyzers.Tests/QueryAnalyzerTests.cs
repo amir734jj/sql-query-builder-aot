@@ -487,6 +487,21 @@ public sealed class QueryAnalyzerTests
         await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
     }
 
+    /// <summary>Checks analyzer handling of typed wildcard selections.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <param name="expectedId">The expected diagnostic.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"*gmail.com\")).Select(\"*\").Build()", "")]
+    [Arguments("new SqlQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateSelect<User>().Select(\"*\").Distinct().OrderBy(x => x.Name).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select(\"Name\")", "SQLAOT009")]
+    [Arguments("q.CreateSelect<User>().Select((string)null)", "SQLAOT009")]
+    public async Task TypedWildcardSelectionsAreAnalyzed(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+    }
+
     /// <summary>Accepts DateTimeOffset predicates only for dialects with UTC-aware date support.</summary>
     /// <param name="database">The supported dialect.</param>
     /// <returns>The asynchronous test.</returns>
