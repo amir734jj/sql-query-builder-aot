@@ -453,7 +453,16 @@ internal sealed class QueryCacheKey
                     this.Arithmetic(function.Arguments[index]);
                 }
 
-                if (function.Name is "STR_STARTS_WITH" or "STR_ENDS_WITH")
+                if (this.dialect == "sqlite" && function.Name is "NUM_FLOOR" or "NUM_CEILING" or "NUM_TRUNCATE" or "BIT_XOR_32" or "BIT_XOR_64")
+                {
+                    var argumentValues = this.Values.Skip(argumentValueStarts[0]).ToArray();
+                    var repeats = function.Name == "NUM_TRUNCATE" ? 3 : function.Name.StartsWith("NUM_", StringComparison.Ordinal) ? 5 : 1;
+                    for (var index = 0; index < repeats; index++)
+                    {
+                        this.Values.AddRange(argumentValues);
+                    }
+                }
+                else if (function.Name is "STR_STARTS_WITH" or "STR_ENDS_WITH")
                 {
                     var repeats = this.dialect == "sqlite" && function.Name == "STR_ENDS_WITH" ? 2 : 1;
                     var argumentValues = this.Values.Skip(argumentValueStarts[1]).ToArray();
@@ -551,6 +560,14 @@ internal sealed class QueryCacheKey
                     else
                     {
                         this.Add(condition.Values.Length);
+                        if (this.dialect == "sqlite" && condition.Expression.Arithmetic is not null)
+                        {
+                            foreach (var value in condition.Values)
+                            {
+                                this.Add(value is decimal);
+                            }
+                        }
+
                         this.Values.AddRange(condition.Values);
                     }
 

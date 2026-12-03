@@ -78,7 +78,11 @@ public sealed partial class QueryAnalyzer
                 continue;
             }
 
-            var analysis = new PredicateAnalysis(lambda.Symbol.Parameters[0], invocation.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder");
+            var analysis = new PredicateAnalysis(
+                lambda.Symbol.Parameters[0],
+                invocation.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder",
+                context.SemanticModel,
+                context.CancellationToken);
             if (analysis.Check(body) is { } unsupported)
             {
                 var message = unsupported is IInvocationOperation call
@@ -96,7 +100,9 @@ public sealed partial class QueryAnalyzer
     /// <summary>Checks the operation grammar accepted by the runtime predicate parser.</summary>
     /// <param name="input">The model or projected-row parameter.</param>
     /// <param name="namedJoin">Whether anonymous joined-row members identify model columns.</param>
-    private sealed class PredicateAnalysis(IParameterSymbol input, bool namedJoin)
+    /// <param name="model">The semantic model used for scalar method validation.</param>
+    /// <param name="token">The analysis cancellation token.</param>
+    private sealed class PredicateAnalysis(IParameterSymbol input, bool namedJoin, SemanticModel model, CancellationToken token)
     {
         /// <summary>Finds the first unsupported operation in an inline boolean predicate.</summary>
         /// <param name="value">The predicate body.</param>
@@ -156,6 +162,12 @@ public sealed partial class QueryAnalyzer
                     if (TryCollectionContains(call, out var collection, out var item))
                     {
                         return this.Collection(collection) ?? (this.IsColumn(item) ? null : item);
+                    }
+
+                    if (call.TargetMethod.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                        && call.TargetMethod.Name == "GetValueOrDefault" && call.Type?.SpecialType == SpecialType.System_Boolean)
+                    {
+                        return this.Scalar(call);
                     }
 
                     return IsStringPredicate(call) ? this.StringPredicate(call) : call;
@@ -270,7 +282,7 @@ public sealed partial class QueryAnalyzer
             call.Instance is not null
             && call.Arguments.Length == 1
             && IsDateType(call.TargetMethod.ContainingType)
-            && call.TargetMethod.Name is "AddDays" or "AddMonths" or "AddYears";
+            && call.TargetMethod.Name is "AddDays" or "AddMonths" or "AddYears" or "AddHours" or "AddMinutes" or "AddSeconds";
 
         private bool IsCaptured(IOperation value)
         {
@@ -323,6 +335,17 @@ public sealed partial class QueryAnalyzer
             {
                 case IPropertyReferenceOperation property when IsNullableProperty(property, "Value"):
                     return this.Scalar(property.Instance!);
+                case IPropertyReferenceOperation property when IsNullableProperty(property, "HasValue"):
+                    return this.Scalar(property.Instance!);
+                case IConditionalOperation conditional:
+                    return (conditional.Condition.ConstantValue.HasValue ? null : this.Check(conditional.Condition))
+                        ?? this.Scalar(conditional.WhenTrue) ?? (conditional.WhenFalse is { } otherwise ? this.Scalar(otherwise) : conditional);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.BitwiseNegation, OperatorMethod: null } unary
+                    when IsSignedBitwiseType(unary.Type):
+                    return this.Scalar(unary.Operand);
+                case IBinaryOperation bits when bits.OperatorMethod is null && IsSignedBitwiseType(bits.Type)
+                    && bits.OperatorKind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr:
+                    return this.Scalar(bits.LeftOperand) ?? this.Scalar(bits.RightOperand);
                 case ICoalesceOperation coalesce when !coalesce.ValueConversion.IsUserDefined:
                     return this.Scalar(coalesce.Value) ?? this.Scalar(coalesce.WhenNull);
                 case IBinaryOperation binary when !binary.IsChecked && binary.Type is { } type && IsNumeric(type)
@@ -331,6 +354,21 @@ public sealed partial class QueryAnalyzer
                     return this.Scalar(binary.LeftOperand) ?? this.Scalar(binary.RightOperand);
                 case IInvocationOperation call when IsDateArithmetic(call):
                     return this.IsColumn(call.Instance!) && this.IsCaptured(call.Arguments[0].Value) ? null : call;
+                case IInvocationOperation { Instance: not null } call
+                    when call.TargetMethod.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                        && call.TargetMethod.Name == "GetValueOrDefault" && call.Arguments.Length <= 1
+                        && IsNullableHelperType(call.TargetMethod.ContainingType.TypeArguments[0]):
+                    return this.Scalar(call.Instance) ?? call.Arguments.Select(argument => this.Scalar(argument.Value)).FirstOrDefault(error => error is not null);
+                case IInvocationOperation call when call.TargetMethod.ContainingType.ToDisplayString() == "System.Math"
+                    && call.TargetMethod.Name is "Floor" or "Ceiling" or "Truncate" or "Round":
+                    return call.Syntax is InvocationExpressionSyntax mathSyntax && SupportedMathCall(call.TargetMethod, mathSyntax, model, token)
+                        ? this.Scalar(call.Arguments[0].Value)
+                        : call;
+                case IInvocationOperation { Instance: not null } call
+                    when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String && call.TargetMethod.Name == "Replace":
+                    return call.Syntax is InvocationExpressionSyntax stringSyntax && IsSupportedStringMethod(call.TargetMethod, stringSyntax, model, token)
+                        ? this.Scalar(call.Instance)
+                        : call;
                 case IInvocationOperation call when IsStringPredicate(call):
                     return this.StringPredicate(call);
                 default:

@@ -162,7 +162,7 @@ public sealed partial class QueryAnalyzer
             {
                 if (syntax is InvocationExpressionSyntax methodCall
                     && context.SemanticModel.GetSymbolInfo(methodCall, context.CancellationToken).Symbol is IMethodSymbol
-                        { Name: "AddDays" or "AddMonths" or "AddYears", ContainingType: { } methodType }
+                        { Name: "AddDays" or "AddMonths" or "AddYears" or "AddHours" or "AddMinutes" or "AddSeconds", ContainingType: { } methodType }
                     && methodType.ToDisplayString() == "System.DateTimeOffset")
                 {
                     return methodCall;

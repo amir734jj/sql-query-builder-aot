@@ -3,7 +3,6 @@
 namespace SqlQueryBuilderAot.Utilities.Expressions;
 
 using System.Linq.Expressions;
-using System.Reflection;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Caching;
@@ -62,6 +61,11 @@ internal static class ArithmeticProjection<
             return new ArithmeticValue(constant.Value);
         }
 
+        if ((ArithmeticTypes.IsNumeric(body.Type) || body.Type == typeof(bool)) && ScalarExpressionFeatures.IsCapturedValue(body))
+        {
+            return new ArithmeticValue(ScalarExpressionFeatures.ReadValue(body));
+        }
+
         if ((body is MemberExpression { Expression: var memberExpression } && memberExpression == parameter
                 && (IsSupportedScalar(body.Type) || ArithmeticTypes.IsNumeric(body.Type)))
             || (ArithmeticTypes.IsNumeric(body.Type) && body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } nullable
@@ -90,6 +94,16 @@ internal static class ArithmeticProjection<
     private static ArithmeticExpression ParseSafe(Expression body, ParameterExpression parameter, IMetadataCache cache, ISqlDialect dialect)
     {
         body = Unwrap(body);
+        if ((ArithmeticTypes.IsNumeric(body.Type) || body.Type == typeof(bool)) && ScalarExpressionFeatures.IsCapturedValue(body))
+        {
+            return new ArithmeticValue(ScalarExpressionFeatures.ReadValue(body));
+        }
+
+        if (ScalarExpressionFeatures.TryParse(body, expression => Parse(expression, parameter, cache, dialect), out var feature))
+        {
+            return feature;
+        }
+
         if (body is BinaryExpression { NodeType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply or ExpressionType.Divide } binary
             && ((ArithmeticTypes.IsNumeric(binary.Type) && (binary.Method is null || binary.Method.DeclaringType == typeof(decimal)))
                 || (binary is { NodeType: ExpressionType.Add, Type: var addType, Method.DeclaringType: var declaringType }
@@ -152,14 +166,6 @@ internal static class ArithmeticProjection<
                 ParseSafe(coalesce.Right, parameter, cache, dialect));
         }
 
-        if (body is ConditionalExpression conditional && IsSupportedScalar(conditional.Type))
-        {
-            return new ArithmeticConditional(
-                ParseTest(conditional.Test, parameter, cache, dialect),
-                ParseSafe(conditional.IfTrue, parameter, cache, dialect),
-                ParseSafe(conditional.IfFalse, parameter, cache, dialect));
-        }
-
         if (body is ConstantExpression constant && IsSupportedScalar(constant.Type))
         {
             return new ArithmeticValue(constant.Value);
@@ -183,38 +189,6 @@ internal static class ArithmeticProjection<
         }
 
         throw new ArgumentException("The projection cannot be translated with C# semantics.", nameof(body));
-    }
-
-    /// <summary>
-    /// Parses integral comparisons used by conditional projections.
-    /// </summary>
-    /// <param name="test">The test value.</param>
-    /// <param name="parameter">The parameter value.</param>
-    /// <param name="cache">The cache value.</param>
-    /// <param name="dialect">The SQL dialect.</param>
-    /// <returns>The operation result.</returns>
-    private static ArithmeticExpression ParseTest(Expression test, ParameterExpression parameter, IMetadataCache cache, ISqlDialect dialect)
-    {
-        if (test is BinaryExpression { Method: null } binary && IsSignedInteger(binary.Left.Type)
-            && binary.Left.Type == binary.Right.Type && IsSimpleInteger(binary.Left) && IsSimpleInteger(binary.Right))
-        {
-            var op = binary.NodeType switch
-            {
-                ExpressionType.Equal => "=",
-                ExpressionType.NotEqual => "<>",
-                ExpressionType.GreaterThan => ">",
-                ExpressionType.GreaterThanOrEqual => ">=",
-                ExpressionType.LessThan => "<",
-                ExpressionType.LessThanOrEqual => "<=",
-                _ => throw new ArgumentException("The conditional test is not a supported comparison.", nameof(test)),
-            };
-            return new ArithmeticBinary(
-                op,
-                ParseSafe(binary.Left, parameter, cache, dialect),
-                ParseSafe(binary.Right, parameter, cache, dialect));
-        }
-
-        throw new ArgumentException("Conditional tests require a comparison of non-nullable int or long values.", nameof(test));
     }
 
     private static bool TryParseStringMethod(
@@ -394,6 +368,9 @@ internal static class ArithmeticProjection<
             nameof(DateTime.AddDays) => "DAYS",
             nameof(DateTime.AddMonths) => "MONTHS",
             nameof(DateTime.AddYears) => "YEARS",
+            nameof(DateTime.AddHours) when !IsDateOnly(declaringType) => "HOURS",
+            nameof(DateTime.AddMinutes) when !IsDateOnly(declaringType) => "MINUTES",
+            nameof(DateTime.AddSeconds) when !IsDateOnly(declaringType) => "SECONDS",
             _ => null,
         };
         if (method is null)
@@ -412,7 +389,12 @@ internal static class ArithmeticProjection<
         }
         else if (amount is not (int or double))
         {
-            throw new ArgumentException("DateTime/DateTimeOffset.AddDays requires an integer or double argument.", nameof(call));
+            throw new ArgumentException("DateTime/DateTimeOffset date arithmetic requires an integer or double argument.", nameof(call));
+        }
+
+        if (amount is double number && (double.IsNaN(number) || double.IsInfinity(number)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(call), "Date arithmetic requires a finite amount.");
         }
 
         result = new ArithmeticFunction(
@@ -449,20 +431,7 @@ internal static class ArithmeticProjection<
             : throw new ArgumentException("Substring indexes and lengths must be non-negative integer constants.", nameof(expression));
     }
 
-    private static object? ReadCapturedValue(Expression expression)
-    {
-        expression = Unwrap(expression);
-        return expression switch
-        {
-            ConstantExpression constant => constant.Value,
-            UnaryExpression { NodeType: ExpressionType.Convert, Method: null, Type: var targetType, Operand.Type: var sourceType } conversion
-                when targetType == typeof(double) && sourceType == typeof(int) =>
-                    Convert.ToDouble(ReadCapturedValue(conversion.Operand), System.Globalization.CultureInfo.InvariantCulture),
-            MemberExpression { Member: FieldInfo field, Expression: not null } member =>
-                field.GetValue(ReadCapturedValue(member.Expression)),
-            _ => throw new ArgumentException("Function arguments must be constants or captured fields.", nameof(expression)),
-        };
-    }
+    private static object? ReadCapturedValue(Expression expression) => ScalarExpressionFeatures.ReadValue(Unwrap(expression));
 
     private static bool ReferencesParameter(Expression expression, ParameterExpression parameter)
     {
@@ -548,9 +517,7 @@ internal static class ArithmeticProjection<
     private static bool IsSupportedScalar(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        return type == typeof(string) || type == typeof(byte) || type == typeof(sbyte)
-            || type == typeof(short) || type == typeof(ushort) || type == typeof(int)
-            || type == typeof(uint) || type == typeof(long) || type == typeof(DateTime)
+        return ArithmeticTypes.IsNumeric(type) || type == typeof(bool) || type == typeof(string) || type == typeof(DateTime)
             || type == typeof(DateTimeOffset) || IsDateOnly(type);
     }
 

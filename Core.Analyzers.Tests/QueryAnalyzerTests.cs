@@ -205,6 +205,41 @@ public sealed class QueryAnalyzerTests
         await Assert.That(string.Join("\n", diagnostics)).IsEqualTo(string.Empty);
     }
 
+    /// <summary>Checks the expression grammar shared by scalar projections and predicates.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <returns>The asynchronous test result.</returns>
+    [Test]
+    [Arguments("var multiplier = 1.2m; q.CreateSelect<User>().Select(x => new { Value = x.Price * multiplier })")]
+    [Arguments("bool enabled = true; q.CreateSelect<User>().Select(x => new { Value = enabled && x.IsActive && !(x.Optional > 10) ? x.Price : 0m })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Optional.GetValueOrDefault(7), Present = x.Optional.HasValue, Equal = x.Optional == null ? 1 : 0 })")]
+    [Arguments("var digits = 2; var mode = MidpointRounding.ToEven; q.CreateSelect<User>().Select(x => new { Value = Math.Round(x.Price, digits, mode), Floor = Math.Floor(x.Price), Ceiling = Math.Ceiling(x.Price), Truncate = Math.Truncate(x.Price) })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = (x.Id & 4) ^ -1, Inverted = ~x.Id, Wide = ~((long)x.Id), Nullable = x.Optional | 4 })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name.Replace(\"-\", string.Empty), Char = x.Name.Replace('-', ' ') })")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.CreatedAt.AddHours(1.5).AddMinutes(-2).AddSeconds(3), Offset = x.Stamp.AddHours(1) })")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (x.Id & 4) != 0 && x.Optional.GetValueOrDefault(7) > 3 && Math.Round(x.Price, 1) > 0m && x.Name.Replace(\"-\", \"\") == \"Ada\").Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.CreatedAt.AddMinutes(1.5) > x.CreatedAt).Build()")]
+    public async Task ExtendedScalarExpressionsAreAccepted(string query)
+    {
+        await Assert.That(string.Join("\n", await Analyze(query))).IsEqualTo(string.Empty);
+    }
+
+    /// <summary>Rejects unsafe captures, invalid overloads, and unsupported rounding policies.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <param name="expectedId">The expected diagnostic.</param>
+    /// <returns>The asynchronous test result.</returns>
+    [Test]
+    [Arguments("var value = new Result(); q.CreateSelect<User>().Select(x => new { Value = x.Price * value.Value })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = Math.Round(x.Price, 29) })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = Math.Round(x.Price, MidpointRounding.ToZero) })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name.Replace(\"\", \"x\") })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Name.Replace(\"a\", \"b\", StringComparison.Ordinal) })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Number > 1 ? 1 : 0 })", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => Math.Round(x.Price, -1) > 0m).Build()", "SQLAOT013")]
+    public async Task InvalidExtendedScalarExpressionsAreRejected(string query, string expectedId)
+    {
+        await Assert.That(string.Join(",", (await Analyze(query)).Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+    }
+
     /// <summary>Leaves externally supplied expression trees to the runtime parser.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
@@ -234,7 +269,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select(x => x.Whatever!)", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Whatever!.Value }).Build()", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => x.NullableName!.Substring((-1)!), \"Name\").Build()", "SQLAOT003")]
-    [Arguments("q.CreateSelect<User>().Select(x => !x.IsActive, \"Active\").Build()", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => !x.IsActive, \"Active\").Build()", "")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Hidden!, WhereOperator.Equal, 1)", "SQLAOT001")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).GroupBy(x => x.NullableName!).Build()", "SQLAOT005")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Optional! == (int?)x.Id).Build()", "SQLAOT006")]
@@ -899,6 +934,7 @@ public sealed class QueryAnalyzerTests
                 public short Small { get; set; }
                 public ushort UnsignedShort { get; set; }
                 public int? Optional { get; set; }
+                public decimal Price { get; set; }
                 public Guid Key { get; set; }
                 public PredicateNumber Number { get; set; }
                 public string? NullableName { get; set; }

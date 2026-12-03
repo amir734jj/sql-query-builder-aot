@@ -476,7 +476,18 @@ internal static class QueryRenderer
                 sql.Append(condition.Operator == WhereOperator.Between ? " AND " : ", ");
             }
 
+            var numericDecimal = condition.Expression.Arithmetic is not null && condition.Values[index] is decimal
+                && dialect is SqlQueryBuilderAot.Dialects.SqliteDialect;
+            if (numericDecimal)
+            {
+                sql.Append("CAST(");
+            }
+
             AppendParameter(sql, parameters, condition.Values[index], dialect);
+            if (numericDecimal)
+            {
+                sql.Append(" AS NUMERIC)");
+            }
         }
 
         if (condition.Operator == WhereOperator.In)

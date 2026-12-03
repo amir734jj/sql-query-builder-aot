@@ -111,6 +111,11 @@ public sealed partial class QueryAnalyzer
             return null;
         }
 
+        if ((IsNumeric(type) || type.SpecialType == SpecialType.System_Boolean) && IsCapturedValue(expression, model, cancellationToken))
+        {
+            return null;
+        }
+
         if (expression is MemberAccessExpressionSyntax member)
         {
             var property = model.GetSymbolInfo(member, cancellationToken).Symbol as IPropertySymbol;
@@ -121,6 +126,12 @@ public sealed partial class QueryAnalyzer
             }
 
             var declaringType = property?.ContainingType;
+            if (declaringType?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                && property?.Name is "HasValue" or "Value")
+            {
+                return ProjectionError(member.Expression, input, model, cancellationToken);
+            }
+
             if (property?.Name == "Length" && declaringType?.SpecialType == SpecialType.System_String)
             {
                 return ProjectionError(member.Expression, input, model, cancellationToken);
@@ -137,6 +148,28 @@ public sealed partial class QueryAnalyzer
 
         if (expression is BinaryExpressionSyntax binary)
         {
+            if (binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression
+                or SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression or SyntaxKind.LessThanExpression
+                or SyntaxKind.LessThanOrEqualExpression or SyntaxKind.GreaterThanExpression or SyntaxKind.GreaterThanOrEqualExpression
+                || (binary.Kind() is SyntaxKind.BitwiseAndExpression or SyntaxKind.BitwiseOrExpression or SyntaxKind.ExclusiveOrExpression
+                    && IsSignedBitwiseType(type)))
+            {
+                if (binary.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression
+                    && model.GetTypeInfo(binary.Left, cancellationToken).Type?.SpecialType == SpecialType.System_String)
+                {
+                    return "String comparisons are not supported in conditional projections";
+                }
+
+                if (model.GetOperation(binary, cancellationToken) is Microsoft.CodeAnalysis.Operations.IBinaryOperation { OperatorMethod: { } op }
+                    && op.ContainingType.SpecialType != SpecialType.System_Decimal && !IsDateType(op.ContainingType))
+                {
+                    return "User-defined operators are not supported";
+                }
+
+                return ProjectionError(binary.Left, input, model, cancellationToken)
+                    ?? ProjectionError(binary.Right, input, model, cancellationToken);
+            }
+
             if (binary.IsKind(SyntaxKind.AddExpression) && type.SpecialType == SpecialType.System_String)
             {
                 return StringProjectionOperandError(binary.Left, input, model, cancellationToken)
@@ -204,9 +237,34 @@ public sealed partial class QueryAnalyzer
             return ProjectionError(unary.Operand, input, model, cancellationToken);
         }
 
+        if (expression is PrefixUnaryExpressionSyntax not
+            && ((not.IsKind(SyntaxKind.LogicalNotExpression) && type.SpecialType == SpecialType.System_Boolean)
+                || (not.IsKind(SyntaxKind.BitwiseNotExpression) && IsSignedBitwiseType(type))))
+        {
+            return ProjectionError(not.Operand, input, model, cancellationToken);
+        }
+
         if (expression is InvocationExpressionSyntax call)
         {
             var method = model.GetSymbolInfo(call, cancellationToken).Symbol as IMethodSymbol;
+            if (method?.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                && method.Name == "GetValueOrDefault" && method.Parameters.Length <= 1
+                && IsNullableHelperType(method.ContainingType.TypeArguments[0])
+                && call.Expression is MemberAccessExpressionSyntax nullableMethod)
+            {
+                return ProjectionError(nullableMethod.Expression, input, model, cancellationToken)
+                    ?? call.ArgumentList.Arguments.Select(argument => ProjectionError(argument.Expression, input, model, cancellationToken))
+                        .FirstOrDefault(error => error is not null);
+            }
+
+            if (method?.ContainingType.ToDisplayString() == "System.Math"
+                && method.Name is "Floor" or "Ceiling" or "Truncate" or "Round")
+            {
+                return SupportedMathCall(method, call, model, cancellationToken)
+                    ? ProjectionError(call.ArgumentList.Arguments[0].Expression, input, model, cancellationToken)
+                    : "Numeric functions require valid captured digits and ToEven or AwayFromZero rounding";
+            }
+
             if (method?.ContainingType.ToDisplayString() == "System.Math" && method.Name == "Abs"
                 && call.ArgumentList.Arguments.Count == 1 && IsSignedInteger(type))
             {
@@ -259,7 +317,7 @@ public sealed partial class QueryAnalyzer
             }
 
             if (method is not null && IsDateType(method.ContainingType)
-                && method.Name is "AddDays" or "AddMonths" or "AddYears"
+                && method.Name is "AddDays" or "AddMonths" or "AddYears" or "AddHours" or "AddMinutes" or "AddSeconds"
                 && call.ArgumentList.Arguments.Count == 1
                 && IsCapturedValue(call.ArgumentList.Arguments[0].Expression, model, cancellationToken)
                 && call.Expression is MemberAccessExpressionSyntax { Expression: var dateReceiver })
@@ -272,20 +330,8 @@ public sealed partial class QueryAnalyzer
 
         if (expression is ConditionalExpressionSyntax conditional)
         {
-            if (conditional.Condition is not BinaryExpressionSyntax test
-                || test.Kind() is not (SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression
-                    or SyntaxKind.GreaterThanExpression or SyntaxKind.GreaterThanOrEqualExpression
-                    or SyntaxKind.LessThanExpression or SyntaxKind.LessThanOrEqualExpression)
-                || !IsSimpleInteger(test.Left, input, model, cancellationToken)
-                || !IsSimpleInteger(test.Right, input, model, cancellationToken)
-                || !SymbolEqualityComparer.Default.Equals(
-                    model.GetTypeInfo(test.Left, cancellationToken).Type,
-                    model.GetTypeInfo(test.Right, cancellationToken).Type))
-            {
-                return "Conditional tests require a comparison of non-nullable int or long properties or literals";
-            }
-
-            return ProjectionError(conditional.WhenTrue, input, model, cancellationToken)
+            return ProjectionError(conditional.Condition, input, model, cancellationToken)
+                   ?? ProjectionError(conditional.WhenTrue, input, model, cancellationToken)
                    ?? ProjectionError(conditional.WhenFalse, input, model, cancellationToken);
         }
 
@@ -328,6 +374,15 @@ public sealed partial class QueryAnalyzer
             return arguments.All(argument => IsCapturedNonNegativeInt(argument.Expression, model, token));
         }
 
+        if (method.Name == "Replace" && arguments.Count == 2
+            && method.Parameters[0].Type.SpecialType is SpecialType.System_String or SpecialType.System_Char
+            && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.Parameters[1].Type))
+        {
+            var oldValue = model.GetConstantValue(arguments[0].Expression, token);
+            return arguments.All(argument => IsCapturedValue(argument.Expression, model, token))
+                && (!oldValue.HasValue || oldValue.Value is char || oldValue.Value is string { Length: > 0 });
+        }
+
         return method.Name is "Contains" or "StartsWith" or "EndsWith"
             && arguments.Count == 1
             && method.Parameters[0].Type.SpecialType == SpecialType.System_String
@@ -357,12 +412,58 @@ public sealed partial class QueryAnalyzer
 
         return expression switch
         {
-            IdentifierNameSyntax => model.GetSymbolInfo(expression, token).Symbol is ILocalSymbol or IFieldSymbol { IsStatic: false },
+            MemberAccessExpressionSyntax member when model.GetSymbolInfo(member, token).Symbol is IFieldSymbol
+                { Name: "Empty", ContainingType.SpecialType: SpecialType.System_String } => true,
+            IdentifierNameSyntax => model.GetSymbolInfo(expression, token).Symbol is ILocalSymbol or IParameterSymbol or IFieldSymbol { IsStatic: false },
+            ThisExpressionSyntax => true,
+            CastExpressionSyntax cast => model.GetTypeInfo(cast.Expression, token).Type is { } source
+                && model.GetTypeInfo(cast, token).Type is { } target && IsSafeCapturedConversion(source, target)
+                && IsCapturedValue(cast.Expression, model, token),
             MemberAccessExpressionSyntax member =>
                 model.GetSymbolInfo(member, token).Symbol is IFieldSymbol { IsStatic: false }
                 && IsCapturedValue(member.Expression, model, token),
             _ => false,
         };
+    }
+
+    private static bool IsSignedBitwiseType(ITypeSymbol? type) => IsSignedInteger(
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type);
+
+    private static bool IsNullableHelperType(ITypeSymbol type) => IsNumeric(type) || type.SpecialType == SpecialType.System_Boolean
+        || type.ToDisplayString() is "System.DateTime" or "System.DateTimeOffset";
+
+    private static bool IsSafeCapturedConversion(ITypeSymbol source, ITypeSymbol target) =>
+        ((source.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
+            or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64)
+            && target.SpecialType is SpecialType.System_Double or SpecialType.System_Single or SpecialType.System_Decimal)
+        || (source.SpecialType == SpecialType.System_Single && target.SpecialType == SpecialType.System_Double);
+
+    private static bool SupportedMathCall(
+        IMethodSymbol method, InvocationExpressionSyntax call, SemanticModel model, CancellationToken token)
+    {
+        if (method.Name != "Round")
+        {
+            return method.Parameters.Length == 1;
+        }
+
+        foreach (var argument in call.ArgumentList.Arguments.Skip(1))
+        {
+            if (!IsCapturedValue(argument.Expression, model, token))
+            {
+                return false;
+            }
+
+            var value = model.GetConstantValue(argument.Expression, token);
+            var type = model.GetTypeInfo(argument.Expression, token).Type;
+            if (value.HasValue && ((type?.SpecialType == SpecialType.System_Int32
+                    && value.Value is int digits && (digits < 0 || digits > (method.ReturnType.SpecialType == SpecialType.System_Decimal ? 28 : 15)))
+                || (type?.ToDisplayString() == "System.MidpointRounding" && value.Value is int mode && mode is not (0 or 1))))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Gets or sets the IsSimpleInteger value.</summary>

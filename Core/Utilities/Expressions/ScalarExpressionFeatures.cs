@@ -1,0 +1,305 @@
+// This file is part of SqlQueryBuilderAot.
+
+namespace SqlQueryBuilderAot.Utilities.Expressions;
+
+using System.Globalization;
+using System.Linq.Expressions;
+using System.Reflection;
+using SqlQueryBuilderAot.Models.Expressions;
+
+/// <summary>Translates scalar features shared by projections and predicates without executing user code.</summary>
+internal static class ScalarExpressionFeatures
+{
+    /// <summary>Checks whether a value consists only of constants, instance fields, and numeric conversions.</summary>
+    /// <param name="expression">The value expression.</param>
+    /// <returns>Whether the value can be read without invoking user code.</returns>
+    internal static bool IsCapturedValue(Expression expression) => expression switch
+    {
+        ConstantExpression => true,
+        MemberExpression { Member.DeclaringType: var owner, Member.Name: nameof(string.Empty) } when owner == typeof(string) => true,
+        MemberExpression { Member: FieldInfo { IsStatic: false }, Expression: not null } member => IsCapturedValue(member.Expression),
+        UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
+            when ArithmeticTypes.IsNumeric(conversion.Type) && ArithmeticTypes.IsNumeric(conversion.Operand.Type)
+                && IsSafeNumericConversion(conversion.Operand.Type, conversion.Type) => IsCapturedValue(conversion.Operand),
+        UnaryExpression { NodeType: ExpressionType.Convert, Method.DeclaringType: var owner } conversion
+            when owner == typeof(decimal) && ArithmeticTypes.IsIntegral(conversion.Operand.Type)
+                && conversion.Type == typeof(decimal) => IsCapturedValue(conversion.Operand),
+        _ => false,
+    };
+
+    /// <summary>Reads constants and captured fields, rejecting getters and arbitrary method calls.</summary>
+    /// <param name="expression">The value expression.</param>
+    /// <returns>The captured value.</returns>
+    internal static object? ReadValue(Expression expression) => expression switch
+    {
+        ConstantExpression constant => constant.Value,
+        MemberExpression { Member.DeclaringType: var owner, Member.Name: nameof(string.Empty) } when owner == typeof(string) => string.Empty,
+        MemberExpression { Member: FieldInfo { IsStatic: false } field, Expression: not null } member =>
+            field.GetValue(ReadValue(member.Expression)),
+        UnaryExpression conversion when IsCapturedValue(conversion) =>
+            Convert.ChangeType(ReadValue(conversion.Operand), conversion.Type, CultureInfo.InvariantCulture),
+        _ => throw new ArgumentException("Values must be constants or captured fields; getters and method calls are not evaluated.", nameof(expression)),
+    };
+
+    /// <summary>Parses an additional scalar form using the caller's column resolver.</summary>
+    /// <param name="expression">The expression to translate.</param>
+    /// <param name="parse">The recursive scalar parser.</param>
+    /// <param name="result">The translated expression.</param>
+    /// <returns>Whether the expression has a supported feature shape.</returns>
+    internal static bool TryParse(Expression expression, Func<Expression, ArithmeticExpression> parse, out ArithmeticExpression result)
+    {
+        result = null!;
+        if (expression is MemberExpression { Expression: not null } member
+            && Nullable.GetUnderlyingType(member.Expression.Type) is not null)
+        {
+            if (member.Member.Name == nameof(Nullable<int>.HasValue))
+            {
+                result = Function("NULL_HAS_VALUE", parse(member.Expression));
+                return true;
+            }
+
+            if (member.Member.Name == nameof(Nullable<int>.Value))
+            {
+                result = parse(member.Expression);
+                return true;
+            }
+        }
+
+        if (expression is MethodCallExpression { Object: not null } nullableCall
+            && Nullable.GetUnderlyingType(nullableCall.Object.Type) is { } underlying
+            && nullableCall.Method.DeclaringType == nullableCall.Object.Type
+            && nullableCall.Method.Name == nameof(Nullable<int>.GetValueOrDefault)
+            && nullableCall.Arguments.Count <= 1
+            && (ArithmeticTypes.IsNumeric(underlying) || underlying == typeof(bool)
+                || underlying == typeof(DateTime) || underlying == typeof(DateTimeOffset)))
+        {
+            var fallback = nullableCall.Arguments.Count == 1
+                ? parse(nullableCall.Arguments[0])
+                : new ArithmeticValue(DefaultValue(underlying));
+            result = new ArithmeticCoalesce(parse(nullableCall.Object), fallback);
+            return true;
+        }
+
+        if (expression is BinaryExpression { NodeType: ExpressionType.And or ExpressionType.Or or ExpressionType.ExclusiveOr, Method: null } bits
+            && IsSignedInteger(bits.Type))
+        {
+            var operation = bits.NodeType == ExpressionType.And ? "AND" : bits.NodeType == ExpressionType.Or ? "OR" : "XOR";
+            result = new ArithmeticFunction(
+                $"BIT_{operation}_{IntegerWidth(bits.Type)}", [parse(bits.Left), parse(bits.Right)]);
+            return true;
+        }
+
+        if (expression is UnaryExpression { NodeType: ExpressionType.Not, Method: null } complement && IsSignedInteger(complement.Type))
+        {
+            result = Function($"BIT_NOT_{IntegerWidth(complement.Type)}", parse(complement.Operand));
+            return true;
+        }
+
+        if (expression is ConditionalExpression conditional)
+        {
+            result = new ArithmeticConditional(
+                ParseBoolean(conditional.Test, parse), parse(conditional.IfTrue), parse(conditional.IfFalse));
+            return true;
+        }
+
+        if (expression.Type == typeof(bool)
+            && ((expression is BinaryExpression binaryBoolean
+                    && binaryBoolean.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse
+                        or ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
+                        or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual)
+                || expression is UnaryExpression { NodeType: ExpressionType.Not, Method: null }))
+        {
+            result = ParseBoolean(expression, parse);
+            return true;
+        }
+
+        if (expression is MethodCallExpression math && math.Method.DeclaringType == typeof(Math))
+        {
+            if (math.Method.Name is nameof(Math.Floor) or nameof(Math.Ceiling) or nameof(Math.Truncate)
+                && math.Arguments.Count == 1)
+            {
+                result = Function("NUM_" + math.Method.Name.ToUpperInvariant(), parse(math.Arguments[0]));
+                return true;
+            }
+
+            if (math.Method.Name == nameof(Math.Round))
+            {
+                result = ParseRound(math, parse);
+                return true;
+            }
+        }
+
+        if (expression is MethodCallExpression replace
+            && replace.Method.DeclaringType == typeof(string) && replace.Object is not null
+            && replace.Method.Name == nameof(string.Replace) && replace.Arguments.Count == 2
+            && replace.Arguments[0].Type == replace.Arguments[1].Type
+            && (replace.Arguments[0].Type == typeof(string) || replace.Arguments[0].Type == typeof(char)))
+        {
+            var oldValue = ReadValue(replace.Arguments[0])?.ToString();
+            var newValue = ReadValue(replace.Arguments[1])?.ToString() ?? string.Empty;
+            if (string.IsNullOrEmpty(oldValue))
+            {
+                throw new ArgumentException("Replace requires a non-empty, non-null search value.", nameof(expression));
+            }
+
+            result = new ArithmeticFunction("STR_REPLACE", [parse(replace.Object), new ArithmeticValue(oldValue), new ArithmeticValue(newValue)]);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Translates C# boolean tests, including lifted comparisons, without propagating SQL UNKNOWN.</summary>
+    /// <param name="expression">The boolean expression.</param>
+    /// <param name="parse">The scalar parser.</param>
+    /// <returns>The boolean SQL expression.</returns>
+    internal static ArithmeticExpression ParseBoolean(Expression expression, Func<Expression, ArithmeticExpression> parse)
+    {
+        if (expression is UnaryExpression { NodeType: ExpressionType.Not, Method: null } not && not.Type == typeof(bool))
+        {
+            return Function("BOOL_NOT", ParseBoolean(not.Operand, parse));
+        }
+
+        if (expression is BinaryExpression { NodeType: ExpressionType.AndAlso or ExpressionType.OrElse, Method: null } logical)
+        {
+            var left = ParseBoolean(logical.Left, parse);
+            var right = ParseBoolean(logical.Right, parse);
+            return logical.NodeType == ExpressionType.AndAlso
+                ? new ArithmeticConditional(left, right, new ArithmeticValue(false))
+                : new ArithmeticConditional(left, new ArithmeticValue(true), right);
+        }
+
+        if (expression is BinaryExpression comparison
+            && (comparison.Method is null || comparison.Method.DeclaringType == typeof(decimal)
+                || comparison.Method.DeclaringType == typeof(DateTime) || comparison.Method.DeclaringType == typeof(DateTimeOffset)))
+        {
+            var op = comparison.NodeType switch
+            {
+                ExpressionType.Equal => "=",
+                ExpressionType.NotEqual => "<>",
+                ExpressionType.LessThan => "<",
+                ExpressionType.LessThanOrEqual => "<=",
+                ExpressionType.GreaterThan => ">",
+                ExpressionType.GreaterThanOrEqual => ">=",
+                _ => null,
+            };
+            if (op is not null)
+            {
+                var left = ComparisonOperand(comparison.Left, parse);
+                var right = ComparisonOperand(comparison.Right, parse);
+                if (comparison.IsLifted && op is "=" or "<>")
+                {
+                    var equal = new ArithmeticFunction("NULL_SAFE_EQUAL", [left, right]);
+                    return op == "=" ? equal : Function("BOOL_NOT", equal);
+                }
+
+                var test = new ArithmeticBinary(op, left, right);
+                return comparison.IsLifted
+                    ? new ArithmeticCoalesce(test, new ArithmeticValue(false))
+                    : test;
+            }
+        }
+
+        if (expression.Type == typeof(bool) && expression is not BinaryExpression && expression is not UnaryExpression)
+        {
+            return new ArithmeticCoalesce(parse(expression), new ArithmeticValue(false));
+        }
+
+        throw new ArgumentException("Conditional tests require supported boolean expressions.", nameof(expression));
+    }
+
+    private static ArithmeticExpression ParseRound(MethodCallExpression call, Func<Expression, ArithmeticExpression> parse)
+    {
+        var digits = 0;
+        var mode = MidpointRounding.ToEven;
+        foreach (var argument in call.Arguments.Skip(1))
+        {
+            var value = ReadValue(argument);
+            if (value is int precision)
+            {
+                digits = precision;
+            }
+            else if (value is MidpointRounding rounding)
+            {
+                mode = rounding;
+            }
+            else
+            {
+                throw new ArgumentException("Round requires captured or constant digits and midpoint mode.", nameof(call));
+            }
+        }
+
+        if (digits < 0 || digits > (call.Type == typeof(decimal) ? 28 : 15)
+            || mode is not (MidpointRounding.ToEven or MidpointRounding.AwayFromZero))
+        {
+            throw new ArgumentOutOfRangeException(nameof(call), "Round supports valid .NET digits with ToEven or AwayFromZero midpoint rounding.");
+        }
+
+        decimal factor = 1;
+        for (var index = 0; index < digits; index++)
+        {
+            factor *= 10;
+        }
+
+        var scale = new ArithmeticValue(factor);
+        var scaled = new ArithmeticBinary("*", parse(call.Arguments[0]), scale);
+        var absolute = Function("ABS", scaled);
+        var half = new ArithmeticValue(0.5m);
+        var integral = Function("NUM_FLOOR", absolute);
+        var fraction = new ArithmeticBinary("-", absolute, integral);
+        ArithmeticExpression rounded = new ArithmeticConditional(
+            new ArithmeticBinary(">=", fraction, Function("NUM_DECIMAL", half)),
+            new ArithmeticBinary("+", integral, new ArithmeticValue(1)),
+            integral);
+        if (mode == MidpointRounding.ToEven)
+        {
+            var pairs = new ArithmeticBinary(
+                "*", new ArithmeticValue(2), Function("NUM_FLOOR", new ArithmeticBinary("*", absolute, half)));
+            var evenMidpoint = new ArithmeticBinary("=", new ArithmeticBinary("-", absolute, pairs), Function("NUM_DECIMAL", half));
+            rounded = new ArithmeticConditional(evenMidpoint, integral, rounded);
+        }
+
+        var signed = new ArithmeticConditional(
+            new ArithmeticBinary("<", scaled, new ArithmeticValue(0)),
+            new ArithmeticBinary("*", new ArithmeticValue(-1), rounded),
+            rounded);
+        return new ArithmeticBinary("*", signed, new ArithmeticValue(1m / factor));
+    }
+
+    private static ArithmeticFunction Function(string name, ArithmeticExpression argument) => new(name, argument);
+
+    private static ArithmeticExpression ComparisonOperand(Expression operand, Func<Expression, ArithmeticExpression> parse)
+    {
+        var result = parse(operand);
+        return (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(decimal) && result is ArithmeticValue
+            ? Function("NUM_DECIMAL", result)
+            : result;
+    }
+
+    private static bool IsSignedInteger(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(int) || type == typeof(long);
+    }
+
+    private static int IntegerWidth(Type type) => (Nullable.GetUnderlyingType(type) ?? type) == typeof(int) ? 32 : 64;
+
+    private static object DefaultValue(Type type)
+    {
+        if (type == typeof(DateTime))
+        {
+            return default(DateTime);
+        }
+
+        if (type == typeof(DateTimeOffset))
+        {
+            return default(DateTimeOffset);
+        }
+
+        return Convert.ChangeType(0, type, CultureInfo.InvariantCulture);
+    }
+
+    private static bool IsSafeNumericConversion(Type source, Type target) =>
+        (ArithmeticTypes.IsIntegral(source) && (target == typeof(double) || target == typeof(float) || target == typeof(decimal)))
+        || (source == typeof(float) && target == typeof(double));
+}

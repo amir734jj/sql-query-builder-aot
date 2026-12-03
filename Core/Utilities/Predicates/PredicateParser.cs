@@ -168,6 +168,11 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
         {
             this.result = Condition(this.Scalar(node), WhereOperator.Equal, true);
         }
+        else if (node.Type == typeof(bool) && dialect is IArithmeticProjectionDialect
+            && ScalarExpressionFeatures.TryParse(node, this.Scalar, out var expression))
+        {
+            this.result = Condition(expression, WhereOperator.Equal, true);
+        }
         else
         {
             throw new ArgumentException($"Unsupported predicate method '{node.Method}' in '{node}'.", nameof(node));
@@ -297,6 +302,11 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
             return new ArithmeticValue(Value(expression));
         }
 
+        if (ArithmeticTypes.IsNumeric(expression.Type) && ScalarExpressionFeatures.IsCapturedValue(expression))
+        {
+            return new ArithmeticValue(ScalarExpressionFeatures.ReadValue(expression));
+        }
+
         if (expression is MemberExpression nullable && IsNullableMember(nullable, nameof(Nullable<int>.Value)))
         {
             return this.Scalar(nullable.Expression!);
@@ -305,6 +315,12 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
         if (expression is BinaryExpression { NodeType: ExpressionType.Coalesce, Conversion: null } coalesce)
         {
             return new ArithmeticCoalesce(this.Scalar(coalesce.Left), this.Scalar(coalesce.Right));
+        }
+
+        if (dialect is IArithmeticProjectionDialect
+            && ScalarExpressionFeatures.TryParse(expression, this.Scalar, out var feature))
+        {
+            return feature;
         }
 
         if (expression is MethodCallExpression dateCall && this.TryDateArithmetic(dateCall, out var dateArithmetic))
@@ -369,6 +385,9 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
             nameof(DateTime.AddDays) => "DAYS",
             nameof(DateTime.AddMonths) => "MONTHS",
             nameof(DateTime.AddYears) => "YEARS",
+            nameof(DateTime.AddHours) when declaringType.FullName != "System.DateOnly" => "HOURS",
+            nameof(DateTime.AddMinutes) when declaringType.FullName != "System.DateOnly" => "MINUTES",
+            nameof(DateTime.AddSeconds) when declaringType.FullName != "System.DateOnly" => "SECONDS",
             _ => null,
         };
         if (operation is null)
@@ -395,7 +414,12 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
         }
         else if (amount is not (int or double))
         {
-            throw new ArgumentException("DateTime/DateTimeOffset.AddDays requires an integer or double argument.", nameof(call));
+            throw new ArgumentException("DateTime/DateTimeOffset date arithmetic requires an integer or double argument.", nameof(call));
+        }
+
+        if (amount is double number && (double.IsNaN(number) || double.IsInfinity(number)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(call), "Date arithmetic requires a finite amount.");
         }
 
         if (declaringType == typeof(DateTimeOffset))

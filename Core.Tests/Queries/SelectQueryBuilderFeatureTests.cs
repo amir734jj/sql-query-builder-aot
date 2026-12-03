@@ -2204,8 +2204,17 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(6);
 
         var offset = 1;
-        await Assert.That(() => Queries.CreateSelect<UserRow>()
-            .Select(user => user.Id + offset, alias: "Value")).Throws<ArgumentException>();
+        var captured = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id + offset, alias: "Value")
+            .Where(user => user.Id, WhereOperator.Equal, 2).Build();
+        offset = 5;
+        var changed = Queries.CreateSelect<UserRow>()
+            .Select(user => user.Id + offset, alias: "Value")
+            .Where(user => user.Id, WhereOperator.Equal, 2).Build();
+        SetQuery(command, captured);
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(3);
+        SetQuery(command, changed);
+        await Assert.That(Convert.ToInt32(command.ExecuteScalar())).IsEqualTo(7);
         await Assert.That(() => Queries.CreateSelect<UserRow>()
             .Select(user => user.Id % user.Id, alias: "Value")).Throws<ArgumentException>();
         var concatenated = Queries.CreateSelect<UserRow>()
@@ -2264,11 +2273,12 @@ public sealed partial class SqlQueryBuilderTests
         }
     }
 
-    /// <summary>Checks numeric addition and decimal arithmetic, including Native AOT operator discovery.</summary>
+    /// <summary>Checks numeric arithmetic and functions, including Native AOT operator discovery.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task AdditionSupportsFloatingPointDecimalAndUnsignedProperties()
     {
+        var multiplier = 2;
         var query = Queries.CreateSelect<BoundaryProjectionRow>()
             .Select(row => new
             {
@@ -2277,8 +2287,13 @@ public sealed partial class SqlQueryBuilderTests
                 Float = row.FloatValue + 0.5f,
                 Unsigned = row.WideUnsigned + 1UL,
                 DecimalDifference = row.DecimalValue - 0.5m,
-                DecimalProduct = row.DecimalValue * 2m,
+                DecimalProduct = row.DecimalValue * multiplier,
                 DecimalQuotient = row.DecimalValue / 0.5m,
+                Rounded = Math.Round(row.DecimalValue),
+                Choice = row.DecimalValue > 1m ? Math.Round(row.DecimalValue, MidpointRounding.AwayFromZero) : 0m,
+                Floor = Math.Floor(row.DoubleValue),
+                Ceiling = Math.Ceiling(row.DoubleValue),
+                Truncate = Math.Truncate(row.DoubleValue),
             }).Build();
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -2302,6 +2317,11 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(reader.GetDecimal(4)).IsEqualTo(1m);
         await Assert.That(reader.GetDecimal(5)).IsEqualTo(3m);
         await Assert.That(reader.GetDecimal(6)).IsEqualTo(3m);
+        await Assert.That(reader.GetDecimal(7)).IsEqualTo(2m);
+        await Assert.That(reader.GetDecimal(8)).IsEqualTo(2m);
+        await Assert.That(reader.GetDouble(9)).IsEqualTo(2d);
+        await Assert.That(reader.GetDouble(10)).IsEqualTo(3d);
+        await Assert.That(reader.GetDouble(11)).IsEqualTo(2d);
     }
 
     /// <summary>Checks translated string functions in projections, filters, and ordering.</summary>

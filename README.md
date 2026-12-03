@@ -172,7 +172,8 @@ var nextIds = queryBuilder.CreateSelect<User>()
 // @p0 = 1
 ```
 
-- **Arithmetic:** numeric properties and literal constants support:
+- **Arithmetic:** numeric properties, literal constants, and captured numeric
+  fields support:
   - `+`
   - `-`
   - `*`
@@ -186,13 +187,34 @@ Also supported with restricted operands:
   floating-point casts are rejected.
 - **Negation and `Math.Abs`:** operands proven not to overflow, such as a widening
   cast or supported modulo expression.
+- **Numeric functions:** decimal/double `Math.Floor`, `Math.Ceiling`,
+  `Math.Truncate`, and `Math.Round(value[, digits][, mode])`.
+  Rounding emulates .NET's default `MidpointRounding.ToEven`, or explicit
+  `AwayFromZero`, rather than using the database's native midpoint rule.
+  Digits must be 0..28 for decimal or 0..15 for double; other rounding modes
+  are rejected. Digits and modes may be constants or captured fields.
+  Scaling and intermediate arithmetic remain subject to database precision,
+  range, and overflow limits: SQLite uses binary floating point, so decimal
+  results can have small representation errors, and large values or many
+  fractional digits are not guaranteed to match .NET exactly.
+- **Bitwise operators:** `&`, `|`, `^`, and `~` on signed `int`/`long`,
+  including nullable operands. Results preserve signed widths across dialects;
+  nullable operands propagate SQL nulls. Unsigned operands, enum flags, and
+  shifts are not supported.
+- **Nullable helpers:** `.HasValue`, `.Value`, and `GetValueOrDefault([fallback])`
+  for supported scalar values. Defaults support numeric, boolean, `DateTime`,
+  and `DateTimeOffset` values. Like other SQL expressions, `.Value` propagates
+  null rather than throwing a CLR nullable-value exception.
 - **Coalescing:**
   - Strings
-  - Integral values
+  - Numeric and boolean values
   - Dates
 - **Conditional expressions:**
-  - String or integral results
-  - Comparisons of non-nullable `int` or `long` properties and literals
+  - Supported scalar results, including numeric and boolean values
+  - Boolean properties/fields, `!`, `&&`, `||`, and supported numeric/date
+    comparisons, including nullable comparisons
+  - Lifted equality and relational tests preserve C# null behavior inside the
+    conditional; SQL execution does not guarantee CLR exception or evaluation order
 - **String expressions:**
   - Concatenation with `+` or `string.Concat` (two to four string operands,
     or an inline string array)
@@ -204,6 +226,11 @@ Also supported with restricted operands:
   - `Contains`
   - `StartsWith`
   - `EndsWith`
+  - Two-argument `Replace(string, string)` and `Replace(char, char)`, with
+    constant or captured search/replacement fields. Matching is case-sensitive
+    and literal, not a collation-sensitive comparison or a wildcard pattern.
+    A null replacement removes matches; a null/empty search value is rejected.
+    `StringComparison` overloads are not supported.
 - **Date expressions:**
   - `DateTime`/`DateOnly` parts:
     - `Year`
@@ -217,6 +244,7 @@ Also supported with restricted operands:
     - `AddDays`
     - `AddMonths`
     - `AddYears`
+    - `AddHours`, `AddMinutes`, `AddSeconds` on `DateTime`
 
   Month and year addition clamp to the final day of the target month,
   matching .NET behavior.
@@ -227,6 +255,7 @@ Also supported with restricted operands:
   - `AddDays`
   - `AddMonths`
   - `AddYears`
+  - `AddHours`, `AddMinutes`, `AddSeconds`
 
   Date parts and date addition use **UTC**, not the original offset,
   on SQLite and PostgreSQL; addition returns a UTC value. MySQL/MariaDB reject
@@ -236,9 +265,13 @@ Also supported with restricted operands:
 - Concatenation treats null strings as empty, supports captured string fields,
   and rejects object/numeric formatting overloads rather than silently applying
   database-specific formatting.
-- Function arguments must be constants or captured fields. Arithmetic operands
-  still require mapped properties or literals; captured date fields can also be
-  used as date values. Arbitrary method calls are rejected.
+- Configuration arguments (date offsets, rounding digits/modes, string search
+  values) must be constants or captured fields. Numeric functions and nullable
+  fallbacks also accept supported scalar expressions. Captured numeric and
+  boolean fields are parameterized when constructing the query, without invoking
+  property getters or arbitrary methods; reconstruct the query to read changed
+  captured values. Captured date fields can also be used as date values.
+  Existing boolean-predicate capture behavior is unchanged.
 
 Captured string concatenation and nested arithmetic can be combined in a projection:
 
@@ -2856,6 +2889,11 @@ postgres.CreateAlterTable<User>()
 
 Use Npgsql for PostgreSQL or MySqlConnector for MySQL/MariaDB; both work directly or through Dapper.
 
+Built-in dialects and analyzer feature checks share capability definitions in
+[Common](Common/Dialects/BuiltInDialectCapabilities.cs). `RETURNING` diagnostics
+inspect the dialect's implemented returning interfaces. Unknown or dynamically
+selected dialects remain subject to runtime validation.
+
 <details>
 <summary>MySQL compatibility and limits</summary>
 
@@ -2982,6 +3020,27 @@ Custom dialect rules:
   authoritative when a dialect is selected dynamically.
 
 </details>
+
+## Database integration tests
+
+The integration suite executes generated SQL against SQLite, PostgreSQL, and
+MariaDB. It covers schema operations, parameterized CRUD, inner/left joins,
+ordering, pagination boundaries, and null comparisons and assignments. Query
+scenarios use isolated tables that are dropped after each test.
+
+With Docker running:
+
+```bash
+docker compose -f docker-compose.integration.yml up -d --wait
+dotnet test --project Core.IntegrationTests/Core.IntegrationTests.csproj
+docker compose -f docker-compose.integration.yml down --volumes
+```
+
+To run only the SQLite scenarios without Docker:
+
+```bash
+dotnet test --project Core.IntegrationTests/Core.IntegrationTests.csproj --treenode-filter '/*/*/DatabaseIntegrationTests/*[Category=sqlite]'
+```
 
 ## Debugging and limitations
 

@@ -33,6 +33,65 @@ internal static class ArithmeticFunctionRenderer
     {
         switch (function)
         {
+            case "NUM_DECIMAL":
+                if (family == ArithmeticFunctionFamily.Sqlite)
+                {
+                    sql.Append("CAST(");
+                    appendArguments[0]();
+                    sql.Append(" AS NUMERIC)");
+                }
+                else
+                {
+                    appendArguments[0]();
+                }
+
+                break;
+            case "NULL_HAS_VALUE":
+                sql.Append('(');
+                appendArguments[0]();
+                sql.Append(" IS NOT NULL)");
+                break;
+            case "NULL_SAFE_EQUAL":
+                sql.Append('(');
+                appendArguments[0]();
+                sql.Append(family switch
+                {
+                    ArithmeticFunctionFamily.PostgreSql => " IS NOT DISTINCT FROM ",
+                    ArithmeticFunctionFamily.MySql => " <=> ",
+                    _ => " IS ",
+                });
+                appendArguments[1]();
+                sql.Append(')');
+                break;
+            case "BOOL_NOT":
+                sql.Append("(NOT (");
+                appendArguments[0]();
+                sql.Append("))");
+                break;
+            case "STR_REPLACE":
+                sql.Append("REPLACE(");
+                appendArguments[0]();
+                sql.Append(", ");
+                appendArguments[1]();
+                sql.Append(", ");
+                appendArguments[2]();
+                sql.Append(')');
+                break;
+            case "BIT_AND_32":
+            case "BIT_AND_64":
+            case "BIT_OR_32":
+            case "BIT_OR_64":
+            case "BIT_XOR_32":
+            case "BIT_XOR_64":
+            case "BIT_NOT_32":
+            case "BIT_NOT_64":
+                AppendBitwise(sql, function, appendArguments, family);
+                break;
+            case "NUM_FLOOR":
+            case "NUM_CEILING":
+            case "NUM_TRUNCATE":
+                AppendIntegralFunction(sql, function, appendArguments[0], family);
+                break;
             case "ABS":
                 sql.Append("ABS(");
                 appendArguments[0]();
@@ -95,6 +154,9 @@ internal static class ArithmeticFunctionRenderer
             case "DATEADD_MONTHS_DATEONLY":
             case "DATEADD_YEARS_DATETIME":
             case "DATEADD_YEARS_DATEONLY":
+            case "DATEADD_HOURS_DATETIME":
+            case "DATEADD_MINUTES_DATETIME":
+            case "DATEADD_SECONDS_DATETIME":
                 sql.Append('(');
                 AppendDateAdd(sql, appendArguments, function, family);
                 sql.Append(')');
@@ -102,6 +164,106 @@ internal static class ArithmeticFunctionRenderer
             default:
                 throw new InvalidOperationException($"Unknown arithmetic function '{function}'.");
         }
+    }
+
+    private static void AppendBitwise(
+        StringBuilder sql, string function, IReadOnlyList<Action> arguments, ArithmeticFunctionFamily family)
+    {
+        var operation = function.Substring(4, function.Length - 7);
+        var mysql = family == ArithmeticFunctionFamily.MySql;
+        var signed32 = mysql && function.EndsWith("_32", StringComparison.Ordinal);
+        if (mysql)
+        {
+            sql.Append(signed32 ? "(CAST(((" : "CAST(");
+        }
+
+        void AppendBinary(string op)
+        {
+            sql.Append('(');
+            arguments[0]();
+            sql.Append(' ').Append(op).Append(' ');
+            arguments[1]();
+            sql.Append(')');
+        }
+
+        if (operation == "NOT")
+        {
+            sql.Append("(~");
+            arguments[0]();
+            sql.Append(')');
+        }
+        else if (operation == "XOR" && family == ArithmeticFunctionFamily.Sqlite)
+        {
+            sql.Append('(');
+            AppendBinary("|");
+            sql.Append(" - ");
+            AppendBinary("&");
+            sql.Append(')');
+        }
+        else
+        {
+            AppendBinary(operation switch
+            {
+                "AND" => "&",
+                "OR" => "|",
+                _ => mysql ? "^" : "#",
+            });
+        }
+
+        if (mysql)
+        {
+            sql.Append(signed32 ? " & 4294967295) ^ 2147483648) AS SIGNED) - 2147483648)" : " AS SIGNED)");
+        }
+    }
+
+    private static void AppendIntegralFunction(
+        StringBuilder sql, string function, Action argument, ArithmeticFunctionFamily family)
+    {
+        if (family != ArithmeticFunctionFamily.Sqlite)
+        {
+            sql.Append(function switch
+            {
+                "NUM_FLOOR" => "FLOOR(",
+                "NUM_CEILING" => "CEILING(",
+                _ => family == ArithmeticFunctionFamily.MySql ? "TRUNCATE(" : "TRUNC(",
+            });
+            argument();
+            sql.Append(function == "NUM_TRUNCATE" && family == ArithmeticFunctionFamily.MySql ? ", 0)" : ")");
+            return;
+        }
+
+        void AppendValue()
+        {
+            sql.Append("(1.0 * ");
+            argument();
+            sql.Append(')');
+        }
+
+        void AppendCast()
+        {
+            sql.Append("CAST(");
+            AppendValue();
+            sql.Append(" AS INTEGER)");
+        }
+
+        sql.Append("(CASE WHEN ");
+        AppendValue();
+        sql.Append(" >= 9223372036854775807 OR ");
+        AppendValue();
+        sql.Append(" <= -9223372036854775808 THEN ");
+        AppendValue();
+        sql.Append(" ELSE ");
+        AppendCast();
+        if (function != "NUM_TRUNCATE")
+        {
+            sql.Append(function == "NUM_FLOOR" ? " - CASE WHEN " : " + CASE WHEN ");
+            AppendValue();
+            sql.Append(function == "NUM_FLOOR" ? " < " : " > ");
+            AppendCast();
+            sql.Append(" THEN 1 ELSE 0 END");
+        }
+
+        sql.Append(" END)");
     }
 
     private static void AppendConcat(StringBuilder sql, IReadOnlyList<Action> appendArguments, bool functionSyntax)
@@ -314,9 +476,15 @@ internal static class ArithmeticFunctionRenderer
         string function,
         ArithmeticFunctionFamily family)
     {
-        var unit = function.StartsWith("DATEADD_DAYS_", StringComparison.Ordinal)
-            ? "DAY"
-            : function.StartsWith("DATEADD_MONTHS_", StringComparison.Ordinal) ? "MONTH" : "YEAR";
+        var unit = function.Split('_')[1] switch
+        {
+            "DAYS" => "DAY",
+            "MONTHS" => "MONTH",
+            "YEARS" => "YEAR",
+            "HOURS" => "HOUR",
+            "MINUTES" => "MINUTE",
+            _ => "SECOND",
+        };
         var dateOnly = function.EndsWith("_DATEONLY", StringComparison.Ordinal);
         if (family == ArithmeticFunctionFamily.Sqlite)
         {
@@ -332,20 +500,28 @@ internal static class ArithmeticFunctionRenderer
             appendArguments[0]();
             sql.Append(", INTERVAL ");
             appendArguments[1]();
-            sql.Append(' ').Append(unit).Append(')');
+            if (unit is "HOUR" or "MINUTE" or "SECOND")
+            {
+                sql.Append(unit == "HOUR" ? " * 3600000000" : unit == "MINUTE" ? " * 60000000" : " * 1000000");
+                sql.Append(" MICROSECOND)");
+            }
+            else
+            {
+                sql.Append(' ').Append(unit).Append(')');
+            }
         }
     }
 
     private static void AppendSqliteDateAdd(
         StringBuilder sql, IReadOnlyList<Action> appendArguments, string unit, bool dateOnly)
     {
-        if (unit == "DAY")
+        if (unit is "DAY" or "HOUR" or "MINUTE" or "SECOND")
         {
             sql.Append(dateOnly ? "date(" : "datetime(");
             appendArguments[0]();
             sql.Append(", printf('%+");
             sql.Append(dateOnly ? "d" : ".17g");
-            sql.Append(" days', ");
+            sql.Append(' ').Append(unit.ToLowerInvariant()).Append("s', ");
             appendArguments[1]();
             sql.Append("))");
             return;
@@ -392,11 +568,7 @@ internal static class ArithmeticFunctionRenderer
         appendArguments[0]();
         sql.Append(" + (");
         appendArguments[1]();
-        sql.Append(unit == "DAY" ? " * INTERVAL '1 day')" : " * INTERVAL '1 ");
-        if (unit != "DAY")
-        {
-            sql.Append(unit == "YEAR" ? "year')" : "month')");
-        }
+        sql.Append(" * INTERVAL '1 ").Append(unit.ToLowerInvariant()).Append("')");
 
         if (dateOnly)
         {
