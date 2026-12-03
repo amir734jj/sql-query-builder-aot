@@ -4,6 +4,7 @@ namespace SqlQueryBuilderAot.Builders.Typed.Queries;
 
 using System.Linq.Expressions;
 using System.Reflection;
+using SqlQueryBuilderAot.Builders.Untyped.Queries;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Queries;
 using SqlQueryBuilderAot.Interfaces.Output;
@@ -31,6 +32,8 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     private readonly List<WhereTerm> conditions = [];
 
     private readonly List<(SqlExpression Expression, string Direction)> orderBy = [];
+
+    private readonly List<UnionQuery> unions = [];
 
     private int? limit;
 
@@ -140,6 +143,18 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     }
 
     /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> Union(Action<ISelectQueryBuilder> configure)
+    {
+        return this.AddUnion(configure, all: false);
+    }
+
+    /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> UnionAll(Action<ISelectQueryBuilder> configure)
+    {
+        return this.AddUnion(configure, all: true);
+    }
+
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         var columns = this.columns.Count == 0
@@ -158,9 +173,19 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
             this.orderBy.ToArray(),
             this.source,
             this.limit,
-            this.offset);
+            this.offset,
+            this.unions.ToArray());
         QueryStateValidator.Validate(query, forExists: false, this.context.Dialect);
         return this.context.BuildSelect(query);
+    }
+
+    private IProjectedSelectQueryBuilder<T> AddUnion(Action<ISelectQueryBuilder> configure, bool all)
+    {
+        Guard.NotNull(configure);
+        var branch = new StringSelectQueryBuilder(this.context);
+        configure(branch);
+        this.unions.Add(new UnionQuery(branch.Snapshot(), all));
+        return this;
     }
 
     private IProjectedSelectQueryBuilder<T> AddOrderBy<TValue>(Expression<Func<T, TValue>> property, SortDirection direction)
@@ -174,17 +199,20 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     {
         Guard.NotNull(predicate);
         var parameter = predicate.Parameters[0];
-        var parsed = PredicateParser.Parse(predicate.Body, expression =>
-        {
-            expression = PredicateParser.Unwrap(expression);
-
-            if (expression is not MemberExpression member || member.Expression != parameter)
+        var parsed = PredicateParser.Parse(
+            predicate.Body,
+            expression =>
             {
-                return null;
-            }
+                expression = PredicateParser.Unwrap(expression);
 
-            return this.GetColumn(Expression.Lambda<Func<T, object?>>(Expression.Convert(expression, typeof(object)), parameter));
-        });
+                if (expression is not MemberExpression member || member.Expression != parameter)
+                {
+                    return null;
+                }
+
+                return this.GetColumn(Expression.Lambda<Func<T, object?>>(Expression.Convert(expression, typeof(object)), parameter));
+            },
+            this.context.Dialect);
         this.conditions.Add(new WhereTerm(or, parsed));
         return this;
     }

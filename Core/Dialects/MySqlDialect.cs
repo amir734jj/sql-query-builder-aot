@@ -43,6 +43,15 @@ public sealed class MySqlDialect : IJoinTypeDialect, IJsonTextDialect, IJsonWrit
     public bool SupportsDistinctOrderByUnselectedColumns => false;
 
     /// <inheritdoc />
+    public bool SupportsCommonTableExpressions => true;
+
+    /// <inheritdoc />
+    public bool SupportsRecursiveCommonTableExpressions => true;
+
+    /// <inheritdoc />
+    public bool SupportsUnion => true;
+
+    /// <inheritdoc />
     public bool SupportsAlterTable => true;
 
     /// <inheritdoc />

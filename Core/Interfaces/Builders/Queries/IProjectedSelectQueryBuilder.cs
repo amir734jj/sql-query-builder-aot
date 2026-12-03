@@ -106,6 +106,16 @@ public interface IProjectedSelectQueryBuilder<T>
     /// <returns>The projected query builder.</returns>
     IProjectedSelectQueryBuilder<T> Offset(int count);
 
+    /// <summary>Adds a name-based SELECT branch with duplicate rows removed from the combined results.</summary>
+    /// <param name="configure">Configures a branch with the same number of columns as this projection.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> Union(Action<ISelectQueryBuilder> configure);
+
+    /// <summary>Adds a name-based SELECT branch while preserving duplicate rows.</summary>
+    /// <param name="configure">Configures a branch with the same number of columns as this projection.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> UnionAll(Action<ISelectQueryBuilder> configure);
+
     /// <summary>
     /// Renders the SQL and its parameters.
     /// </summary>

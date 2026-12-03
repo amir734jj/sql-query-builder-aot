@@ -32,6 +32,10 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
     private readonly List<(SqlExpression Expression, string Direction)> orderBy = [];
 
+    private readonly List<UnionQuery> unions = [];
+
+    private readonly List<CteClause> ctes = [];
+
     private readonly List<ColumnReference> groupBy = [];
 
     private readonly WhereGroup having;
@@ -87,6 +91,16 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder SelectColumn(string column, string sourceAlias, string outputAlias)
+    {
+        Guard.NotNullOrWhiteSpace(column);
+        Guard.NotNullOrWhiteSpace(sourceAlias);
+        Guard.NotNullOrWhiteSpace(outputAlias);
+        this.AddExpression(new SqlExpression(new ColumnReference(column, sourceAlias), Alias: outputAlias));
+        return this;
+    }
+
+    /// <inheritdoc />
     public ISelectQueryBuilder SelectJsonText(string column, string path, string alias, string? sourceAlias = null)
     {
         if (sourceAlias is not null)
@@ -119,6 +133,14 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         this.forceAlias = alias is not null;
         return this;
     }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder With(string name, Action<ISelectQueryBuilder> configure)
+        => this.AddCte(name, configure, recursive: false);
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder WithRecursive(string name, Action<ISelectQueryBuilder> configure)
+        => this.AddCte(name, configure, recursive: true);
 
     /// <inheritdoc />
     public ISelectQueryBuilder FromSubquery(Action<ISelectQueryBuilder> configure, string alias)
@@ -206,6 +228,59 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
         this.alias = rootAlias;
         this.forceAlias = true;
         this.AddJoin(new JoinClause(keyword, new TableName(alias), alias, left, right, Source: source));
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder Join(
+        JoinType joinType,
+        string table,
+        string alias,
+        string? leftColumn = null,
+        string? rightColumn = null,
+        string? leftAlias = null)
+    {
+        Guard.NotNullOrWhiteSpace(alias);
+        var keyword = this.JoinKeyword(joinType);
+        if (this.table is null)
+        {
+            throw new InvalidOperationException("A source table must be specified before joining.");
+        }
+
+        var rootAlias = this.alias ?? this.table.Name;
+        if (string.Equals(alias, rootAlias, StringComparison.OrdinalIgnoreCase)
+            || this.joins.Any(join => string.Equals(join.Alias, alias, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("Join aliases must be unique.", nameof(alias));
+        }
+
+        ColumnReference? left = null;
+        ColumnReference? right = null;
+        if (joinType == JoinType.Cross)
+        {
+            if (leftColumn is not null || rightColumn is not null || leftAlias is not null)
+            {
+                throw new ArgumentException("A cross join cannot have an ON condition.");
+            }
+        }
+        else
+        {
+            Guard.NotNullOrWhiteSpace(leftColumn);
+            Guard.NotNullOrWhiteSpace(rightColumn);
+            if (leftAlias is not null
+                && leftAlias != rootAlias
+                && !this.joins.Any(join => string.Equals(join.Alias, leftAlias, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ArgumentException("The left alias must refer to the source or a previous join.", nameof(leftAlias));
+            }
+
+            left = new ColumnReference(leftColumn, leftAlias ?? rootAlias);
+            right = new ColumnReference(rightColumn, alias);
+        }
+
+        this.alias = rootAlias;
+        this.forceAlias = true;
+        this.AddJoin(new JoinClause(keyword, new TableName(table), alias, left, right));
         return this;
     }
 
@@ -367,6 +442,18 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder Union(Action<ISelectQueryBuilder> configure)
+    {
+        return this.AddUnion(configure, all: false);
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder UnionAll(Action<ISelectQueryBuilder> configure)
+    {
+        return this.AddUnion(configure, all: true);
+    }
+
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.Snapshot());
@@ -474,9 +561,33 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             this.orderBy.ToArray(),
             this.source,
             this.limit,
-            this.offset);
+            this.offset,
+            this.unions.ToArray(),
+            this.ctes.ToArray());
         QueryStateValidator.Validate(query, forExists, this.context.Dialect);
         return query;
+    }
+
+    /// <summary>Sets the source to a CTE defined on this query.</summary>
+    /// <param name="name">The CTE name.</param>
+    /// <param name="alias">The SQL source alias.</param>
+    internal void FromCte(string name, string alias)
+    {
+        Guard.NotNullOrWhiteSpace(name);
+        if (!this.ctes.Any(cte => string.Equals(cte.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException($"CTE '{name}' must be defined before it can be used as the source.");
+        }
+
+        this.From(name, alias);
+    }
+
+    /// <summary>Adds a validated SELECT state as a UNION branch.</summary>
+    /// <param name="query">The branch query.</param>
+    /// <param name="all">Whether to preserve duplicate rows.</param>
+    internal void AddUnion(QueryState query, bool all)
+    {
+        this.unions.Add(new UnionQuery(query, all));
     }
 
     /// <summary>
@@ -735,6 +846,30 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
             _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Unknown sort direction."),
         };
         this.orderBy.Add((expression, keyword));
+    }
+
+    private ISelectQueryBuilder AddUnion(Action<ISelectQueryBuilder> configure, bool all)
+    {
+        Guard.NotNull(configure);
+        var branch = new StringSelectQueryBuilder(this.context);
+        configure(branch);
+        this.AddUnion(branch.Snapshot(), all);
+        return this;
+    }
+
+    private ISelectQueryBuilder AddCte(string name, Action<ISelectQueryBuilder> configure, bool recursive)
+    {
+        Guard.NotNullOrWhiteSpace(name);
+        Guard.NotNull(configure);
+        if (this.ctes.Any(cte => string.Equals(cte.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("CTE names must be unique within a query.", nameof(name));
+        }
+
+        var cte = new StringSelectQueryBuilder(this.context);
+        configure(cte);
+        this.ctes.Add(new CteClause(name, cte.Snapshot(), recursive));
+        return this;
     }
 
     /// <summary>

@@ -29,6 +29,13 @@ public interface ISelectQueryBuilder
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder SelectColumn(string column, string sourceAlias);
 
+    /// <summary>Selects a source column and assigns an output name.</summary>
+    /// <param name="column">The source column name.</param>
+    /// <param name="sourceAlias">The alias of the source containing the column.</param>
+    /// <param name="outputAlias">The output column name.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder SelectColumn(string column, string sourceAlias, string outputAlias);
+
     /// <summary>Extracts a JSON value as text, using SQL NULL for missing values and JSON null.</summary>
     /// <param name="column">The JSON column name.</param>
     /// <param name="path">A path starting with $, using .property names or [non-negative array indexes].</param>
@@ -62,6 +69,18 @@ public interface ISelectQueryBuilder
     /// <param name="alias">The SQL alias for the source or selected expression.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder From(string table, string? alias = null);
+
+    /// <summary>Adds a named SELECT as a common table expression.</summary>
+    /// <param name="name">The CTE name.</param>
+    /// <param name="configure">Configures the query that defines the CTE.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder With(string name, Action<ISelectQueryBuilder> configure);
+
+    /// <summary>Adds a recursive common table expression, typically using UNION or UNION ALL.</summary>
+    /// <param name="name">The CTE name referenced by its recursive query.</param>
+    /// <param name="configure">Configures the anchor and recursive SELECT branches.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder WithRecursive(string name, Action<ISelectQueryBuilder> configure);
 
     /// <summary>
     /// Sets the source once using a SELECT, for example <c>FROM (SELECT "Id" FROM "Users") AS "u"</c>.
@@ -115,6 +134,22 @@ public interface ISelectQueryBuilder
     ISelectQueryBuilder JoinSubquery(
         JoinType joinType,
         Action<ISelectQueryBuilder> configure,
+        string alias,
+        string? leftColumn = null,
+        string? rightColumn = null,
+        string? leftAlias = null);
+
+    /// <summary>Joins a named table using an equality between explicitly aliased columns.</summary>
+    /// <param name="joinType">The type of join to apply.</param>
+    /// <param name="table">The joined table name.</param>
+    /// <param name="alias">The SQL alias for the joined table.</param>
+    /// <param name="leftColumn">The left-side column, required unless this is a cross join.</param>
+    /// <param name="rightColumn">The joined-side column, required unless this is a cross join.</param>
+    /// <param name="leftAlias">The alias qualifying the left column; defaults to the source alias.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder Join(
+        JoinType joinType,
+        string table,
         string alias,
         string? leftColumn = null,
         string? rightColumn = null,
@@ -236,6 +271,16 @@ public interface ISelectQueryBuilder
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Offset(int count);
 
+    /// <summary>Adds a SELECT branch with duplicate rows removed from the combined results.</summary>
+    /// <param name="configure">Configures a branch whose selected columns match this query.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder Union(Action<ISelectQueryBuilder> configure);
+
+    /// <summary>Adds a SELECT branch while preserving duplicate rows.</summary>
+    /// <param name="configure">Configures a branch whose selected columns match this query.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder UnionAll(Action<ISelectQueryBuilder> configure);
+
     /// <summary>
     /// Adds a parameterized column condition using AND, for example <c>WHERE "Id" = @p0</c>.
     /// </summary>
@@ -311,6 +356,23 @@ public interface ISelectQueryBuilder<
     ISelectQueryBuilder<T> FromSubquery<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TInner>(
         Action<ISelectQueryBuilder<TInner>> configure);
+
+    /// <summary>Adds a name-based common table expression to this typed query.</summary>
+    /// <param name="name">The CTE name.</param>
+    /// <param name="configure">Configures the query that defines the CTE.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> With(string name, Action<ISelectQueryBuilder> configure);
+
+    /// <summary>Adds a recursive CTE to this typed query, typically using UNION or UNION ALL.</summary>
+    /// <param name="name">The CTE name referenced by its recursive query.</param>
+    /// <param name="configure">Configures the anchor and recursive SELECT branches.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> WithRecursive(string name, Action<ISelectQueryBuilder> configure);
+
+    /// <summary>Uses a CTE defined on this query as the mapped source table.</summary>
+    /// <param name="name">The name of a CTE previously added with <see cref="With"/> or <see cref="WithRecursive"/>.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> FromCte(string name);
 
     /// <summary>
     /// Adds an aliased single-column scalar subquery to the SELECT list; <paramref name="on"/> optionally correlates it.
@@ -661,6 +723,16 @@ public interface ISelectQueryBuilder<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
         params Expression<Func<TSource, object?>>[] properties);
 
+    /// <summary>Selects mapped properties from a specific alias, including repeated model types.</summary>
+    /// <param name="alias">The alias of the source containing the properties.</param>
+    /// <param name="properties">The mapped properties to select.</param>
+    /// <typeparam name="TSource">The mapped model type.</typeparam>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> SelectAs<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        string alias,
+        params Expression<Func<TSource, object?>>[] properties);
+
     /// <summary>
     /// Adds an ordering by a mapped property or supported expression.
     /// </summary>
@@ -686,6 +758,16 @@ public interface ISelectQueryBuilder<
     /// <param name="count">A non-negative row count.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Offset(int count);
+
+    /// <summary>Adds a typed SELECT branch with duplicate rows removed from the combined results.</summary>
+    /// <param name="configure">Configures a branch whose selected columns match this query.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> Union(Action<ISelectQueryBuilder<T>> configure);
+
+    /// <summary>Adds a typed SELECT branch while preserving duplicate rows.</summary>
+    /// <param name="configure">Configures a branch whose selected columns match this query.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> UnionAll(Action<ISelectQueryBuilder<T>> configure);
 
     /// <summary>
     /// Adds an ordering on a mapped source or joined type using a property or supported expression.
@@ -848,6 +930,24 @@ public interface ISelectQueryBuilder<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
             JoinType joinType,
+            Expression<Func<TSource, TJoined, bool>>? on = null,
+            JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
+
+    /// <summary>Adds a join using explicit aliases, allowing the same model type to appear more than once.</summary>
+    /// <param name="joinType">The type of join to apply.</param>
+    /// <param name="sourceAlias">The alias of the source model, which may be the root or a previous join.</param>
+    /// <param name="joinedAlias">The unique SQL alias for the joined model.</param>
+    /// <param name="on">The predicate relating the source and joined models, if supplied.</param>
+    /// <param name="inclusivity">Whether the join includes matching rows or only unmatched rows.</param>
+    /// <typeparam name="TSource">The source model type.</typeparam>
+    /// <typeparam name="TJoined">The joined model type.</typeparam>
+    /// <returns>A builder exposing the two aliases as Left and Right in joined filters.</returns>
+    IJoinedSelectQueryBuilder<T, TSource, TJoined> JoinAs<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
+            JoinType joinType,
+            string sourceAlias,
+            string joinedAlias,
             Expression<Func<TSource, TJoined, bool>>? on = null,
             JoinInclusivity inclusivity = JoinInclusivity.Inclusive);
 

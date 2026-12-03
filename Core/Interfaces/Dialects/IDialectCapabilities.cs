@@ -31,6 +31,15 @@ public interface IDialectCapabilities : ISqlDialect
     /// <summary>Gets a value indicating whether SELECT DISTINCT permits ordering by unselected columns.</summary>
     bool SupportsDistinctOrderByUnselectedColumns => true;
 
+    /// <summary>Gets a value indicating whether common table expressions are supported.</summary>
+    bool SupportsCommonTableExpressions => false;
+
+    /// <summary>Gets a value indicating whether recursive common table expressions are supported.</summary>
+    bool SupportsRecursiveCommonTableExpressions => false;
+
+    /// <summary>Gets a value indicating whether UNION and UNION ALL are supported.</summary>
+    bool SupportsUnion => false;
+
     /// <summary>Gets a value indicating whether foreign keys may reference schema-qualified tables.</summary>
     bool SupportsQualifiedForeignKeyReferences => true;
 

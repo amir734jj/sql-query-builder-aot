@@ -54,7 +54,7 @@ internal static class ArithmeticProjection<
                 ExpressionType.Divide => ArithmeticTypes.IsIntegral(binary.Type) ? "DIV" : "/",
                 _ => throw new InvalidOperationException(),
             };
-            return new ArithmeticBinary(op, Parse(binary.Left, parameter, cache, dialect), Parse(binary.Right, parameter, cache, dialect));
+            return ParseBinary(op, binary.Left, binary.Right, parameter, cache, dialect);
         }
 
         if (body is ConstantExpression { Value: not null } constant && ArithmeticTypes.IsNumeric(constant.Type))
@@ -108,7 +108,7 @@ internal static class ArithmeticProjection<
             && IsSignedInteger(modulo.Type) && IsSimpleInteger(modulo.Left)
             && IsPositiveConstant(modulo.Right))
         {
-            return new ArithmeticBinary("%", ParseSafe(modulo.Left, parameter, cache, dialect), ParseSafe(modulo.Right, parameter, cache, dialect));
+            return ParseBinary("%", modulo.Left, modulo.Right, parameter, cache, dialect);
         }
 
         if (body is UnaryExpression { NodeType: ExpressionType.Negate or ExpressionType.NegateChecked, Method: null } negate
@@ -320,6 +320,23 @@ internal static class ArithmeticProjection<
         return operand is MemberExpression && !ReferencesParameter(operand, parameter)
             ? new ArithmeticValue(ReadCapturedValue(operand))
             : Parse(operand, parameter, cache, dialect);
+    }
+
+    private static ArithmeticExpression ParseBinary(
+        string op,
+        Expression left,
+        Expression right,
+        ParameterExpression parameter,
+        IMetadataCache cache,
+        ISqlDialect dialect)
+    {
+        if (dialect is not IArithmeticProjectionDialect arithmeticDialect
+            || !arithmeticDialect.SupportsArithmeticBinaryOperator(op))
+        {
+            throw new NotSupportedException($"The SQL dialect does not support the {op} arithmetic projection operator.");
+        }
+
+        return new ArithmeticBinary(op, Parse(left, parameter, cache, dialect), Parse(right, parameter, cache, dialect));
     }
 
     private static bool TryParseDatePart(

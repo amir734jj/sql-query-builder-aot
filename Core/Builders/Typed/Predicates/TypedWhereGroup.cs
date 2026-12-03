@@ -215,7 +215,8 @@ internal sealed class TypedWhereGroup<
 
     private IWhereGroup<T> AddPredicate(Expression<Func<T, bool>> predicate, bool or)
     {
-        this.Conditions.AddPredicate(TypedPredicateParser<T>.Parse(predicate, this.context.Cache, this.getAlias(typeof(T))), or);
+        this.Conditions.AddPredicate(
+            TypedPredicateParser<T>.Parse(predicate, this.context.Cache, this.getAlias(typeof(T)), this.context.Dialect), or);
         return this;
     }
 

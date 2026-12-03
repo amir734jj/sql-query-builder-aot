@@ -15,6 +15,7 @@ using SqlQueryBuilderAot.States.Queries;
 /// <param name="Right">The right value.</param>
 /// <param name="Exclusion">The exclusion value.</param>
 /// <param name="Source">The source value.</param>
+/// <param name="On">An optional full join predicate.</param>
 internal sealed record JoinClause(
     string Keyword,
     TableName Table,
@@ -22,4 +23,5 @@ internal sealed record JoinClause(
     ColumnReference? Left,
     ColumnReference? Right,
     WherePredicate? Exclusion = null,
-    QueryState? Source = null);
+    QueryState? Source = null,
+    WherePredicate? On = null);

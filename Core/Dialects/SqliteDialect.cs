@@ -15,7 +15,7 @@ using SqlQueryBuilderAot.Utilities.Json;
 using SqlQueryBuilderAot.Utilities.Schema;
 using SqlQueryBuilderAot.Utilities.Validation;
 
-/// <summary>Gets or sets the SqliteDialect value.</summary>
+/// <summary>SQL syntax for SQLite 3.39 and later.</summary>
 public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDialect, IDeleteReturningDialect, IJsonTextDialect, IJsonWriteDialect, IArithmeticProjectionDialect, IDialectCapabilities
 {
     /// <inheritdoc />
@@ -32,6 +32,15 @@ public sealed class SqliteDialect : IInsertReturningDialect, IUpdateReturningDia
 
     /// <inheritdoc />
     public bool SupportsQualifiedForeignKeyReferences => false;
+
+    /// <inheritdoc />
+    public bool SupportsCommonTableExpressions => true;
+
+    /// <inheritdoc />
+    public bool SupportsRecursiveCommonTableExpressions => true;
+
+    /// <inheritdoc />
+    public bool SupportsUnion => true;
 
     /// <inheritdoc />
     public bool SupportsAlterTable => true;

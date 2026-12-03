@@ -81,6 +81,50 @@ internal static class QueryRenderer
     /// <param name="dialect">The dialect value.</param>
     private static void AppendQuery(StringBuilder sql, List<QueryParameter> parameters, QueryState query, ISqlDialect dialect)
     {
+        var ctes = query.Ctes ?? [];
+        if (ctes.Length > 0)
+        {
+            sql.Append(ctes.Any(cte => cte.Recursive) ? "WITH RECURSIVE " : "WITH ");
+            for (var index = 0; index < ctes.Length; index++)
+            {
+                if (index > 0)
+                {
+                    sql.Append(", ");
+                }
+
+                var cte = ctes[index];
+                sql.Append(dialect.QuoteIdentifier(cte.Name)).Append(" AS (");
+                AppendQuery(sql, parameters, cte.Query, dialect);
+                sql.Append(')');
+            }
+
+            sql.Append(' ');
+        }
+
+        AppendSelectBody(sql, parameters, query, dialect);
+        foreach (var union in query.Unions ?? [])
+        {
+            sql.Append(union.All ? " UNION ALL " : " UNION ");
+            if (union.Query.OrderBy.Length > 0
+                || union.Query.Limit is not null
+                || union.Query.Offset is not null
+                || union.Query.Unions is { Length: > 0 })
+            {
+                sql.Append("SELECT * FROM (");
+                AppendQuery(sql, parameters, union.Query, dialect);
+                sql.Append(") AS ").Append(dialect.QuoteIdentifier("__union"));
+            }
+            else
+            {
+                AppendSelectBody(sql, parameters, union.Query, dialect);
+            }
+        }
+
+        AppendOrderAndLimit(sql, parameters, query, dialect);
+    }
+
+    private static void AppendSelectBody(StringBuilder sql, List<QueryParameter> parameters, QueryState query, ISqlDialect dialect)
+    {
         sql.Append(query.Distinct ? "SELECT DISTINCT " : "SELECT ");
         if (query.Columns.Length == 0)
         {
@@ -150,7 +194,11 @@ internal static class QueryRenderer
             }
 
             sql.Append(" AS ").Append(dialect.QuoteIdentifier(join.Alias));
-            if (join.Left is not null && join.Right is not null)
+            if (join.On is { } on)
+            {
+                AppendClause(sql, parameters, query, " ON ", [new WhereTerm(false, on)], dialect);
+            }
+            else if (join.Left is not null && join.Right is not null)
             {
                 sql.Append(" ON ").Append(FormatColumn(query, join.Left, dialect)).Append(" = ")
                     .Append(FormatColumn(query, join.Right, dialect));
@@ -164,6 +212,10 @@ internal static class QueryRenderer
         }
 
         AppendClause(sql, parameters, query, " HAVING ", query.Having, dialect);
+    }
+
+    private static void AppendOrderAndLimit(StringBuilder sql, List<QueryParameter> parameters, QueryState query, ISqlDialect dialect)
+    {
         if (query.OrderBy.Length > 0)
         {
             sql.Append(" ORDER BY ");
@@ -175,7 +227,9 @@ internal static class QueryRenderer
                 }
 
                 var order = query.OrderBy[index];
-                var alias = QueryStateValidator.GetOrderByAlias(query, order.Expression, dialect);
+                var alias = query.Unions is { Length: > 0 }
+                    ? QueryStateValidator.GetUnionOrderByAlias(query, order.Expression, dialect)
+                    : QueryStateValidator.GetOrderByAlias(query, order.Expression, dialect);
                 if (alias is not null)
                 {
                     sql.Append(dialect.QuoteIdentifier(alias));
@@ -230,9 +284,9 @@ internal static class QueryRenderer
                 AppendParameter(sql, parameters, value.Value, dialect);
                 break;
             case ArithmeticBinary binary:
-                if (dialect is IArithmeticProjectionDialect arithmeticDialect
-                    && binary.Operator is "+" or "-" or "*" or "/" or "%"
-                    && !arithmeticDialect.SupportsArithmeticBinaryOperator(binary.Operator))
+                if (binary.Operator is "+" or "-" or "*" or "/" or "%" or "DIV"
+                    && (dialect is not IArithmeticProjectionDialect arithmeticDialect
+                        || !arithmeticDialect.SupportsArithmeticBinaryOperator(binary.Operator)))
                 {
                     throw new NotSupportedException(
                         $"The SQL dialect does not support the {binary.Operator} arithmetic projection operator.");
@@ -248,8 +302,8 @@ internal static class QueryRenderer
                 sql.Append(')');
                 break;
             case ArithmeticUnary unary:
-                if (dialect is IArithmeticProjectionDialect arithmeticUnaryDialect
-                    && !arithmeticUnaryDialect.SupportsArithmeticUnaryOperator(unary.Operator))
+                if (dialect is not IArithmeticProjectionDialect arithmeticUnaryDialect
+                    || !arithmeticUnaryDialect.SupportsArithmeticUnaryOperator(unary.Operator))
                 {
                     throw new NotSupportedException(
                         $"The SQL dialect does not support the {unary.Operator} arithmetic projection operator.");

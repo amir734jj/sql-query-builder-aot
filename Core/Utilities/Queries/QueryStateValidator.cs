@@ -39,6 +39,51 @@ internal static class QueryStateValidator
     /// <param name="dialect">The SQL dialect.</param>
     internal static void Validate(QueryState query, bool forExists, ISqlDialect dialect)
     {
+        var ctes = query.Ctes ?? [];
+        var capabilities = dialect as IDialectCapabilities;
+        if (ctes.Length > 0 && capabilities?.SupportsCommonTableExpressions != true)
+        {
+            throw new NotSupportedException($"{capabilities?.DisplayName ?? "The SQL dialect"} does not support common table expressions.");
+        }
+
+        if (ctes.Any(cte => cte.Recursive) && capabilities?.SupportsRecursiveCommonTableExpressions != true)
+        {
+            throw new NotSupportedException($"{capabilities?.DisplayName ?? "The SQL dialect"} does not support recursive common table expressions.");
+        }
+
+        var unions = query.Unions ?? [];
+        if (unions.Length > 0 && capabilities?.SupportsUnion != true)
+        {
+            throw new NotSupportedException($"{capabilities?.DisplayName ?? "The SQL dialect"} does not support UNION.");
+        }
+
+        foreach (var cte in ctes)
+        {
+            if (cte.Recursive && cte.Query.Unions is not { Length: > 0 })
+            {
+                throw new InvalidOperationException("A recursive CTE must contain an anchor query and a UNION recursive branch.");
+            }
+
+            Validate(cte.Query, forExists: false, dialect);
+        }
+
+        var columnCount = query.Columns.Length == 0 ? 1 : query.Columns.Length;
+        foreach (var union in unions)
+        {
+            var unionColumnCount = union.Query.Columns.Length == 0 ? 1 : union.Query.Columns.Length;
+            if (columnCount != unionColumnCount)
+            {
+                throw new InvalidOperationException("UNION queries must select the same number of columns.");
+            }
+
+            Validate(union.Query, forExists, dialect);
+        }
+
+        if (unions.Length > 0 && query.OrderBy.Any(order => GetUnionOrderByAlias(query, order.Expression, dialect) is null))
+        {
+            throw new InvalidOperationException("ORDER BY in a UNION must reference a selected output column.");
+        }
+
         if (query.Offset is not null && query.Limit is null)
         {
             throw new InvalidOperationException("OFFSET requires LIMIT.");
@@ -126,6 +171,42 @@ internal static class QueryStateValidator
             ? query.Columns.FirstOrDefault(expression => expression.Alias is not null
                 && SqlIdentifier.ColumnComparer(dialect).Equals(expression.Alias, column.Name))?.Alias
             : null;
+    }
+
+    /// <summary>Resolves an ORDER BY expression to a selected output name for a compound SELECT.</summary>
+    /// <param name="query">The compound query being sorted.</param>
+    /// <param name="expression">The sort expression.</param>
+    /// <param name="dialect">The SQL dialect.</param>
+    /// <returns>The selected output name, or null when the expression is not selected.</returns>
+    internal static string? GetUnionOrderByAlias(QueryState query, SqlExpression expression, ISqlDialect dialect)
+    {
+        var alias = GetOrderByAlias(query, expression, dialect);
+        if (alias is not null)
+        {
+            return alias;
+        }
+
+        if (expression.Arithmetic is not null || expression.Column is not { } orderedColumn)
+        {
+            return null;
+        }
+
+        var comparer = SqlIdentifier.ColumnComparer(dialect);
+        var matches = query.Columns.Where(selected =>
+                selected.Arithmetic is null
+                && selected.Subquery is null
+                && selected.JsonPath is null
+                && selected.Column is { } selectedColumn
+                && comparer.Equals(selectedColumn.Name, orderedColumn.Name)
+                && (orderedColumn.Alias is null || comparer.Equals(selectedColumn.Alias, orderedColumn.Alias)))
+            .ToArray();
+        if (matches.Length != 1)
+        {
+            return null;
+        }
+
+        var matching = matches[0];
+        return matching.Alias ?? matching.Column!.Name;
     }
 
     private static bool IsGrouped(SqlExpression expression, ColumnReference[] groupBy)

@@ -27,7 +27,7 @@ internal sealed class QueryCacheKey
     internal QueryCacheKey(string dialect, string kind)
     {
         this.dialect = dialect;
-        this.Add("sql-query-builder-v2");
+        this.Add("sql-query-builder");
         this.Add(dialect);
         this.Add(kind);
     }
@@ -79,6 +79,15 @@ internal sealed class QueryCacheKey
     /// <param name="query">The query snapshot.</param>
     internal void Select(QueryState query)
     {
+        var ctes = query.Ctes ?? [];
+        this.Add(ctes.Length);
+        foreach (var cte in ctes)
+        {
+            this.Add(cte.Name);
+            this.Add(cte.Recursive);
+            this.Select(cte.Query);
+        }
+
         this.Add(query.Table);
         this.Add(query.Alias);
         this.Add(query.Qualify);
@@ -108,6 +117,12 @@ internal sealed class QueryCacheKey
             {
                 this.Select(join.Source);
             }
+
+            this.Add(join.On is not null);
+            if (join.On is { } on)
+            {
+                this.Terms([new WhereTerm(false, on)]);
+            }
         }
 
         this.Terms(query.Conditions);
@@ -118,6 +133,14 @@ internal sealed class QueryCacheKey
         }
 
         this.Terms(query.Having);
+        var unions = query.Unions ?? [];
+        this.Add(unions.Length);
+        foreach (var union in unions)
+        {
+            this.Add(union.All);
+            this.Select(union.Query);
+        }
+
         this.Add(query.OrderBy.Length);
         foreach (var (expression, direction) in query.OrderBy)
         {

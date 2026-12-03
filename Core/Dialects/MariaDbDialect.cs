@@ -35,6 +35,15 @@ public sealed class MariaDbDialect : IJoinTypeDialect, IInsertReturningDialect, 
     public bool SupportsLimitedInSubquery => false;
 
     /// <inheritdoc />
+    public bool SupportsCommonTableExpressions => true;
+
+    /// <inheritdoc />
+    public bool SupportsRecursiveCommonTableExpressions => true;
+
+    /// <inheritdoc />
+    public bool SupportsUnion => true;
+
+    /// <inheritdoc />
     public bool SupportsAlterTable => true;
 
     /// <inheritdoc />

@@ -198,6 +198,35 @@ public sealed class SqlDialectTests
             "SELECT CUSTOM_UPPER([Name]) AS [UpperName] FROM [PlainRow]");
     }
 
+    /// <summary>Rejects arithmetic operators not declared by a custom dialect before rendering.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task CustomDialectRejectsUnsupportedProjectionAndPredicateArithmetic()
+    {
+        var factory = new SqlQueryBuilder(new CustomDialect());
+        await Assert.That(() => factory.CreateSelect<PlainRow>().Select(row => row.Id / 2, "Half"))
+            .Throws<NotSupportedException>();
+        await Assert.That(() => factory.CreateSelect<PlainRow>().Where(row => row.Id / 2 > 0))
+            .Throws<NotSupportedException>();
+    }
+
+    /// <summary>Requires custom dialects to explicitly opt in to CTE and UNION rendering.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task CustomDialectRejectsUnclaimedCteAndUnionSyntax()
+    {
+        var factory = new SqlQueryBuilder(new CustomDialect());
+        var union = factory.CreateSelect().Select("Id").From("Rows")
+            .Union(branch => branch.Select("Id").From("Other"));
+        var cte = factory.CreateSelect()
+            .With("SourceRows", source => source.Select("Id").From("Rows"))
+            .Select("Id")
+            .From("SourceRows");
+
+        await Assert.That(() => union.Build()).Throws<NotSupportedException>();
+        await Assert.That(() => cte.Build()).Throws<NotSupportedException>();
+    }
+
     /// <summary>Checks a new dialect can opt into core rendering features through capabilities.</summary>
     /// <returns>The operation result.</returns>
     [Test]

@@ -23,6 +23,8 @@ using SqlQueryBuilderAot.Models.Schema;
 /// <param name="Source">The optional derived source query.</param>
 /// <param name="Limit">The optional maximum row count.</param>
 /// <param name="Offset">The optional number of rows to skip.</param>
+/// <param name="Unions">The optional UNION branches.</param>
+/// <param name="Ctes">The common table expressions attached to this query.</param>
 internal sealed record QueryState(
     TableName Table,
     string? Alias,
@@ -36,4 +38,6 @@ internal sealed record QueryState(
     (SqlExpression Expression, string Direction)[] OrderBy,
     QueryState? Source = null,
     int? Limit = null,
-    int? Offset = null);
+    int? Offset = null,
+    UnionQuery[]? Unions = null,
+    CteClause[]? Ctes = null);

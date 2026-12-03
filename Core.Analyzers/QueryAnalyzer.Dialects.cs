@@ -114,10 +114,55 @@ public sealed partial class QueryAnalyzer
             error = "Schema statements require a built-in dialect";
         }
 
+        if (error is null && database is "MySQL" or "MariaDB"
+            && UnsupportedDateTimeOffsetOperation(context, invocation) is { } unsupportedDateOperation)
+        {
+            Report(
+                context,
+                Dialect,
+                unsupportedDateOperation.GetLocation(),
+                $"{database} does not support DateTimeOffset date operations with UTC semantics");
+            return;
+        }
+
         if (error is not null)
         {
             Report(context, Dialect, invocation.Syntax.GetLocation(), error);
         }
+    }
+
+    private static SyntaxNode? UnsupportedDateTimeOffsetOperation(
+        SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter is not { } parameter || !IsExpressionParameter(parameter.Type))
+            {
+                continue;
+            }
+
+            foreach (var syntax in argument.Syntax.DescendantNodesAndSelf())
+            {
+                if (syntax is InvocationExpressionSyntax methodCall
+                    && context.SemanticModel.GetSymbolInfo(methodCall, context.CancellationToken).Symbol is IMethodSymbol
+                        { Name: "AddDays" or "AddMonths" or "AddYears", ContainingType: { } methodType }
+                    && methodType.ToDisplayString() == "System.DateTimeOffset")
+                {
+                    return methodCall;
+                }
+
+                if (invocation.TargetMethod.Name is "Select" or "OrderBy" or "OrderByDescending"
+                    && syntax is MemberAccessExpressionSyntax propertyAccess
+                    && context.SemanticModel.GetSymbolInfo(propertyAccess, context.CancellationToken).Symbol is IPropertySymbol property
+                    && property.ContainingType.ToDisplayString() == "System.DateTimeOffset"
+                    && property.Name is "Year" or "Month" or "Day" or "Hour" or "Minute" or "Second")
+                {
+                    return propertyAccess;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static bool SameColumn(string left, string right, string? database)

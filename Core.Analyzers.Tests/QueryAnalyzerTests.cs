@@ -459,6 +459,8 @@ public sealed class QueryAnalyzerTests
     [Arguments("MySql", "CreateSelect<User>().Select([x => x.Id]).Distinct().OrderByDescending(x => x.Name).Build()", "SQLAOT010")]
     [Arguments("MySql", "CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]).Limit(1))", "SQLAOT011")]
     [Arguments("MariaDb", "CreateSelect<User>().WhereInSubquery<User>(x => x.Id, s => s.Select([x => x.Id]).Limit(1), negated: true)", "SQLAOT011")]
+    [Arguments("MySql", "CreateSelect<User>().Select(x => new { Value = x.Stamp.AddDays(1) }).Build()", "SQLAOT011")]
+    [Arguments("MariaDb", "CreateSelect<User>().Select(x => new { Year = x.Stamp.Year }).Build()", "SQLAOT011")]
     [Arguments("Sqlite", "CreateInsert().Into(\"Rows\").Value(\"Id\", 1).Value(\"id\", 2)", "SQLAOT010")]
     public async Task ReportsKnownDialectErrors(string database, string query, string expectedId)
     {
@@ -466,6 +468,24 @@ public sealed class QueryAnalyzerTests
             $"new SqlQueryBuilder(new {database}Dialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).{query}");
         await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
         await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
+    }
+
+    /// <summary>Accepts DateTimeOffset predicates only for dialects with UTC-aware date support.</summary>
+    /// <param name="database">The supported dialect.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments("Sqlite")]
+    [Arguments("PostgreSql")]
+    public async Task AcceptsDateTimeOffsetPredicatesForSupportedDialects(string database)
+    {
+        var diagnostics = await Analyze(
+            $"new SqlQueryBuilder(new {database}Dialect(), new NoCacheQueryCache(), new NoCacheMetadataCache())"
+            + ".CreateSelect<User>().Select([x => x.Id]).Where(x => x.Stamp.AddDays(1) > x.Stamp).Build()");
+        await Assert.That(string.Join(
+            ",",
+            diagnostics.Select(diagnostic =>
+                $"{diagnostic.Id}:{diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)}")))
+            .IsEqualTo(string.Empty);
     }
 
     /// <summary>

@@ -32,6 +32,8 @@ internal partial class TypedSelectQueryBuilder<
 
     private readonly Dictionary<Type, string> aliases;
 
+    private readonly Dictionary<string, Type> aliasTypes;
+
     private readonly string aliasPrefix;
 
     /// <summary>
@@ -45,6 +47,7 @@ internal partial class TypedSelectQueryBuilder<
         this.context = context;
         this.builder = new StringSelectQueryBuilder(context);
         this.aliases = new Dictionary<Type, string> { [typeof(T)] = alias };
+        this.aliasTypes = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase) { [alias] = typeof(T) };
         this.aliasPrefix = alias[..^1];
         this.builder.SetTable(ModelMetadata<T>.GetTableName(context.Cache), alias);
     }
@@ -56,6 +59,7 @@ internal partial class TypedSelectQueryBuilder<
         this.context = source.context;
         this.builder = source.builder;
         this.aliases = source.aliases;
+        this.aliasTypes = source.aliasTypes;
         this.aliasPrefix = source.aliasPrefix;
     }
 
@@ -70,6 +74,27 @@ internal partial class TypedSelectQueryBuilder<
         this.builder.ValidateSourceNotSpecified();
         var source = SubqueryFactory.NamedColumns(SubqueryFactory.Create(configure, this.context));
         this.builder.SetSource(source, this.GetAlias<T>());
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> With(string name, Action<ISelectQueryBuilder> configure)
+    {
+        this.builder.With(name, configure);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> WithRecursive(string name, Action<ISelectQueryBuilder> configure)
+    {
+        this.builder.WithRecursive(name, configure);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> FromCte(string name)
+    {
+        this.builder.FromCte(name, this.GetAlias<T>());
         return this;
     }
 
@@ -195,6 +220,25 @@ internal partial class TypedSelectQueryBuilder<
         Guard.NotNull(properties);
         var columns = properties.Select(property =>
             new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), ProjectionSource: typeof(TSource))).ToArray();
+        this.builder.AddColumns(columns);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> SelectAs<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource>(
+        string alias,
+        params Expression<Func<TSource, object?>>[] properties)
+    {
+        Guard.NotNullOrWhiteSpace(alias);
+        Guard.NotNull(properties);
+        if (!this.aliasTypes.TryGetValue(alias, out var model) || model != typeof(TSource))
+        {
+            throw new ArgumentException("The alias must refer to a joined source of the selected model type.", nameof(alias));
+        }
+
+        var columns = properties.Select(property =>
+            new ColumnReference(ModelMetadata<TSource>.GetColumnName(property, this.context.Cache), alias)).ToArray();
         this.builder.AddColumns(columns);
         return this;
     }
@@ -346,10 +390,10 @@ internal partial class TypedSelectQueryBuilder<
         var sourceAlias = this.GetAlias<TSource>();
         if (this.aliases.ContainsKey(typeof(TJoined)))
         {
-            throw new NotSupportedException("Each model type can appear only once in a query; self-joins are not supported.");
+            throw new NotSupportedException("Each model type can appear only once with Join; use JoinAs with explicit aliases for repeated model types.");
         }
 
-        var joinedAlias = $"{this.aliasPrefix}{this.aliases.Count}";
+        var joinedAlias = this.NextAlias();
         ColumnReference? left = null;
         ColumnReference? right = null;
         WherePredicate? exclusion = null;
@@ -375,7 +419,90 @@ internal partial class TypedSelectQueryBuilder<
         var table = ModelMetadata<TJoined>.GetTableName(this.context.Cache);
         this.builder.AddJoin(new JoinClause(keyword, table, joinedAlias, left, right, exclusion));
         this.aliases.Add(typeof(TJoined), joinedAlias);
-        return new JoinedSelectQueryBuilder<T, TSource, TJoined>(this);
+        this.aliasTypes.Add(joinedAlias, typeof(TJoined));
+        return new JoinedSelectQueryBuilder<T, TSource, TJoined>(this, sourceAlias, joinedAlias);
+    }
+
+    /// <inheritdoc />
+    public IJoinedSelectQueryBuilder<T, TSource, TJoined> JoinAs<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoined>(
+        JoinType joinType,
+        string sourceAlias,
+        string joinedAlias,
+        Expression<Func<TSource, TJoined, bool>>? on = null,
+        JoinInclusivity inclusivity = JoinInclusivity.Inclusive)
+    {
+        var keyword = this.builder.JoinKeyword(joinType);
+        Guard.NotNullOrWhiteSpace(sourceAlias);
+        Guard.NotNullOrWhiteSpace(joinedAlias);
+        if (!this.aliasTypes.TryGetValue(sourceAlias, out var sourceType) || sourceType != typeof(TSource))
+        {
+            throw new ArgumentException("The source alias must refer to a joined source of the specified model type.", nameof(sourceAlias));
+        }
+
+        if (this.aliasTypes.ContainsKey(joinedAlias))
+        {
+            throw new ArgumentException("Join aliases must be unique.", nameof(joinedAlias));
+        }
+
+        if (inclusivity is not (JoinInclusivity.Inclusive or JoinInclusivity.Exclusive))
+        {
+            throw new ArgumentOutOfRangeException(nameof(inclusivity), inclusivity, "Unknown join inclusivity.");
+        }
+
+        if (inclusivity == JoinInclusivity.Exclusive && joinType is JoinType.Inner or JoinType.Cross)
+        {
+            throw new ArgumentException("Exclusive joins require Left, Right, or Full.", nameof(inclusivity));
+        }
+
+        WherePredicate? predicate = null;
+        ColumnReference? left = null;
+        ColumnReference? right = null;
+        WherePredicate? exclusion = null;
+        if (joinType == JoinType.Cross)
+        {
+            if (on is not null)
+            {
+                throw new ArgumentException("A cross join cannot have an ON expression.", nameof(on));
+            }
+        }
+        else
+        {
+            Guard.NotNull(on);
+            predicate = JoinPredicateParser.Parse(on, this.context.Cache, sourceAlias, joinedAlias, this.context.Dialect);
+            if (predicate is WhereColumnsPredicate columns)
+            {
+                left = columns.Left;
+                right = columns.Right;
+            }
+
+            if (inclusivity == JoinInclusivity.Exclusive)
+            {
+                if (left is null || right is null)
+                {
+                    throw new ArgumentException("Exclusive joins require an equality between two mapped columns.", nameof(on));
+                }
+
+                exclusion = CreateExclusion(joinType, left, right);
+            }
+        }
+
+        this.builder.AddJoin(new JoinClause(
+            keyword,
+            ModelMetadata<TJoined>.GetTableName(this.context.Cache),
+            joinedAlias,
+            left,
+            right,
+            exclusion,
+            On: predicate));
+        this.aliasTypes.Add(joinedAlias, typeof(TJoined));
+        if (!this.aliases.ContainsKey(typeof(TJoined)))
+        {
+            this.aliases.Add(typeof(TJoined), joinedAlias);
+        }
+
+        return new JoinedSelectQueryBuilder<T, TSource, TJoined>(this, sourceAlias, joinedAlias);
     }
 
     /// <inheritdoc />
@@ -393,9 +520,34 @@ internal partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder<T> Union(Action<ISelectQueryBuilder<T>> configure)
+    {
+        return this.AddUnion(configure, all: false);
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> UnionAll(Action<ISelectQueryBuilder<T>> configure)
+    {
+        return this.AddUnion(configure, all: true);
+    }
+
+    /// <inheritdoc />
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.builder.Snapshot(resolveProjectionAlias: this.GetAlias));
+    }
+
+    /// <summary>Adds a configured typed SELECT as a UNION branch.</summary>
+    /// <param name="configure">Configures the branch query.</param>
+    /// <param name="all">Whether to preserve duplicate rows.</param>
+    /// <returns>The current query builder.</returns>
+    internal ISelectQueryBuilder<T> AddUnion(Action<ISelectQueryBuilder<T>> configure, bool all)
+    {
+        Guard.NotNull(configure);
+        var branch = new TypedSelectQueryBuilder<T>(this.context);
+        configure(branch);
+        this.builder.AddUnion(branch.builder.Snapshot(resolveProjectionAlias: branch.GetAlias), all);
+        return this;
     }
 
     /// <summary>Adds an ordering for a parsed named-join column.</summary>
@@ -451,9 +603,23 @@ internal partial class TypedSelectQueryBuilder<
         };
     }
 
+    private string NextAlias()
+    {
+        var index = this.aliasTypes.Count;
+        string alias;
+        do
+        {
+            alias = $"{this.aliasPrefix}{index++}";
+        }
+        while (this.aliasTypes.ContainsKey(alias));
+
+        return alias;
+    }
+
     private ISelectQueryBuilder<T> AddPredicate(Expression<Func<T, bool>> predicate, bool or)
     {
-        this.builder.AddPredicate(TypedPredicateParser<T>.Parse(predicate, this.context.Cache, this.GetAlias<T>()), or);
+        this.builder.AddPredicate(
+            TypedPredicateParser<T>.Parse(predicate, this.context.Cache, this.GetAlias<T>(), this.context.Dialect), or);
         return this;
     }
 

@@ -24,14 +24,24 @@ internal sealed class NamedJoinedSelectQueryBuilder<
 {
     private readonly string leftName;
     private readonly string rightName;
+    private readonly string leftAlias;
+    private readonly string rightAlias;
 
     /// <summary>Initializes a new instance of the <see cref="NamedJoinedSelectQueryBuilder{T, TLeft, TRight, TShape}"/> class.</summary>
     /// <param name="source">The existing builder.</param>
     /// <param name="shape">The shape mapping.</param>
-    internal NamedJoinedSelectQueryBuilder(TypedSelectQueryBuilder<T> source, Expression<Func<TLeft, TRight, TShape>> shape)
+    /// <param name="leftAlias">The SQL alias for the left model.</param>
+    /// <param name="rightAlias">The SQL alias for the right model.</param>
+    internal NamedJoinedSelectQueryBuilder(
+        TypedSelectQueryBuilder<T> source,
+        Expression<Func<TLeft, TRight, TShape>> shape,
+        string leftAlias,
+        string rightAlias)
         : base(source)
     {
         Guard.NotNull(shape);
+        this.leftAlias = leftAlias;
+        this.rightAlias = rightAlias;
         if (shape.Body is not NewExpression { Members.Count: 2, Arguments.Count: 2 } creation
             || creation.Members.Any(member => member is not System.Reflection.PropertyInfo))
         {
@@ -96,7 +106,10 @@ internal sealed class NamedJoinedSelectQueryBuilder<
     private INamedJoinedSelectQueryBuilder<T, TShape> AddPredicate(Expression<Func<TShape, bool>> predicate, bool or)
     {
         Guard.NotNull(predicate);
-        var parsed = PredicateParser.Parse(predicate.Body, body => this.Column(body, predicate.Parameters[0]));
+        var parsed = PredicateParser.Parse(
+            predicate.Body,
+            body => this.Column(body, predicate.Parameters[0]),
+            this.Context.Dialect);
         this.AddJoinedPredicate(parsed, or);
         return this;
     }
@@ -117,7 +130,15 @@ internal sealed class NamedJoinedSelectQueryBuilder<
 
     private ColumnReference? Column(Expression body, ParameterExpression parameter)
     {
-        return JoinedPredicateParser<TLeft, TRight>.Column(body, parameter, this.Context.Cache, this.GetAlias, this.leftName, this.rightName);
+        return JoinedPredicateParser<TLeft, TRight>.Column(
+            body,
+            parameter,
+            this.Context.Cache,
+            this.GetAlias,
+            this.leftName,
+            this.rightName,
+            this.leftAlias,
+            this.rightAlias);
     }
 
     private INamedJoinedSelectQueryBuilder<T, TShape> AddOrderBy<TValue>(

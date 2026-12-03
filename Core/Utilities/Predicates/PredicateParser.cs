@@ -5,6 +5,7 @@ namespace SqlQueryBuilderAot.Utilities.Predicates;
 using System.Linq.Expressions;
 using System.Reflection;
 using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces.Dialects;
 using SqlQueryBuilderAot.Models.Expressions;
 using SqlQueryBuilderAot.Models.Predicates;
 using SqlQueryBuilderAot.Models.Schema;
@@ -13,7 +14,8 @@ using SqlQueryBuilderAot.Utilities.Queries;
 
 /// <summary>Translates boolean expression trees without compiling or invoking predicates.</summary>
 /// <param name="column">The mapped or projected column resolver.</param>
-internal sealed class PredicateParser(Func<Expression, ColumnReference?> column) : ExpressionVisitor
+/// <param name="dialect">The SQL dialect, when dialect-specific arithmetic is required.</param>
+internal sealed class PredicateParser(Func<Expression, ColumnReference?> column, ISqlDialect? dialect = null) : ExpressionVisitor
 {
     private WherePredicate? result;
 
@@ -31,9 +33,10 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column)
     /// <summary>Parses a predicate using a column resolver.</summary>
     /// <param name="body">The predicate body.</param>
     /// <param name="column">The column resolver.</param>
+    /// <param name="dialect">The SQL dialect, when dialect-specific arithmetic is required.</param>
     /// <returns>The SQL predicate.</returns>
-    internal static WherePredicate Parse(Expression body, Func<Expression, ColumnReference?> column)
-        => new PredicateParser(column).Read(body);
+    internal static WherePredicate Parse(Expression body, Func<Expression, ColumnReference?> column, ISqlDialect? dialect = null)
+        => new PredicateParser(column, dialect).Read(body);
 
     /// <summary>Unwraps boxing and nullable conversions.</summary>
     /// <param name="expression">The expression to inspect.</param>
@@ -62,7 +65,12 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column)
         }
 
         if (node.Method is not null && node.Method.DeclaringType != typeof(string)
-            && node.Method.DeclaringType != typeof(decimal))
+            && node.Method.DeclaringType != typeof(decimal)
+            && !(node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+                or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
+                or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
+                && node.Method.DeclaringType is { } declaringType
+                && IsDateType(declaringType)))
         {
             throw Unsupported();
         }
@@ -177,6 +185,9 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column)
     private static bool IsNullableMember(MemberExpression member, string name) =>
         member.Member.Name == name && member.Expression is not null
         && Nullable.GetUnderlyingType(member.Expression.Type) is not null;
+
+    private static bool IsDateType(Type type) =>
+        type == typeof(DateTime) || type == typeof(DateTimeOffset) || type.FullName == "System.DateOnly";
 
     private static bool IsStringPredicate(MethodCallExpression call) =>
         call.Method.DeclaringType == typeof(string) && call.Object is not null
@@ -296,6 +307,11 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column)
             return new ArithmeticCoalesce(this.Scalar(coalesce.Left), this.Scalar(coalesce.Right));
         }
 
+        if (expression is MethodCallExpression dateCall && this.TryDateArithmetic(dateCall, out var dateArithmetic))
+        {
+            return dateArithmetic;
+        }
+
         if (expression is BinaryExpression binary && ArithmeticTypes.IsNumeric(binary.Type)
             && (binary.Method is null || binary.Method.DeclaringType == typeof(decimal)))
         {
@@ -307,6 +323,12 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column)
                 ExpressionType.Divide => ArithmeticTypes.IsIntegral(binary.Type) ? "DIV" : "/",
                 _ => throw Unsupported(),
             };
+            if (dialect is not IArithmeticProjectionDialect arithmeticDialect
+                || !arithmeticDialect.SupportsArithmeticBinaryOperator(op))
+            {
+                throw new NotSupportedException($"The SQL dialect does not support the {op} arithmetic predicate operator.");
+            }
+
             return new ArithmeticBinary(op, this.Scalar(binary.Left), this.Scalar(binary.Right));
         }
 
@@ -327,5 +349,74 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column)
         }
 
         throw Unsupported();
+    }
+
+    private bool TryDateArithmetic(MethodCallExpression call, out ArithmeticExpression result)
+    {
+        result = null!;
+        if (dialect is not IArithmeticProjectionDialect
+            || call.Object is null
+            || call.Method.DeclaringType is not { } declaringType
+            || (declaringType != typeof(DateTime) && declaringType != typeof(DateTimeOffset) && declaringType.FullName != "System.DateOnly")
+            || call.Arguments.Count != 1
+            || column(Unwrap(call.Object)) is not { } dateColumn)
+        {
+            return false;
+        }
+
+        var operation = call.Method.Name switch
+        {
+            nameof(DateTime.AddDays) => "DAYS",
+            nameof(DateTime.AddMonths) => "MONTHS",
+            nameof(DateTime.AddYears) => "YEARS",
+            _ => null,
+        };
+        if (operation is null)
+        {
+            return false;
+        }
+
+        var argument = Unwrap(call.Arguments[0]);
+        var amount = argument switch
+        {
+            UnaryExpression { NodeType: ExpressionType.Convert, Method: null, Type: var target, Operand.Type: var source }
+                when target == typeof(double) && source == typeof(int) && CanReadValue(((UnaryExpression)argument).Operand) =>
+                    Convert.ToDouble(Value(((UnaryExpression)argument).Operand), System.Globalization.CultureInfo.InvariantCulture),
+            _ when CanReadValue(argument) => Value(argument),
+            _ => throw new ArgumentException("Date arithmetic requires a constant or captured value.", nameof(call)),
+        };
+        var dateOnly = declaringType.FullName == "System.DateOnly";
+        if (operation is "MONTHS" or "YEARS" || dateOnly)
+        {
+            if (amount is not int)
+            {
+                throw new ArgumentException("DateOnly arithmetic and AddMonths/AddYears require an integer argument.", nameof(call));
+            }
+        }
+        else if (amount is not (int or double))
+        {
+            throw new ArgumentException("DateTime/DateTimeOffset.AddDays requires an integer or double argument.", nameof(call));
+        }
+
+        if (declaringType == typeof(DateTimeOffset))
+        {
+            if (dialect is not IArithmeticProjectionDialect { SupportsDateTimeOffsetArithmetic: true })
+            {
+                throw new NotSupportedException("The SQL dialect does not support DateTimeOffset date operations with UTC semantics.");
+            }
+        }
+
+        ArithmeticExpression dateOperand = declaringType == typeof(DateTimeOffset)
+            ? new ArithmeticFunction("DATE_OFFSET_UTC", [new ArithmeticColumn(dateColumn)])
+            : new ArithmeticColumn(dateColumn);
+        result = new ArithmeticFunction(
+            $"DATEADD_{operation}_{(dateOnly ? "DATEONLY" : "DATETIME")}",
+            [dateOperand, new ArithmeticValue(amount)]);
+        if (declaringType == typeof(DateTimeOffset))
+        {
+            result = new ArithmeticFunction("DATE_OFFSET_RESULT", result);
+        }
+
+        return true;
     }
 }

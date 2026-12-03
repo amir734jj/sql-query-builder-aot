@@ -50,7 +50,11 @@ internal sealed class TypedWriteQueryState<
     /// <param name="isOr">Whether to combine using OR.</param>
     internal void Where(Expression<Func<T, bool>> predicate, bool isOr)
     {
-        var parsed = TypedPredicateParser<T>.Parse(predicate, this.State.Context.Cache, this.State.RequireTable().Name);
+        var parsed = TypedPredicateParser<T>.Parse(
+            predicate,
+            this.State.Context.Cache,
+            this.State.RequireTable().Name,
+            this.State.Context.Dialect);
         this.State.Conditions.AddPredicate(parsed, isOr);
     }
 

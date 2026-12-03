@@ -21,17 +21,25 @@ internal sealed class JoinedSelectQueryBuilder<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TRight>
     : TypedSelectQueryBuilder<T>, IJoinedSelectQueryBuilder<T, TLeft, TRight>
 {
+    private readonly string leftAlias;
+
+    private readonly string rightAlias;
+
     /// <summary>Initializes a new instance of the <see cref="JoinedSelectQueryBuilder{T, TLeft, TRight}"/> class.</summary>
     /// <param name="source">The existing builder.</param>
-    internal JoinedSelectQueryBuilder(TypedSelectQueryBuilder<T> source)
+    /// <param name="leftAlias">The SQL alias for the left model.</param>
+    /// <param name="rightAlias">The SQL alias for the right model.</param>
+    internal JoinedSelectQueryBuilder(TypedSelectQueryBuilder<T> source, string leftAlias, string rightAlias)
         : base(source)
     {
+        this.leftAlias = leftAlias;
+        this.rightAlias = rightAlias;
     }
 
     /// <inheritdoc />
     public INamedJoinedSelectQueryBuilder<T, TShape> As<TShape>(Expression<Func<TLeft, TRight, TShape>> shape)
     {
-        return new NamedJoinedSelectQueryBuilder<T, TLeft, TRight, TShape>(this, shape);
+        return new NamedJoinedSelectQueryBuilder<T, TLeft, TRight, TShape>(this, shape, this.leftAlias, this.rightAlias);
     }
 
     /// <inheritdoc />
@@ -75,7 +83,14 @@ internal sealed class JoinedSelectQueryBuilder<
         bool or)
     {
         Guard.NotNull(predicate);
-        var parsed = JoinedPredicateParser<TLeft, TRight>.Parse(predicate.Body, predicate.Parameters[0], this.Context.Cache, this.GetAlias);
+        var parsed = JoinedPredicateParser<TLeft, TRight>.Parse(
+            predicate.Body,
+            predicate.Parameters[0],
+            this.Context.Cache,
+            this.GetAlias,
+            this.leftAlias,
+            this.rightAlias,
+            this.Context.Dialect);
         this.AddJoinedPredicate(parsed, or);
         return this;
     }
@@ -88,7 +103,13 @@ internal sealed class JoinedSelectQueryBuilder<
         bool or)
     {
         Guard.NotNull(property);
-        var column = JoinedPredicateParser<TLeft, TRight>.Column(property.Body, property.Parameters[0], this.Context.Cache, this.GetAlias)
+        var column = JoinedPredicateParser<TLeft, TRight>.Column(
+            property.Body,
+            property.Parameters[0],
+            this.Context.Cache,
+            this.GetAlias,
+            this.leftAlias,
+            this.rightAlias)
             ?? throw new ArgumentException("Select a direct model property of Left or Right.", nameof(property));
         this.AddJoinedPredicate(WhereCondition.Create(column, @operator, value, upperBound), or);
         return this;

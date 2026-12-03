@@ -18,9 +18,12 @@ provider. Supports .NET Core 3.0+ and .NET 5+, not legacy .NET Framework.
   BETWEEN, null checks, DISTINCT, and ORDER BY.
 - **[Pagination and projections](#quick-start):** LIMIT/OFFSET, anonymous and
   result-model projections, arithmetic, string functions, date expressions, and coalescing.
-- **[Joins and subqueries](#filtering-and-select-features):** INNER/LEFT/RIGHT/FULL/CROSS
-  joins where supported, named join filters, EXISTS/NOT EXISTS, IN and scalar
-  subqueries, nested correlations, and FROM/JOIN derived tables.
+- **[Joins, CTEs, and subqueries](#filtering-and-select-features):** INNER/LEFT/RIGHT/FULL/CROSS
+  joins where supported, self/repeated joins with aliases, ordinary and recursive CTEs,
+  named join filters, EXISTS/NOT EXISTS, IN and scalar subqueries, nested correlations,
+  and FROM/JOIN derived tables.
+- **[UNION and UNION ALL](#filtering-and-select-features):** combine compatible
+  SELECT results, with or without duplicate removal.
 - **[Grouping and aggregates](#filtering-and-select-features):** GROUP BY, HAVING,
   COUNT, SUM, AVG, MIN, and MAX.
 - **[INSERT, UPDATE, and DELETE](#insert-update-and-delete):** single-row and batch
@@ -246,10 +249,12 @@ var labels = queryBuilder.CreateSelect<User>()
 // SELECT "projection"."Label", "projection"."NextDepartment" FROM (SELECT (COALESCE("Name", '') ||
 // COALESCE(@p0, '')) AS "Label", COALESCE(("DepartmentId" + @p1), @p2) AS "NextDepartment" FROM "Users") AS
 // "projection"
+//
 // SQLite:
 // SELECT "projection"."Label", "projection"."NextDepartment" FROM (SELECT (COALESCE("Name", '') ||
 // COALESCE(@p0, '')) AS "Label", COALESCE(("DepartmentId" + @p1), @p2) AS "NextDepartment" FROM "Users") AS
 // "projection"
+//
 // MariaDB:
 // SELECT `projection`.`Label`, `projection`.`NextDepartment` FROM (SELECT CONCAT(COALESCE(`Name`, ''),
 // COALESCE(@p0, '')) AS `Label`, COALESCE((`DepartmentId` + @p1), @p2) AS `NextDepartment` FROM `Users`) AS
@@ -277,6 +282,7 @@ var query = queryBuilder.CreateSelect<User>()
 // "NextMonth" FROM "Users" WHERE left("Name", char_length(@p1)) = @p2 ORDER BY UPPER("Name") ASC) AS
 // "projection"
 // @p0 = 1, @p1 = "Ada", @p2 = "Ada"
+//
 // SQLite:
 // SELECT "projection"."Name", "projection"."Length", "projection"."NextMonth" FROM (SELECT TRIM("Name") AS
 // "Name", (WITH RECURSIVE chars(source, position, units) AS (SELECT "Name", 1, 0 UNION ALL SELECT source,
@@ -288,6 +294,7 @@ var query = queryBuilder.CreateSelect<User>()
 // time("CreatedAt")) AS "NextMonth" FROM "Users" WHERE substr("Name", 1, length(@p2)) = @p3 ORDER BY
 // UPPER("Name") ASC) AS "projection"
 // @p0 = 1, @p1 = 1, @p2 = "Ada", @p3 = "Ada"
+//
 // MariaDB:
 // SELECT `projection`.`Name`, `projection`.`Length`, `projection`.`NextMonth` FROM (SELECT TRIM(`Name`) AS
 // `Name`, (LENGTH(CONVERT(`Name` USING utf16le)) / 2) AS `Length`, (DATE_ADD(`CreatedAt`, INTERVAL @p0
@@ -533,9 +540,34 @@ Supported SELECT features:
 - JOINs and EXISTS
 - IN and scalar subqueries
 - FROM and JOIN subqueries
+- UNION and UNION ALL
 - JSON text extraction with `SelectJsonText`
 - GROUP BY, aggregates, and HAVING
 - ORDER BY and DISTINCT
+
+<details>
+<summary>UNION and UNION ALL examples</summary>
+
+Combine the results of SELECT branches that return the same number of compatible
+columns. `UNION` removes duplicates; `UNION ALL` keeps them. Ordering and
+pagination on the outer builder apply to the combined result:
+
+```csharp
+var allNames = queryBuilder.CreateSelect()
+    .Select("Name").From("Customers")
+    .UnionAll(suppliers => suppliers.Select("Name").From("Suppliers"))
+    .OrderBy("Name")
+    .Build();
+// SELECT "Name" FROM "Customers" UNION ALL SELECT "Name" FROM "Suppliers" ORDER BY "Name" ASC
+
+var uniqueNames = queryBuilder.CreateSelect()
+    .Select("Name").From("Customers")
+    .Union(suppliers => suppliers.Select("Name").From("Suppliers"))
+    .Build();
+// SELECT "Name" FROM "Customers" UNION SELECT "Name" FROM "Suppliers"
+```
+
+</details>
 
 <details>
 <summary>Regular SELECT and WHERE examples</summary>
@@ -570,7 +602,9 @@ Supported SELECT features:
   // For sampleIds = [1, 2, 3]: @p0 = 1, @p1 = 2, @p2 = 3
   .Where(user => user.Name.StartsWith(prefix))
   // PostgreSQL: WHERE left("Name", char_length(@p0)) = @p1
+  //
   // SQLite: WHERE substr("Name", 1, length(@p0)) = @p1
+  //
   // MariaDB: WHERE BINARY left(`Name`, char_length(@p0)) = BINARY @p1
   // @p0 = prefix, @p1 = prefix
   .Where(user => user.DepartmentId.HasValue && user.DepartmentId.Value > 0)
@@ -699,9 +733,11 @@ var names = postgres.CreateSelect()
     .Build();
 // PostgreSQL:
 // SELECT "Payload" #>> '{customer,name}' AS "CustomerName" FROM "Events"
+//
 // SQLite:
 // SELECT CASE json_type("Payload", '$.customer.name') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false'
 // ELSE CAST(json_extract("Payload", '$.customer.name') AS TEXT) END AS "CustomerName" FROM "Events"
+//
 // MariaDB:
 // SELECT CASE JSON_TYPE(JSON_EXTRACT(`Payload`, '$.customer.name')) WHEN 'NULL' THEN NULL ELSE
 // JSON_UNQUOTE(JSON_EXTRACT(`Payload`, '$.customer.name')) END AS `CustomerName` FROM `Events`
@@ -715,9 +751,11 @@ var names = postgres.CreateSelect<EventRow>()
     .Build();
 // PostgreSQL:
 // SELECT "Payload" #>> '{items,0,name}' AS "ItemName" FROM "Events"
+//
 // SQLite:
 // SELECT CASE json_type("Payload", '$.items[0].name') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false'
 // ELSE CAST(json_extract("Payload", '$.items[0].name') AS TEXT) END AS "ItemName" FROM "Events"
+//
 // MariaDB:
 // SELECT CASE JSON_TYPE(JSON_EXTRACT(`Payload`, '$.items[0].name')) WHEN 'NULL' THEN NULL ELSE
 // JSON_UNQUOTE(JSON_EXTRACT(`Payload`, '$.items[0].name')) END AS `ItemName` FROM `Events`
@@ -739,9 +777,11 @@ var names = maria.CreateSelect()
     .Build();
 // PostgreSQL:
 // SELECT "Payload" #>> '{customer,name}' AS "CustomerName" FROM "Events"
+//
 // SQLite:
 // SELECT CASE json_type("Payload", '$.customer.name') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false'
 // ELSE CAST(json_extract("Payload", '$.customer.name') AS TEXT) END AS "CustomerName" FROM "Events"
+//
 // MariaDB:
 // SELECT CASE JSON_TYPE(JSON_EXTRACT(`Payload`, '$.customer.name')) WHEN 'NULL' THEN NULL ELSE
 // JSON_UNQUOTE(JSON_EXTRACT(`Payload`, '$.customer.name')) END AS `CustomerName` FROM `Events`
@@ -757,9 +797,11 @@ var names = sqlite.CreateSelect()
     .Build();
 // PostgreSQL:
 // SELECT "Payload" #>> '{customer,name}' AS "CustomerName" FROM "Events"
+//
 // SQLite:
 // SELECT CASE json_type("Payload", '$.customer.name') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false'
 // ELSE CAST(json_extract("Payload", '$.customer.name') AS TEXT) END AS "CustomerName" FROM "Events"
+//
 // MariaDB:
 // SELECT CASE JSON_TYPE(JSON_EXTRACT(`Payload`, '$.customer.name')) WHEN 'NULL' THEN NULL ELSE
 // JSON_UNQUOTE(JSON_EXTRACT(`Payload`, '$.customer.name')) END AS `CustomerName` FROM `Events`
@@ -774,9 +816,11 @@ var filtered = postgres.CreateSelect().Select("Id")
     .Build();
 // PostgreSQL:
 // SELECT "Id" FROM "Events" WHERE "Payload" #>> '{customer,name}' IN (@p0, @p1)
+//
 // SQLite:
 // SELECT "Id" FROM "Events" WHERE CASE json_type("Payload", '$.customer.name') WHEN 'true' THEN 'true' WHEN
 // 'false' THEN 'false' ELSE CAST(json_extract("Payload", '$.customer.name') AS TEXT) END IN (@p0, @p1)
+//
 // MariaDB:
 // SELECT `Id` FROM `Events` WHERE CASE JSON_TYPE(JSON_EXTRACT(`Payload`, '$.customer.name')) WHEN 'NULL'
 // THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(`Payload`, '$.customer.name')) END IN (@p0, @p1)
@@ -838,7 +882,9 @@ query.Where(x => x.Name.Length > 3);         // SQLAOT013: unsupported predicate
 // No SQL generated: Length is unsupported in boolean predicate expressions.
 query.Where(x => x.Name!.Contains(text));    // Supported string predicate
 // PostgreSQL: WHERE strpos("Name", @p0) > 0
+//
 // SQLite: WHERE instr("Name", @p0) > 0
+//
 // MariaDB: WHERE LOCATE(BINARY @p0, BINARY `Name`) > 0
 // @p0 = text
 
@@ -1040,9 +1086,11 @@ queryBuilder.CreateSelect<User>()
         (user, department) => user.DepartmentId == department.Id);
 ```
 
-Correlations must compare a direct property from each model with `==`. `CROSS JOIN` cannot
-have ON columns/expression, non-cross joins require them, and exclusive joins require
-`LEFT`, `RIGHT`, or `FULL`.
+`Join<TJoined>` conditions must compare a direct property from each model with `==`.
+Use `JoinAs<TSource, TJoined>` for repeated model types or supported non-equality typed
+predicates. Correlated subquery conditions still compare a direct property from each
+model with `==`. `CROSS JOIN` cannot have ON columns/expression, non-cross joins require
+them, and exclusive joins require `LEFT`, `RIGHT`, or `FULL`.
 
 Also bad when MySQL/MariaDB is visible inline:
 
@@ -1205,6 +1253,54 @@ var filtered = queryBuilder.CreateSelect<User>().Select([user => user.Id])
 </details>
 
 <details>
+<summary>CTEs and recursive queries</summary>
+
+Use `With` for an ordinary common table expression and `WithRecursive` for a recursive
+one. Configure the CTE body with the name-based SELECT builder. A recursive body can
+combine its anchor and recursive member with `Union` or `UnionAll`; refer to the CTE by
+name in the recursive member:
+
+```csharp
+var employeeTree = queryBuilder.CreateSelect()
+    .WithRecursive("EmployeeTree", cte => cte
+        .Select("employee_id", "name", "manager_id")
+        .From("Employees")
+        .Where("manager_id", WhereOperator.IsNull)
+        .UnionAll(step => step
+            .SelectColumn("employee_id", "employee")
+            .SelectColumn("name", "employee")
+            .SelectColumn("manager_id", "employee")
+            .From("Employees", "employee")
+            .Join(
+                JoinType.Inner,
+                "EmployeeTree",
+                "parent",
+                "manager_id",
+                "employee_id",
+                "employee")))
+    .SelectColumn("employee_id", "tree")
+    .SelectColumn("name", "tree")
+    .From("EmployeeTree", "tree")
+    .Build();
+// WITH RECURSIVE "EmployeeTree" AS (
+//     SELECT "employee_id", "name", "manager_id" FROM "Employees" WHERE "manager_id" IS NULL
+//     UNION ALL SELECT "employee"."employee_id", "employee"."name", "employee"."manager_id"
+//     FROM "Employees" AS "employee" INNER JOIN "EmployeeTree" AS "parent"
+//     ON "employee"."manager_id" = "parent"."employee_id"
+// )
+// SELECT "tree"."employee_id", "tree"."name" FROM "EmployeeTree" AS "tree"
+```
+
+Typed SELECT builders support the same CTE definitions and can use a CTE as their
+mapped source with `FromCte("EmployeeTree")`; the CTE output names must match the
+mapped columns selected by the typed query. Recursive branches must return the same
+number of columns as the anchor. The recursive member must eventually produce no rows;
+add a domain or depth guard if the data can contain cycles. SQLite, PostgreSQL, and
+MariaDB render `WITH RECURSIVE`; recursion depth and limits remain database-specific.
+
+</details>
+
+<details>
 <summary>JOINs and EXISTS</summary>
 
 Supported JOIN types:
@@ -1236,6 +1332,27 @@ public class Company
     public int Id { get; set; }
     public string Name { get; set; } = "";
 }
+
+[Table("Employees")]
+public class Employee
+{
+    [Column("employee_id")]
+    public int Id { get; set; }
+
+    [Column("manager_id")]
+    public int? ManagerId { get; set; }
+
+    public string Name { get; set; } = "";
+}
+
+[Table("DailySales")]
+public class DailySale
+{
+    [Column("event_date")]
+    public DateTime EventDate { get; set; }
+
+    public int Sales { get; set; }
+}
 ```
 
 ```csharp
@@ -1247,6 +1364,65 @@ var joined = queryBuilder.CreateSelect<User>().Select([user => user.Id])
 // = "t1"."Id"
 ```
 
+- Use `JoinAs<TSource, TJoined>` with explicit source and joined aliases to join
+  the same model type multiple times. `SelectAs<TSource>` selects columns from a
+  particular alias, and joined filters expose the two sides as `Left` and `Right`:
+
+  ```csharp
+  var hierarchy = queryBuilder.CreateSelect<Employee>()
+      .SelectAs<Employee>("t0", employee => employee.Name)
+      .JoinAs<Employee, Employee>(JoinType.Left, "t0", "manager",
+          (employee, manager) => employee.ManagerId == manager.Id)
+      .SelectAs<Employee>("manager", manager => manager.Name)
+      .JoinAs<Employee, Employee>(JoinType.Left, "manager", "director",
+          (manager, director) => manager.ManagerId == director.Id)
+      .SelectAs<Employee>("director", director => director.Name)
+      .Build();
+  // SELECT "t0"."Name", "manager"."Name", "director"."Name"
+  // FROM "Employees" AS "t0"
+  // LEFT JOIN "Employees" AS "manager" ON "t0"."manager_id" = "manager"."employee_id"
+  // LEFT JOIN "Employees" AS "director" ON "manager"."manager_id" = "director"."employee_id"
+  ```
+
+- Explicit aliases also support pair matching without mirrored duplicates:
+
+  ```csharp
+  var coworkers = queryBuilder.CreateSelect<Employee>()
+      .JoinAs<Employee, Employee>(JoinType.Inner, "t0", "coworker",
+          (first, second) => first.ManagerId == second.ManagerId)
+      .Where(pair => pair.Left.Id < pair.Right.Id)
+      .SelectAs<Employee>("t0", employee => employee.Name)
+      .SelectAs<Employee>("coworker", employee => employee.Name)
+      .Build();
+  ```
+
+- The typed `JoinAs` predicate can compare a date with a supported date expression,
+  such as matching each day's sales with the previous day's row:
+
+  ```csharp
+  var consecutiveDays = queryBuilder.CreateSelect<DailySale>()
+      .JoinAs<DailySale, DailySale>(JoinType.Inner, "t0", "yesterday",
+          (today, yesterday) => today.EventDate == yesterday.EventDate.AddDays(1))
+      .SelectAs<DailySale>("t0", sale => sale.Sales)
+      .SelectAs<DailySale>("yesterday", sale => sale.Sales)
+      .Build();
+  ```
+
+- Name-based queries can join the same table using distinct aliases and output
+  names:
+
+  ```csharp
+  var namedSelfJoin = queryBuilder.CreateSelect()
+      .SelectColumn("name", "e", "employee")
+      .SelectColumn("name", "m", "manager")
+      .From("Employees", "e")
+      .Join(JoinType.Left, "Employees", "m", "manager_id", "employee_id", "e")
+      .Build();
+  ```
+
+- `Join` and the name-based `Join` use equality between mapped/named columns.
+  `JoinAs` accepts the supported typed predicate expressions. Join aliases must be
+  unique, and the source alias must already belong to the query.
 - `JoinInclusivity.Inclusive` is the default.
 - Name the join sides with an anonymous shape when you prefer model-oriented names:
 
@@ -1281,11 +1457,11 @@ var joined = queryBuilder.CreateSelect<User>().Select([user => user.Id])
 
   `Left` is the source model of that join; `Right` is the newly joined model.
   Boolean filters support `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, and `||`,
-  comparing direct properties with constants, captured fields, or other columns.
-  Collection `Contains` predicates also support SQL `IN` over either join side.
-  Unsupported expressions (including arbitrary method calls and arithmetic) throw
-  `ArgumentException`; use the property/`WhereOperator` overload for operators
-  such as `Like` and `Between`.
+  comparing direct properties with constants, captured fields, other columns, and
+  supported arithmetic/date expressions. Collection `Contains` predicates also
+  support SQL `IN` over either join side. Unsupported expressions (including
+  arbitrary method calls) throw `ArgumentException`; use the property/
+  `WhereOperator` overload for operators such as `Like` and `Between`.
   Null equality uses `IS NULL` / `IS NOT NULL`. These are SQL WHERE predicates,
   so filtering an unmatched outer-join column can remove its row.
   The joined shape is retained through these filters; other existing methods
@@ -1518,9 +1694,11 @@ var upsert = queryBuilder.CreateInsert<User>()
 // PostgreSQL:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO UPDATE SET "Name" =
 // excluded."Name", "DepartmentId" = @p2 RETURNING "Id", "Name", "DepartmentId"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO UPDATE SET "Name" =
 // excluded."Name", "DepartmentId" = @p2 RETURNING "Id", "Name", "DepartmentId"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada", @p2 = 42
@@ -1548,9 +1726,11 @@ var explicitUpdate = queryBuilder.CreateInsert().Into("Users")
 // PostgreSQL:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO UPDATE SET "Name" = @p2
 // RETURNING "Id", "Name"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO UPDATE SET "Name" = @p2
 // RETURNING "Id", "Name"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada", @p2 = "Ada Lovelace"
@@ -1573,9 +1753,11 @@ var clearDepartment = queryBuilder.CreateInsert<User>()
 // PostgreSQL:
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2) ON CONFLICT ("Id") DO UPDATE
 // SET "Name" = excluded."Name", "DepartmentId" = @p3 RETURNING "Id", "DepartmentId"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2) ON CONFLICT ("Id") DO UPDATE
 // SET "Name" = excluded."Name", "DepartmentId" = @p3 RETURNING "Id", "DepartmentId"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada", @p2 = 10, @p3 = DBNull.Value
@@ -1603,10 +1785,12 @@ var chainedUpsert = queryBuilder.CreateInsert<User>()
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2) ON CONFLICT ("Id") DO UPDATE
 // SET "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId" RETURNING "Id", "Name",
 // "DepartmentId"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2) ON CONFLICT ("Id") DO UPDATE
 // SET "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId" RETURNING "Id", "Name",
 // "DepartmentId"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada", @p2 = 10
@@ -1633,10 +1817,12 @@ var batchUpsert = queryBuilder.CreateInsert().Into("Users")
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2), (@p3, @p4, @p5) ON CONFLICT
 // ("Id") DO UPDATE SET "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId" RETURNING "Id",
 // "Name", "DepartmentId"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2), (@p3, @p4, @p5) ON CONFLICT
 // ("Id") DO UPDATE SET "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId" RETURNING "Id",
 // "Name", "DepartmentId"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada", @p2 = 10, @p3 = 2, @p4 = "Grace", @p5 = 20
@@ -1666,10 +1852,12 @@ var typedBatch = postgresUpserts.CreateInsert<User>()
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2), (@p3, @p4, @p5) ON CONFLICT
 // ("Id") DO UPDATE SET "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId" RETURNING "Id",
 // "Name", "DepartmentId"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name", "DepartmentId") VALUES (@p0, @p1, @p2), (@p3, @p4, @p5) ON CONFLICT
 // ("Id") DO UPDATE SET "Name" = excluded."Name", "DepartmentId" = excluded."DepartmentId" RETURNING "Id",
 // "Name", "DepartmentId"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada", @p2 = 10, @p3 = 2, @p4 = "Grace", @p5 = 20
@@ -1693,10 +1881,12 @@ var membership = queryBuilder.CreateInsert().Into("Memberships")
 // INSERT INTO "Memberships" ("UserId", "OrganizationId", "Role") VALUES (@p0, @p1, @p2) ON CONFLICT
 // ("UserId", "OrganizationId") DO UPDATE SET "Role" = excluded."Role" RETURNING "UserId", "OrganizationId",
 // "Role"
+//
 // SQLite:
 // INSERT INTO "Memberships" ("UserId", "OrganizationId", "Role") VALUES (@p0, @p1, @p2) ON CONFLICT
 // ("UserId", "OrganizationId") DO UPDATE SET "Role" = excluded."Role" RETURNING "UserId", "OrganizationId",
 // "Role"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = 7, @p2 = "Editor"
@@ -1715,8 +1905,10 @@ var insertIfMissing = queryBuilder.CreateInsert<User>()
     .Build();
 // PostgreSQL:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO NOTHING RETURNING "Id", "Name"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO NOTHING RETURNING "Id", "Name"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada"
@@ -1740,9 +1932,11 @@ var insertMissingUsers = queryBuilder.CreateInsert().Into("Users")
 // PostgreSQL:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1), (@p2, @p3) ON CONFLICT ("Id") DO NOTHING RETURNING
 // "Id", "Name"
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1), (@p2, @p3) ON CONFLICT ("Id") DO NOTHING RETURNING
 // "Id", "Name"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada", @p2 = 2, @p3 = "Grace"
@@ -1763,8 +1957,10 @@ var skipAnyConflict = queryBuilder.CreateInsert().Into("Users")
     .Build();
 // PostgreSQL:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT DO NOTHING
+//
 // SQLite:
 // INSERT INTO "Users" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT DO NOTHING
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada"
@@ -1790,8 +1986,10 @@ var mysqlUpsert = mysql.CreateInsert().Into("Users")
     .Build();
 // PostgreSQL:
 // No SQL generated: The SQL dialect does not support ON DUPLICATE KEY UPDATE.
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support ON DUPLICATE KEY UPDATE.
+//
 // MariaDB:
 // INSERT INTO `Users` (`Id`, `Name`) VALUES (@p0, @p1) ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`),
 // `DepartmentId` = @p2
@@ -1821,8 +2019,10 @@ var mysqlBatch = mysql.CreateInsert<User>()
     .Build();
 // PostgreSQL:
 // No SQL generated: The SQL dialect does not support ON DUPLICATE KEY UPDATE.
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support ON DUPLICATE KEY UPDATE.
+//
 // MariaDB:
 // INSERT INTO `Users` (`Id`, `Name`, `DepartmentId`) VALUES (@p0, @p1, @p2), (@p3, @p4, @p5) ON DUPLICATE
 // KEY UPDATE `Name` = VALUES(`Name`), `DepartmentId` = @p6
@@ -1850,8 +2050,10 @@ var mariaDbUpsert = mariaDb.CreateInsert().Into("Users")
     .Build();
 // PostgreSQL:
 // No SQL generated: The SQL dialect does not support ON DUPLICATE KEY UPDATE.
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support ON DUPLICATE KEY UPDATE.
+//
 // MariaDB:
 // INSERT INTO `Users` (`Id`, `Name`, `DepartmentId`) VALUES (@p0, @p1, @p2) ON DUPLICATE KEY UPDATE `Name`
 // = VALUES(`Name`), `DepartmentId` = VALUES(`DepartmentId`) RETURNING `Id`, `Name`, `DepartmentId`
@@ -1877,9 +2079,11 @@ var jsonUpsert = postgresUpserts.CreateInsert().Into("Events")
 // PostgreSQL:
 // INSERT INTO "Events" ("Id", "Payload") VALUES (@p0, CAST(@p1 AS JSONB)) ON CONFLICT ("Id") DO UPDATE SET
 // "Payload" = excluded."Payload" RETURNING "Id", "Payload"
+//
 // SQLite:
 // INSERT INTO "Events" ("Id", "Payload") VALUES (@p0, json(@p1)) ON CONFLICT ("Id") DO UPDATE SET "Payload"
 // = excluded."Payload" RETURNING "Id", "Payload"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "{\"active\":true,\"name\":\"Ada\"}"
@@ -1905,9 +2109,11 @@ var excludedTableUpsert = queryBuilder.CreateInsert().Into("excluded")
 // PostgreSQL:
 // INSERT INTO "excluded" AS "upsert_target" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO UPDATE
 // SET "Name" = excluded."Name" RETURNING "Name"
+//
 // SQLite:
 // INSERT INTO "excluded" AS "upsert_target" ("Id", "Name") VALUES (@p0, @p1) ON CONFLICT ("Id") DO UPDATE
 // SET "Name" = excluded."Name" RETURNING "Name"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support ON CONFLICT.
 // @p0 = 1, @p1 = "Ada"
@@ -1962,8 +2168,10 @@ var insert = postgres.CreateInsert().Into("Events")
     .Build();
 // PostgreSQL:
 // INSERT INTO "Events" ("Id", "Payload") VALUES (@p0, CAST(@p1 AS JSONB))
+//
 // SQLite:
 // INSERT INTO "Events" ("Id", "Payload") VALUES (@p0, json(@p1))
+//
 // MariaDB:
 // INSERT INTO `Events` (`Id`, `Payload`) VALUES (@p0, JSON_EXTRACT(@p1, '$'))
 // @p0 = 1, @p1 = "{\"customer\":{\"name\":\"Ada\"},\"active\":false}"
@@ -1978,8 +2186,10 @@ var update = postgres.CreateUpdate().Table("Events")
     .Build();
 // PostgreSQL:
 // UPDATE "Events" SET "Payload" = CAST(@p0 AS JSONB) WHERE "Id" = @p1
+//
 // SQLite:
 // UPDATE "Events" SET "Payload" = json(@p0) WHERE "Id" = @p1
+//
 // MariaDB:
 // UPDATE `Events` SET `Payload` = JSON_EXTRACT(@p0, '$') WHERE `Id` = @p1
 // @p0 = "{\"customer\":{\"name\":\"Grace\"}}", @p1 = 1
@@ -1997,10 +2207,12 @@ var update = postgres.CreateUpdate().Table("Events")
 // UPDATE "Events" SET "Payload" = jsonb_set(CAST(jsonb_set(CAST("Payload" AS JSONB), '{customer,name}',
 // CAST(@p0 AS JSONB), true) AS JSONB), '{active}', CAST(@p1 AS JSONB), true) WHERE "Payload" #>>
 // '{customer,name}' = @p2
+//
 // SQLite:
 // UPDATE "Events" SET "Payload" = json_set(json_set("Payload", '$.customer.name', json(@p0)), '$.active',
 // json(@p1)) WHERE CASE json_type("Payload", '$.customer.name') WHEN 'true' THEN 'true' WHEN 'false' THEN
 // 'false' ELSE CAST(json_extract("Payload", '$.customer.name') AS TEXT) END = @p2
+//
 // MariaDB:
 // UPDATE `Events` SET `Payload` = JSON_SET(JSON_SET(`Payload`, '$.customer.name', JSON_EXTRACT(@p0, '$')),
 // '$.active', JSON_EXTRACT(@p1, '$')) WHERE CASE JSON_TYPE(JSON_EXTRACT(`Payload`, '$.customer.name')) WHEN
@@ -2016,8 +2228,10 @@ var insert = postgres.CreateInsert<EventRow>()
     .Build();
 // PostgreSQL:
 // INSERT INTO "Events" ("Payload") VALUES (CAST(@p0 AS JSONB))
+//
 // SQLite:
 // INSERT INTO "Events" ("Payload") VALUES (json(@p0))
+//
 // MariaDB:
 // INSERT INTO `Events` (`Payload`) VALUES (JSON_EXTRACT(@p0, '$'))
 // @p0 = "{\"customer\":{\"name\":\"Ada\"},\"active\":false}"
@@ -2029,10 +2243,12 @@ var update = postgres.CreateUpdate<EventRow>()
 // PostgreSQL:
 // UPDATE "Events" SET "Payload" = jsonb_set(CAST("Payload" AS JSONB), '{active}', CAST(@p0 AS JSONB), true)
 // WHERE "Payload" #>> '{customer,name}' = @p1
+//
 // SQLite:
 // UPDATE "Events" SET "Payload" = json_set("Payload", '$.active', json(@p0)) WHERE CASE
 // json_type("Payload", '$.customer.name') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE
 // CAST(json_extract("Payload", '$.customer.name') AS TEXT) END = @p1
+//
 // MariaDB:
 // UPDATE `Events` SET `Payload` = JSON_SET(`Payload`, '$.active', JSON_EXTRACT(@p0, '$')) WHERE CASE
 // JSON_TYPE(JSON_EXTRACT(`Payload`, '$.customer.name')) WHEN 'NULL' THEN NULL ELSE
@@ -2047,8 +2263,10 @@ var maria = new SqlQueryBuilder(new MariaDbDialect(), new MemoryQueryCache(), ne
 var insert = maria.CreateInsert().Into("Events").ValueJson("Payload", json).Build();
 // PostgreSQL:
 // INSERT INTO "Events" ("Payload") VALUES (CAST(@p0 AS JSONB))
+//
 // SQLite:
 // INSERT INTO "Events" ("Payload") VALUES (json(@p0))
+//
 // MariaDB:
 // INSERT INTO `Events` (`Payload`) VALUES (JSON_EXTRACT(@p0, '$'))
 // @p0 = "{\"customer\":{\"name\":\"Ada\"},\"active\":false}"
@@ -2059,8 +2277,10 @@ var update = maria.CreateUpdate().Table("Events")
 // PostgreSQL:
 // UPDATE "Events" SET "Payload" = jsonb_set(CAST("Payload" AS JSONB), '{active}', CAST(@p0 AS JSONB), true)
 // WHERE "Id" = @p1
+//
 // SQLite:
 // UPDATE "Events" SET "Payload" = json_set("Payload", '$.active', json(@p0)) WHERE "Id" = @p1
+//
 // MariaDB:
 // UPDATE `Events` SET `Payload` = JSON_SET(`Payload`, '$.active', JSON_EXTRACT(@p0, '$')) WHERE `Id` = @p1
 // @p0 = "true", @p1 = 1
@@ -2093,9 +2313,11 @@ var typed = queryBuilder.CreateTable<User>()
 // PostgreSQL:
 // CREATE TABLE "Users" ("Id" INTEGER GENERATED BY DEFAULT AS IDENTITY NOT NULL, "Name" TEXT NOT NULL,
 // "DepartmentId" INTEGER, PRIMARY KEY ("Id"))
+//
 // SQLite:
 // CREATE TABLE "Users" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "Name" TEXT NOT NULL,
 // "DepartmentId" INTEGER)
+//
 // MariaDB:
 // CREATE TABLE `Users` (`Id` INTEGER AUTO_INCREMENT NOT NULL, `Name` TEXT NOT NULL, `DepartmentId` INTEGER,
 // PRIMARY KEY (`Id`))
@@ -2111,9 +2333,11 @@ var schema = queryBuilder.CreateTable()
 // PostgreSQL:
 // CREATE TABLE IF NOT EXISTS "Users" ("Id" INTEGER GENERATED BY DEFAULT AS IDENTITY NOT NULL, "Name"
 // VARCHAR(100) NOT NULL, PRIMARY KEY ("Id"), UNIQUE ("Name"))
+//
 // SQLite:
 // CREATE TABLE IF NOT EXISTS "Users" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "Name" TEXT NOT
 // NULL, UNIQUE ("Name"))
+//
 // MariaDB:
 // CREATE TABLE IF NOT EXISTS `Users` (`Id` INTEGER AUTO_INCREMENT NOT NULL, `Name` VARCHAR(100) NOT NULL,
 // PRIMARY KEY (`Id`), UNIQUE (`Name`))
@@ -2141,9 +2365,11 @@ var defaults = queryBuilder.CreateTable().Table("Users")
 // PostgreSQL:
 // CREATE TABLE "Users" ("Id" INTEGER NOT NULL, "DepartmentId" INTEGER, "Active" BOOLEAN NOT NULL DEFAULT
 // (TRUE), PRIMARY KEY ("Id"), FOREIGN KEY ("DepartmentId") REFERENCES "Departments" ("Id"))
+//
 // SQLite:
 // CREATE TABLE "Users" ("Id" INTEGER NOT NULL, "DepartmentId" INTEGER, "Active" INTEGER NOT NULL DEFAULT
 // (1), PRIMARY KEY ("Id"), FOREIGN KEY ("DepartmentId") REFERENCES "Departments" ("Id"))
+//
 // MariaDB:
 // CREATE TABLE `Users` (`Id` INTEGER NOT NULL, `DepartmentId` INTEGER, `Active` BOOLEAN NOT NULL DEFAULT
 // (1), PRIMARY KEY (`Id`), FOREIGN KEY (`DepartmentId`) REFERENCES `Departments` (`Id`))
@@ -2176,9 +2402,11 @@ var index = queryBuilder.CreateIndex<User>("ix_users_name")
 // PostgreSQL:
 // CREATE UNIQUE INDEX IF NOT EXISTS "ix_users_name" ON "Users" ("Name" DESC, "Id" ASC) WHERE "Name" IS NOT
 // NULL
+//
 // SQLite:
 // CREATE UNIQUE INDEX IF NOT EXISTS "ix_users_name" ON "Users" ("Name" DESC, "Id" ASC) WHERE "Name" IS NOT
 // NULL
+//
 // MariaDB:
 // No SQL generated: The SQL dialect does not support partial indexes.
 ```
@@ -2200,8 +2428,10 @@ supported for CREATE INDEX.
 var dropIndex = queryBuilder.CreateDropIndex<User>("ix_users_name").IfExists().Build();
 // PostgreSQL:
 // DROP INDEX IF EXISTS "ix_users_name"
+//
 // SQLite:
 // DROP INDEX IF EXISTS "ix_users_name"
+//
 // MariaDB:
 // DROP INDEX IF EXISTS `ix_users_name` ON `Users`
 var dropTable = queryBuilder.CreateDropTable<User>().IfExists().Build();
@@ -2210,8 +2440,10 @@ var dropTable = queryBuilder.CreateDropTable<User>().IfExists().Build();
 var namedIndex = queryBuilder.CreateDropIndex("ix_users_name", schema: "archive").Build();
 // PostgreSQL:
 // DROP INDEX "archive"."ix_users_name"
+//
 // SQLite:
 // DROP INDEX "archive"."ix_users_name"
+//
 // MariaDB:
 // No SQL generated: The SQL dialect requires the indexed table for DROP INDEX.
 var namedTable = queryBuilder.CreateDropTable().Table("Users", schema: "archive").Build();
@@ -2240,8 +2472,10 @@ var add = queryBuilder.CreateAlterTable().Table("Users")
     .Build();
 // PostgreSQL:
 // ALTER TABLE "Users" ADD COLUMN "Active" BOOLEAN NOT NULL DEFAULT (TRUE)
+//
 // SQLite:
 // ALTER TABLE "Users" ADD COLUMN "Active" INTEGER NOT NULL DEFAULT 1
+//
 // MariaDB:
 // ALTER TABLE `Users` ADD COLUMN `Active` BOOLEAN NOT NULL DEFAULT (1)
 
@@ -2287,8 +2521,10 @@ var change = postgres.CreateAlterTable().Table("Users")
     .Build();
 // PostgreSQL:
 // ALTER TABLE "Users" ALTER COLUMN "Name" TYPE VARCHAR(200), ALTER COLUMN "Name" SET NOT NULL
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` MODIFY COLUMN `Name` VARCHAR(200) NOT NULL
 
@@ -2299,8 +2535,10 @@ var mysqlChange = mysql.CreateAlterTable().Table("Users")
 // PostgreSQL:
 // ALTER TABLE "Users" ALTER COLUMN "Name" TYPE VARCHAR(200), ALTER COLUMN "Name" SET NOT NULL, ALTER COLUMN
 // "Name" SET DEFAULT ('Unknown')
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` MODIFY COLUMN `Name` VARCHAR(200) NOT NULL DEFAULT (CONVERT(X'556E6B6E6F776E' USING
 // utf8mb4))
@@ -2312,8 +2550,10 @@ var typeOnly = postgres.CreateAlterTable().Table("Users")
     .ChangeColumnType("Id", ColumnType.BigInt).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" ALTER COLUMN "Id" TYPE BIGINT
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // No SQL generated: MariaDB requires ChangeColumn with a complete type and nullability definition.
 
@@ -2321,8 +2561,10 @@ var nullable = postgres.CreateAlterTable<User>()
     .SetNullable(user => user.DepartmentId, true).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" ALTER COLUMN "DepartmentId" DROP NOT NULL
+//
 // SQLite:
 // ALTER TABLE "Users" ALTER COLUMN "DepartmentId" DROP NOT NULL
+//
 // MariaDB:
 // No SQL generated: MariaDB requires ChangeColumn with a complete type and nullability definition.
 
@@ -2330,8 +2572,10 @@ var primaryKey = postgres.CreateAlterTable().Table("Users")
     .AddPrimaryKey("pk_users", "Id").Build();
 // PostgreSQL:
 // ALTER TABLE "Users" ADD CONSTRAINT "pk_users" PRIMARY KEY ("Id")
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` ADD CONSTRAINT `pk_users` PRIMARY KEY (`Id`)
 
@@ -2339,8 +2583,10 @@ var compositePrimaryKey = postgres.CreateAlterTable().Table("OrderLines")
     .AddPrimaryKey("pk_order_lines", "OrderId", "LineId").Build();
 // PostgreSQL:
 // ALTER TABLE "OrderLines" ADD CONSTRAINT "pk_order_lines" PRIMARY KEY ("OrderId", "LineId")
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `OrderLines` ADD CONSTRAINT `pk_order_lines` PRIMARY KEY (`OrderId`, `LineId`)
 
@@ -2348,8 +2594,10 @@ var removePrimaryKey = postgres.CreateAlterTable().Table("Users")
     .DropConstraint("pk_users", TableConstraintType.PrimaryKey).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "pk_users"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP PRIMARY KEY
 
@@ -2357,8 +2605,10 @@ var mysqlRemovePrimaryKey = mysql.CreateAlterTable().Table("Users")
     .DropConstraint("pk_users", TableConstraintType.PrimaryKey).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "pk_users"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP PRIMARY KEY
 // MySQL:
@@ -2369,8 +2619,10 @@ var unique = postgres.CreateAlterTable<User>()
     .Build();
 // PostgreSQL:
 // ALTER TABLE "Users" ADD CONSTRAINT "uq_users_name" UNIQUE ("Name")
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` ADD CONSTRAINT `uq_users_name` UNIQUE (`Name`)
 
@@ -2378,8 +2630,10 @@ var compositeUnique = postgres.CreateAlterTable().Table("Members")
     .AddUnique("uq_members_scope_name", "ScopeId", "Name").Build();
 // PostgreSQL:
 // ALTER TABLE "Members" ADD CONSTRAINT "uq_members_scope_name" UNIQUE ("ScopeId", "Name")
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Members` ADD CONSTRAINT `uq_members_scope_name` UNIQUE (`ScopeId`, `Name`)
 
@@ -2389,8 +2643,10 @@ var foreignKey = postgres.CreateAlterTable().Table("Users")
 // PostgreSQL:
 // ALTER TABLE "Users" ADD CONSTRAINT "fk_users_department" FOREIGN KEY ("DepartmentId") REFERENCES
 // "Departments" ("Id")
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` ADD CONSTRAINT `fk_users_department` FOREIGN KEY (`DepartmentId`) REFERENCES
 // `Departments` (`Id`)
@@ -2400,8 +2656,10 @@ var check = postgres.CreateAlterTable().Table("Users")
     .Build();
 // PostgreSQL:
 // ALTER TABLE "Users" ADD CONSTRAINT "ck_users_age" CHECK ("Age" BETWEEN 0 AND 150)
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` ADD CONSTRAINT `ck_users_age` CHECK (`Age` BETWEEN 0 AND 150)
 
@@ -2410,8 +2668,10 @@ var remove = postgres.CreateAlterTable().Table("Users")
     .Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "uq_users_name"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP INDEX `uq_users_name`
 
@@ -2419,8 +2679,10 @@ var removeForeignKey = postgres.CreateAlterTable().Table("Users")
     .DropConstraint("fk_users_department", TableConstraintType.ForeignKey).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "fk_users_department"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP FOREIGN KEY `fk_users_department`
 
@@ -2428,8 +2690,10 @@ var removeCheck = postgres.CreateAlterTable().Table("Users")
     .DropConstraint("ck_users_age", TableConstraintType.Check).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "ck_users_age"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP CONSTRAINT `ck_users_age`
 
@@ -2437,8 +2701,10 @@ var mysqlRemove = mysql.CreateAlterTable().Table("Users")
     .DropConstraint("uq_users_name", TableConstraintType.Unique).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "uq_users_name"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP INDEX `uq_users_name`
 // MySQL:
@@ -2448,8 +2714,10 @@ var mysqlRemoveForeignKey = mysql.CreateAlterTable().Table("Users")
     .DropConstraint("fk_users_department", TableConstraintType.ForeignKey).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "fk_users_department"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP FOREIGN KEY `fk_users_department`
 // MySQL:
@@ -2459,8 +2727,10 @@ var mysqlRemoveCheck = mysql.CreateAlterTable().Table("Users")
     .DropConstraint("ck_users_age", TableConstraintType.Check).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "ck_users_age"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP CONSTRAINT `ck_users_age`
 // MySQL:
@@ -2509,14 +2779,18 @@ sqlite.CreateAlterTable().Table("Users")
     .AddColumn("Status", ColumnType.Text, nullable: false)
     .Build(); // InvalidOperationException
 // PostgreSQL: ALTER TABLE "Users" ADD COLUMN "Status" TEXT NOT NULL
+//
 // SQLite: No SQL generated: a non-null default is required.
+//
 // MariaDB: ALTER TABLE `Users` ADD COLUMN `Status` TEXT NOT NULL
 
 // SQLite cannot add/drop constraints or change column types without rebuilding the table.
 sqlite.CreateAlterTable().Table("Users")
     .AddPrimaryKey("pk_users", "Id").Build(); // NotSupportedException
 // PostgreSQL: ALTER TABLE "Users" ADD CONSTRAINT "pk_users" PRIMARY KEY ("Id")
+//
 // SQLite: No SQL generated: this operation requires rebuilding the table.
+//
 // MariaDB: ALTER TABLE `Users` ADD CONSTRAINT `pk_users` PRIMARY KEY (`Id`)
 
 // MySQL and MariaDB require a complete column definition for type/nullability changes.
@@ -2524,6 +2798,7 @@ mysql.CreateAlterTable().Table("Users")
     .SetNullable("Name", true).Build(); // NotSupportedException
 // PostgreSQL: ALTER TABLE "Users" ALTER COLUMN "Name" DROP NOT NULL
 // SQLite (3.53.0+): ALTER TABLE "Users" ALTER COLUMN "Name" DROP NOT NULL
+//
 // MariaDB: No SQL generated: use ChangeColumn with a complete column definition.
 // MySQL: No SQL generated: use ChangeColumn with a complete column definition.
 
@@ -2540,7 +2815,9 @@ var withoutDefault = postgres.CreateAlterTable().Table("Users")
 var withDefault = withoutDefault.Default(0);
 var addScore = withDefault.Build();
 // PostgreSQL: ALTER TABLE "Users" ADD COLUMN "Score" INTEGER DEFAULT (0)
+//
 // SQLite: ALTER TABLE "Users" ADD COLUMN "Score" INTEGER DEFAULT 0
+//
 // MariaDB: ALTER TABLE `Users` ADD COLUMN `Score` INTEGER DEFAULT (0)
 
 // Typed selectors must reference mapped properties.
@@ -2581,9 +2858,11 @@ var invoices = mysql.CreateTable().Table("Invoices")
 // PostgreSQL:
 // CREATE TABLE "Invoices" ("Id" INTEGER GENERATED BY DEFAULT AS IDENTITY NOT NULL, "Reference" UUID,
 // "Amount" NUMERIC(12, 2), "IssuedAt" TIMESTAMP, "Name" VARCHAR(100), PRIMARY KEY ("Id"), UNIQUE ("Name"))
+//
 // SQLite:
 // CREATE TABLE "Invoices" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "Reference" TEXT, "Amount"
 // NUMERIC(12, 2), "IssuedAt" TEXT, "Name" TEXT, UNIQUE ("Name"))
+//
 // MariaDB:
 // CREATE TABLE `Invoices` (`Id` INTEGER AUTO_INCREMENT NOT NULL, `Reference` UUID, `Amount` DECIMAL(12, 2),
 // `IssuedAt` DATETIME(6), `Name` VARCHAR(100), PRIMARY KEY (`Id`), UNIQUE (`Name`))
@@ -2631,8 +2910,10 @@ var schema = maria.CreateTable().Table("Tokens")
     .Column("Amount", ColumnType.Decimal, precision: 65, scale: 38).Build();
 // PostgreSQL:
 // CREATE TABLE "Tokens" ("Id" UUID NOT NULL, "Amount" NUMERIC(65, 38), PRIMARY KEY ("Id"))
+//
 // SQLite:
 // CREATE TABLE "Tokens" ("Id" TEXT NOT NULL, "Amount" NUMERIC(65, 38), PRIMARY KEY ("Id"))
+//
 // MariaDB:
 // CREATE TABLE `Tokens` (`Id` UUID NOT NULL, `Amount` DECIMAL(65, 38), PRIMARY KEY (`Id`))
 
@@ -2640,8 +2921,10 @@ var removeCheck = maria.CreateAlterTable().Table("Users")
     .DropConstraint("ck_users_age", TableConstraintType.Check).Build();
 // PostgreSQL:
 // ALTER TABLE "Users" DROP CONSTRAINT "ck_users_age"
+//
 // SQLite:
 // No SQL generated: The SQL dialect does not support this ALTER TABLE operation without rebuilding the table.
+//
 // MariaDB:
 // ALTER TABLE `Users` DROP CONSTRAINT `ck_users_age`
 ```
@@ -2675,7 +2958,13 @@ Custom dialect rules:
 - Implement [IJsonWriteDialect](Core/Interfaces/Dialects/Json/IJsonWriteDialect.cs) for JSON writes. Its callbacks append parameters directly so cached layouts and debug offsets stay correct.
 - Implement [IDialectCapabilities](Core/Interfaces/Dialects/IDialectCapabilities.cs)
   to declare cache identity, identifier comparison, upsert syntax, schema support,
-  and other syntax capabilities.
+  and other syntax capabilities. Common table expressions, recursive CTEs, and UNION
+  must be explicitly enabled; otherwise query validation rejects them before SQL is
+  returned.
+- Implement `IArithmeticProjectionDialect` only for supported arithmetic operations;
+  operators are checked against the dialect before rendering. The Roslyn analyzer also
+  reports known built-in dialect mismatches, while runtime validation remains
+  authoritative when a dialect is selected dynamically.
 
 </details>
 
@@ -2713,8 +3002,5 @@ Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
 
 Unsupported features:
 
-- CTEs
-- UNION
 - Arbitrary SQL expressions
-- Self/repeated joins
 - OUTPUT

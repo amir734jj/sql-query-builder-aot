@@ -116,7 +116,9 @@ public sealed partial class QueryAnalyzer
         }
 
         private static bool IsBuiltInOperator(IMethodSymbol? method) =>
-            method is null || method.ContainingType.SpecialType is SpecialType.System_String or SpecialType.System_Decimal;
+            method is null
+            || method.ContainingType.SpecialType is SpecialType.System_String or SpecialType.System_Decimal
+            || IsDateType(method.ContainingType);
 
         private static bool IsNullableProperty(IPropertyReferenceOperation property, string name) =>
             property.Property.Name == name
@@ -215,6 +217,12 @@ public sealed partial class QueryAnalyzer
             return true;
         }
 
+        private static bool IsDateArithmetic(IInvocationOperation call) =>
+            call.Instance is not null
+            && call.Arguments.Length == 1
+            && IsDateType(call.TargetMethod.ContainingType)
+            && call.TargetMethod.Name is "AddDays" or "AddMonths" or "AddYears";
+
         private bool IsCaptured(IOperation value)
         {
             value = Normalize(value);
@@ -272,6 +280,8 @@ public sealed partial class QueryAnalyzer
                     && (binary.OperatorMethod is null || binary.OperatorMethod.ContainingType.SpecialType == SpecialType.System_Decimal)
                     && binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide:
                     return this.Scalar(binary.LeftOperand) ?? this.Scalar(binary.RightOperand);
+                case IInvocationOperation call when IsDateArithmetic(call):
+                    return this.IsColumn(call.Instance!) && this.IsCaptured(call.Arguments[0].Value) ? null : call;
                 case IInvocationOperation call when IsStringPredicate(call):
                     return this.StringPredicate(call);
                 default:
