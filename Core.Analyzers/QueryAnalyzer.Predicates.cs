@@ -3,11 +3,60 @@
 namespace Core.Analyzers;
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
 public sealed partial class QueryAnalyzer
 {
+    private static void AnalyzeLiteralWildcards(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        if (invocation.TargetMethod.Name is not ("Where" or "AndWhere" or "OrWhere"))
+        {
+            return;
+        }
+
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter is not { Name: "predicate" or "property" } parameter
+                || !IsExpressionParameter(parameter.Type)
+                || ColumnLambda(argument.Value) is not { Symbol.Parameters.Length: 1 } lambda)
+            {
+                continue;
+            }
+
+            var input = lambda.Symbol.Parameters[0];
+            foreach (var syntax in lambda.Syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (context.SemanticModel.GetOperation(syntax, context.CancellationToken) is not IInvocationOperation call
+                    || call.TargetMethod.ContainingType.SpecialType != SpecialType.System_String
+                    || call.TargetMethod.IsStatic || call.Instance is null || call.Arguments.Length != 1
+                    || call.TargetMethod.Parameters[0].Type.SpecialType != SpecialType.System_String
+                    || call.TargetMethod.Name is not ("StartsWith" or "EndsWith" or "Contains")
+                    || Unwrap(call.Arguments[0].Value).ConstantValue is not { HasValue: true, Value: string value }
+                    || value.Length == 0
+                    || !call.Instance.DescendantsAndSelf().OfType<IParameterReferenceOperation>()
+                        .Any(reference => SymbolEqualityComparer.Default.Equals(reference.Parameter, input)))
+                {
+                    continue;
+                }
+
+                var leading = value[0] is '*' or '%';
+                var trailing = value[value.Length - 1] is '*' or '%';
+                if ((call.TargetMethod.Name == "EndsWith" && leading)
+                    || (call.TargetMethod.Name == "StartsWith" && trailing)
+                    || (call.TargetMethod.Name == "Contains" && (leading || trailing)))
+                {
+                    Report(
+                        context,
+                        LiteralWildcard,
+                        call.Arguments[0].Syntax.GetLocation(),
+                        $"{call.TargetMethod.Name} treats '*' and '%' as literal characters, not wildcards");
+                }
+            }
+        }
+    }
+
     private static void AnalyzePredicates(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
         foreach (var argument in invocation.Arguments)

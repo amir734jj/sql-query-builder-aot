@@ -41,9 +41,21 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor Predicate = Rule("SQLAOT013", "Unsupported SQL predicate", "{0}");
 
+    private static readonly DiagnosticDescriptor FilterOrder = new(
+        "SQLAOT014", "Ambiguous filter order", "{0}", "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor MixedFilterPrecedence = new(
+        "SQLAOT015", "Mixed AND and OR filters", "{0}", "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor LiteralWildcard = new(
+        "SQLAOT016", "Literal wildcard in string predicate", "{0}", "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor UnorderedLimit = new(
+        "SQLAOT017", "Limit without ordering", "{0}", "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering, Input, Shape, Dialect, Schema, Predicate);
+        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering, Input, Shape, Dialect, Schema, Predicate, FilterOrder, MixedFilterPrecedence, LiteralWildcard, UnorderedLimit);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -77,12 +89,16 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         AnalyzeCondition(context, invocation);
         AnalyzeProjection(context, syntax, invocation.TargetMethod);
         AnalyzePredicates(context, invocation);
+        AnalyzeLiteralWildcards(context, invocation);
         AnalyzeSubquery(context, invocation);
         AnalyzeJoin(context, syntax, invocation);
         AnalyzeReturning(context, invocation);
         AnalyzeOrdering(context, invocation);
         AnalyzeInputs(context, invocation);
         AnalyzeShape(context, invocation);
+        AnalyzeFilterOrder(context, invocation);
+        AnalyzeMixedFilterPrecedence(context, invocation);
+        AnalyzeUnorderedLimit(context, invocation);
         AnalyzeDialect(context, invocation);
         AnalyzeSchema(context, invocation);
         if ((invocation.TargetMethod.Name == "Build" && invocation.TargetMethod.ContainingType.Name != "IProjectedSelectQueryBuilder")

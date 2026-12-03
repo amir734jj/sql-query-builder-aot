@@ -174,7 +174,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select(x => new { x.Id }).Where(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(g => g.Where(x => Other.Check(x.Id))).Build()", "Other.Check(x.Id)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > 0).AndWhere(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
-    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).OrWhere(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > 0).OrWhere(x => Other.Check(x.Id)).Build()", "Other.Check(x.Id)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => Other.Check(x.Right.Id)).Build()", "Other.Check(x.Right.Id)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => Other.Check(x.Department.Id)).Build()", "Other.Check(x.Department.Id)")]
     public async Task ReportsUnsupportedPredicateExpressions(string query, string unsupported)
@@ -492,7 +492,7 @@ public sealed class QueryAnalyzerTests
     /// <param name="expectedId">The expected diagnostic.</param>
     /// <returns>The asynchronous test.</returns>
     [Test]
-    [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"*gmail.com\")).Select(\"*\").Build()", "")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"gmail.com\")).Select(\"*\").Build()", "")]
     [Arguments("new SqlQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateSelect<User>().Select(\"*\").Distinct().OrderBy(x => x.Name).Build()", "")]
     [Arguments("q.CreateSelect<User>().Select(\"Name\")", "SQLAOT009")]
     [Arguments("q.CreateSelect<User>().Select((string)null)", "SQLAOT009")]
@@ -536,7 +536,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateInsert<User>().Value(x => x.Id, 1).OnConflict().DoNothing().Build()")]
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateInsert<User>().Value(x => x.Id, 1).OnDuplicateKeyUpdate().Set(x => x.Name, \"Ada\").Build()")]
     [Arguments("q.CreateSelect<User>().Select(AggregateFunction.Count).Build()")]
-    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Offset(1).Limit(2).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).OrderBy(x => x.Id).Offset(1).Limit(2).Build()")]
     [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Default(\"Id\", 1).PrimaryKey(\"Id\").Build()")]
     [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).PrimaryKey(\"Id\").Build()")]
     [Arguments("q.CreateTable().Table(\"Rows\").Column(\"Id\", ColumnType.Integer).Column(\"Other\", ColumnType.Integer).Default(\"Id\", null).Default(\"Other\", 1).Build()")]
@@ -643,8 +643,8 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select(x => new { x.Id }).Limit(5).Limit(2)", "LIMIT")]
     [Arguments("q.CreateSelect<User>().Select(x => new { x.Id }).Offset(5).Limit(20).Offset(2)", "OFFSET")]
     [Arguments("var builder = q.CreateSelect<User>(); builder.Offset(5).Offset(2)", "OFFSET")]
-    [Arguments("q.CreateSelect<User>().Limit(10).Offset(5).Select(x => new { x.Id }).Limit(2).Offset(1).Build()", "")]
-    [Arguments("q.CreateSelect().FromSubquery(s => s.From(\"Users\").Select(\"Id\").Limit(10).Offset(5), \"page\").Select(\"Id\").Limit(2).Offset(1).Build()", "")]
+    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id).Limit(10).Offset(5).Select(x => new { x.Id }).OrderBy(x => x.Id).Limit(2).Offset(1).Build()", "")]
+    [Arguments("q.CreateSelect().FromSubquery(s => s.From(\"Users\").Select(\"Id\").OrderBy(\"Id\").Limit(10).Offset(5), \"page\").Select(\"Id\").OrderBy(\"Id\").Limit(2).Offset(1).Build()", "")]
     public async Task PaginationRejectsRepeatedClauses(string query, string clause)
     {
         var diagnostics = await Analyze(query);
@@ -719,6 +719,86 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostics.Length).IsEqualTo(0);
         diagnostics = await Analyze("q.CreateSelect().From(\"Users\").Select(\"Name\").Select(AggregateFunction.Count).GroupBy(columns).Build()", "string[] columns");
         await Assert.That(diagnostics.Length).IsEqualTo(0);
+    }
+
+    /// <summary>Checks filter-order warnings are limited to known SELECT chains.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <param name="expected">The warned method name, or empty for no warning.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select(\"*\").AndWhere(x => x.Id == 1)", "AndWhere")]
+    [Arguments("q.CreateSelect<User>().OrWhere(x => x.Id == 1)", "OrWhere")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).Where(x => x.Name == \"Ada\")", "Where")]
+    [Arguments("q.CreateSelect().From(\"Users\").WhereExists(s => s.From(\"Users\")).Where(\"Id\", WhereOperator.Equal, 1)", "Where")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).Select(x => new { x.Id }).AndWhere(x => x.Id == 2)", "AndWhere")]
+    [Arguments("q.CreateSelect<User>().Select(\"*\").Where(x => x.Id == 1).AndWhere(x => x.Name == \"Ada\")", "")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).Select(x => new { x.Id }).Where(x => x.Id == 2)", "")]
+    [Arguments("q.CreateSelect<User>().Select(\"*\").Where(g => g.Where(x => x.Id == 1)).AndWhere(x => x.Id > 0)", "")]
+    [Arguments("q.CreateSelect<User>().WhereExists<User>(s => s.Where(x => x.Id == 1)).AndWhere(x => x.Id > 0)", "")]
+    [Arguments("var builder = q.CreateSelect<User>(); builder.AndWhere(x => x.Id == 1)", "")]
+    public async Task FilterOrderWarningsAreConservative(string query, string expected)
+    {
+        var diagnostics = await Analyze(query);
+        if (expected.Length == 0)
+        {
+            await Assert.That(diagnostics.Length).IsEqualTo(0);
+            return;
+        }
+
+        var diagnostic = diagnostics.Single();
+        await Assert.That(diagnostic.Id).IsEqualTo("SQLAOT014");
+        await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)).IsEqualTo(expected);
+        await Assert.That(diagnostic.GetMessage().Contains(expected == "Where" ? "another AND" : "no preceding filter")).IsTrue();
+    }
+
+    /// <summary>Checks both warnings in a self-join chain with the filters reversed.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ReversedFilterOrderProducesTwoWarnings()
+    {
+        var diagnostics = await Analyze(
+            "q.CreateSelect<User>().Select(\"*\").AndWhere(x => x.Name == \"amir\")"
+            + ".Where(x => x.Name.EndsWith(\"amir\")).JoinAs<User, User>(JoinType.Left, \"t0\", \"other\", (x, y) => x.Id == y.Id).Build()");
+        await Assert.That(diagnostics.Length).IsEqualTo(2);
+        await Assert.That(diagnostics.All(diagnostic => diagnostic.Id == "SQLAOT014" && diagnostic.Severity == DiagnosticSeverity.Warning)).IsTrue();
+        await Assert.That(string.Join(",", diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start).Select(diagnostic =>
+            diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)))).IsEqualTo("AndWhere,Where");
+    }
+
+    /// <summary>Checks advisory diagnostics for potentially surprising query semantics.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <param name="id">The diagnostic to check.</param>
+    /// <param name="expected">Whether the diagnostic is expected.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).OrWhere(x => x.Id == 2).AndWhere(x => x.Id > 0)", "SQLAOT015", true)]
+    [Arguments("q.CreateDelete<User>().Where(x => x.Id == 1).OrWhere(x => x.Id == 2).AndWhere(x => x.Id > 0)", "SQLAOT015", true)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).WhereJsonText(x => x.Name, \"$.x\", WhereOperator.Equal, \"a\", or: true).AndWhere(x => x.Id > 0)", "SQLAOT015", true)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).OrWhere(x => x.Id == 2).WhereJsonText(x => x.Name, \"$.x\", WhereOperator.Equal, \"a\")", "SQLAOT015", true)]
+    [Arguments("q.CreateSelect<User>().Where(g => g.Where(x => x.Id, WhereOperator.Equal, 1).OrWhere(x => x.Id, WhereOperator.Equal, 2).AndWhere(x => x.Id, WhereOperator.GreaterThan, 0))", "SQLAOT015", true)]
+    [Arguments("q.CreateSelect<User>().Where(g => g.Where(x => x.Id, WhereOperator.Equal, 1).OrWhere(x => x.Id, WhereOperator.Equal, 2)).AndWhere(x => x.Id > 0)", "SQLAOT015", false)]
+    [Arguments("q.CreateSelect<User>().OrWhere(x => x.Id == 1).AndWhere(x => x.Id > 0)", "SQLAOT015", false)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).OrWhere(x => x.Id == 2).Select(x => new { x.Id }).Where(x => x.Id > 0)", "SQLAOT015", false)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"*gmail.com\"))", "SQLAOT016", true)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"*gmail.com\"), WhereOperator.Equal, true)", "SQLAOT016", true)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.StartsWith(\"Ada%\"))", "SQLAOT016", true)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.Contains(\"%Ada%\"))", "SQLAOT016", true)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"@gmail.com\"))", "SQLAOT016", false)]
+    [Arguments("string suffix = \"*gmail.com\"; q.CreateSelect<User>().Where(x => x.Name.EndsWith(suffix))", "SQLAOT016", false)]
+    [Arguments("string suffix = \"gmail.com\"; q.CreateSelect<User>().Where(x => x.IsActive && suffix.EndsWith(\"*\"))", "SQLAOT016", false)]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Limit(5).Build()", "SQLAOT017", true)]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Limit(5).OrderBy(x => x.Id).Build()", "SQLAOT017", false)]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Limit(0).Build()", "SQLAOT017", false)]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Limit(5).OrderByDescending(x => x.Id).Build()", "SQLAOT017", false)]
+    [Arguments("q.CreateSelect<User>().OrderBy(x => x.Id).Select(x => new { x.Id }).Limit(5).Build()", "SQLAOT017", true)]
+    [Arguments("q.CreateSelect<User>().Limit(5).Select(x => new { x.Id }).OrderBy(x => x.Id).Build()", "SQLAOT017", true)]
+    [Arguments("var builder = q.CreateSelect<User>(); builder.Select([x => x.Id]).Limit(5).Build()", "SQLAOT017", false)]
+    public async Task AdvisoryQueryWarningsAreConservative(string query, string id, bool expected)
+    {
+        var matches = (await Analyze(query)).Where(diagnostic => diagnostic.Id == id).ToArray();
+        await Assert.That(matches.Length).IsEqualTo(expected ? 1 : 0);
+        await Assert.That(matches.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning)).IsTrue();
     }
 
     /// <summary>Checks unknown returning lists, spread elements, and directions are left to runtime validation.</summary>

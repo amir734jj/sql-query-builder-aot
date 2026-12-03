@@ -3,11 +3,127 @@
 namespace Core.Analyzers;
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
 public sealed partial class QueryAnalyzer
 {
+    private static bool IsFilter(IInvocationOperation call) => call.TargetMethod.Name is
+        "Where" or "AndWhere" or "OrWhere" or "WhereJsonText" or "WhereColumns"
+        or "WhereExists" or "WhereNotExists" or "OrWhereExists" or "OrWhereNotExists"
+        or "WhereSubquery" or "WhereInSubquery";
+
+    private static void AnalyzeFilterOrder(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        var method = invocation.TargetMethod;
+        if (method.Name is not ("Where" or "AndWhere" or "OrWhere")
+            || method.ContainingType.Name is not ("ISelectQueryBuilder" or "IJoinedSelectQueryBuilder"
+                or "INamedJoinedSelectQueryBuilder" or "IProjectedSelectQueryBuilder"))
+        {
+            return;
+        }
+
+        var calls = BuilderCalls(invocation).Skip(1).ToArray();
+        var boundary = Array.FindIndex(calls, call =>
+            call.TargetMethod.Name == "Select" && Argument(call, "projection") is not null);
+        var previous = boundary >= 0 ? calls.Take(boundary) : calls.AsEnumerable();
+        if (boundary < 0 && (calls.Length == 0 || !IsFactoryMethod(calls[calls.Length - 1].TargetMethod)
+            || calls[calls.Length - 1].TargetMethod.Name != "CreateSelect"))
+        {
+            return;
+        }
+
+        var hasFilter = previous.Any(IsFilter);
+        var message = method.Name switch
+        {
+            "Where" when hasFilter => "Where adds another AND condition; use AndWhere to make this explicit",
+            "AndWhere" or "OrWhere" when !hasFilter => $"{method.Name} has no preceding filter; use Where for the first condition",
+            _ => null,
+        };
+        if (message is not null)
+        {
+            var location = invocation.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
+                ? access.Name.GetLocation()
+                : invocation.Syntax.GetLocation();
+            Report(context, FilterOrder, location, message);
+        }
+    }
+
+    private static void AnalyzeMixedFilterPrecedence(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        if (!IsFilter(invocation) || FilterUsesOr(invocation) != false)
+        {
+            return;
+        }
+
+        var previous = BuilderCalls(invocation).Skip(1)
+            .TakeWhile(call => call.TargetMethod.Name != "Select" || Argument(call, "projection") is null)
+            .Where(IsFilter).ToArray();
+        if (previous.Length < 2 || FilterUsesOr(previous[0]) != true)
+        {
+            return;
+        }
+
+        var location = invocation.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
+            ? access.Name.GetLocation()
+            : invocation.Syntax.GetLocation();
+        Report(
+            context,
+            MixedFilterPrecedence,
+            location,
+            "AND binds more tightly than OR; use an explicit condition group if the earlier OR should be evaluated first");
+    }
+
+    private static bool? FilterUsesOr(IInvocationOperation call)
+    {
+        if (call.TargetMethod.Name is "OrWhere" or "OrWhereExists" or "OrWhereNotExists")
+        {
+            return true;
+        }
+
+        if (Argument(call, "or") is { } argument)
+        {
+            return Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: bool value } ? value : null;
+        }
+
+        return false;
+    }
+
+    private static void AnalyzeUnorderedLimit(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        var method = invocation.TargetMethod;
+        var projection = method.Name == "Select" && Argument(invocation, "projection") is not null;
+        if ((method.Name != "Build" && !projection)
+            || method.ContainingType.Name is not ("ISelectQueryBuilder" or "IJoinedSelectQueryBuilder"
+                or "INamedJoinedSelectQueryBuilder" or "IProjectedSelectQueryBuilder"))
+        {
+            return;
+        }
+
+        var calls = BuilderCalls(invocation).Skip(1).ToArray();
+        var boundary = Array.FindIndex(calls, call =>
+            call.TargetMethod.Name == "Select" && Argument(call, "projection") is not null);
+        if (boundary < 0 && (calls.Length == 0 || !IsFactoryMethod(calls[calls.Length - 1].TargetMethod)
+            || calls[calls.Length - 1].TargetMethod.Name != "CreateSelect"))
+        {
+            return;
+        }
+
+        var current = boundary >= 0 ? calls.Take(boundary).ToArray() : calls;
+        var limit = current.FirstOrDefault(call => call.TargetMethod.Name == "Limit");
+        if (limit is null || ConstantInt(Argument(limit, "count")?.Value) is <= 0
+            || current.Any(call => call.TargetMethod.Name is "OrderBy" or "OrderByDescending"))
+        {
+            return;
+        }
+
+        var location = limit.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
+            ? access.Name.GetLocation()
+            : limit.Syntax.GetLocation();
+        Report(context, UnorderedLimit, location, "LIMIT without ORDER BY may return an unpredictable set of rows");
+    }
+
     private static void AnalyzeShape(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
         var calls = BuilderCalls(invocation).ToArray();

@@ -846,7 +846,8 @@ var filtered = postgres.CreateSelect().Select("Id")
 <details>
 <summary>Compile-time query diagnostics</summary>
 
-The bundled analyzer reports provably invalid queries as compiler errors:
+The bundled analyzer reports provably invalid queries as compiler errors and
+potentially confusing query patterns as warnings:
 
 | ID | Checks |
 | --- | --- |
@@ -863,6 +864,10 @@ The bundled analyzer reports provably invalid queries as compiler errors:
 | `SQLAOT011` | Known dialect mismatches for upserts, schema operations, partial indexes, and LIMIT inside MySQL/MariaDB membership subqueries. |
 | `SQLAOT012` | Invalid column type options, defaults, local constraint references, foreign-key arity, and auto-increment definitions. |
 | `SQLAOT013` | Unsupported inline boolean predicate operations, including external/delegate calls, custom operators and conversions, unsupported method overloads, and nested model properties. |
+| `SQLAOT014` | Warning when an inline SELECT chain starts with `AndWhere`/`OrWhere`, or uses `Where` after an existing filter. `Where` and `AndWhere` both add AND conditions. |
+| `SQLAOT015` | Warning when an AND filter follows a top-level OR filter: SQL evaluates AND before OR. Use an explicit condition group when needed. |
+| `SQLAOT016` | Warning when an inline string predicate uses a constant `*` or `%` in a wildcard-like position. String methods match these characters literally. |
+| `SQLAOT017` | Warning for a nonzero LIMIT without ORDER BY when building a statically identifiable SELECT or creating a typed projection. |
 
 To temporarily downgrade a diagnostic:
 
@@ -876,6 +881,10 @@ and inline fluent chains; dialect checks also recognize locally initialized fact
 that are never reassigned. Unknown values, mutable retained builders, custom dialect
 capabilities, database versions, and live table/unique-key definitions remain runtime
 checks. Runtime guards are preserved even when compiler validation succeeds.
+`SQLAOT014` does not inspect retained mutable builders or nested condition-group
+callbacks, and does not change the generated SQL.
+`SQLAOT015`–`SQLAOT017` also leave SQL unchanged. They inspect visible fluent
+chains or inline expressions only; intentional uses can suppress the warnings.
 
 Inline expression predicates on SELECT, UPDATE, DELETE, condition groups, joined
 queries, and projected queries are checked against the runtime predicate grammar.
