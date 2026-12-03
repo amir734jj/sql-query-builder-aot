@@ -8,6 +8,7 @@ using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Schema;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities.Metadata;
@@ -103,6 +104,12 @@ internal sealed class TypedCreateTableQueryBuilder<
     public IBuiltQuery Build()
     {
         return this.builder.Build();
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.builder.BuildPlan();
     }
 
     /// <summary>

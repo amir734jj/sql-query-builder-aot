@@ -99,6 +99,74 @@ public class User
 
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
   database provider.
+- Every completed fluent builder also exposes `BuildPlan()`. The resulting
+  `QueryPlan` is a resolved, dialect-neutral description that can be passed
+  directly to a renderer:
+
+  ```csharp
+  var plan = queryBuilder.CreateSelect<User>()
+      .Select(user => user.Id)
+      .Where(user => user.Name, WhereOperator.Equal, "Ada")
+      .BuildPlan();
+
+  var query = new SqlQueryRenderer(new SqliteDialect()).Render(plan);
+  ```
+
+  Optimization is explicit and dialect-independent:
+
+  ```csharp
+  var optimizer = new QueryPlanOptimizer();
+  var renderer = new SqlQueryRenderer(new PostgreSqlDialect());
+  var optimized = optimizer.Optimize(plan);
+  var query = renderer.Render(optimized);
+  ```
+
+  Or use the pipeline from the optional optimizer project:
+
+  ```csharp
+  var pipeline = new SqlQueryPipeline(new PostgreSqlDialect())
+      .SetOptimizers(new QueryPlanOptimizer())
+      .SetQueryCache(new DictionaryQueryCache())
+      .SetMetadataCache(new DictionaryMetadataCache());
+
+  var query = pipeline.Build(builder =>
+      builder.CreateSelect<User>()
+          .Select([user => user.Id])
+          .Where(user => user.Name, WhereOperator.Equal, "Ada"));
+  ```
+
+  The pipeline is the configured factory and accepts its completed builders.
+  It can also process an existing immutable `QueryPlan`. Call `SetOptimizers`
+  only when optimization is wanted. Stages run in array order, with each stage
+  receiving the prior stage's plan. The pipeline defaults to dictionary-backed
+  caches, which can be replaced with `SetQueryCache` and `SetMetadataCache`.
+
+  Supported optimizations are:
+
+  - Fold constant boolean predicates and negated constants.
+  - Fold constant equality, ordering, `IN`, `BETWEEN`, `IS NULL`, and
+    `IS NOT NULL` comparisons when values are comparable.
+  - Remove `TRUE` terms and eliminate `AND` branches containing `FALSE`.
+  - Collapse nested single-predicate groups.
+  - Remove `OFFSET 0`.
+  - Deduplicate identical `ORDER BY` expressions while preserving the first
+    direction.
+  - Prune unused plain-column projections from eligible derived tables.
+  - Recursively optimize CTEs, UNION branches, derived sources, subqueries, and
+    JOIN predicates.
+
+  Intentional limits:
+
+  - Optimizations are dialect-independent and do not perform cost-based planning.
+  - JOINs are never removed solely because a referenced column is unused, since
+    that can change row counts.
+  - DISTINCT, UNION, wildcard, aggregate, arithmetic, and subquery projections
+    are not pruned.
+  - INSERT, UPDATE, DELETE, and schema plans are currently passed through unchanged.
+
+  Builder callbacks and model expressions are resolved before a plan is created;
+  identifier quoting, parameter placeholders, and supported SQL syntax are
+  selected when `SqlQueryRenderer` receives the target dialect.
 - Examples reuse `queryBuilder` and `User`; C# factories use PostgreSQL unless another
   dialect is selected explicitly.
 - SQL comments compare PostgreSQL, SQLite, and MariaDB with the corresponding

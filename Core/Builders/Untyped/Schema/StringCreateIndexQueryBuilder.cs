@@ -5,6 +5,7 @@ namespace SqlQueryBuilderAot.Builders.Untyped.Schema;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Schema;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Predicates;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
@@ -81,6 +82,12 @@ internal sealed class StringCreateIndexQueryBuilder : ICreateIndexQueryBuilder
     public IBuiltQuery Build()
     {
         return this.context.BuildCreateIndex(this.state);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.context.BuildCreateIndexPlan(this.state);
     }
 
     /// <summary>Sets the mapped table.</summary>

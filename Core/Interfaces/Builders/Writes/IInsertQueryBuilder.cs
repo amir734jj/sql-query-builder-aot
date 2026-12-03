@@ -5,6 +5,8 @@ namespace SqlQueryBuilderAot.Interfaces.Builders.Writes;
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>
 /// Starts an INSERT statement by selecting its table.
@@ -50,7 +52,7 @@ public interface IInsertTargetQueryBuilder
 /// <summary>
 /// Builds a single-row INSERT from column-value pairs.
 /// </summary>
-public interface ISingleRowInsertQueryBuilder
+public interface ISingleRowInsertQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>Selects a PostgreSQL/SQLite conflict target; an empty list is allowed only for DoNothing.</summary>
     /// <param name="columns">The unique-key columns.</param>
@@ -112,7 +114,7 @@ public interface IInsertColumnsQueryBuilder
 /// <summary>
 /// Builds an INSERT with one or more value rows.
 /// </summary>
-public interface IMultiRowInsertQueryBuilder
+public interface IMultiRowInsertQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>Selects a PostgreSQL/SQLite conflict target for each inserted row.</summary>
     /// <param name="columns">The unique-key columns; an empty list is allowed only for DoNothing.</param>
@@ -147,7 +149,7 @@ public interface IMultiRowInsertQueryBuilder
 /// <summary>
 /// Completes an INSERT that returns columns.
 /// </summary>
-public interface IInsertReturningQueryBuilder
+public interface IInsertReturningQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>
     /// Adds columns to the RETURNING list.
@@ -199,7 +201,7 @@ public interface IInsertQueryBuilder<
 /// </summary>
 /// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface ISingleRowInsertQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder
 {
     /// <summary>Selects mapped PostgreSQL/SQLite unique-key properties as the conflict target.</summary>
     /// <param name="properties">The target properties; an empty list is allowed only for DoNothing.</param>
@@ -266,7 +268,7 @@ public interface IInsertColumnsQueryBuilder<
 /// </summary>
 /// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface IMultiRowInsertQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder
 {
     /// <summary>Selects mapped PostgreSQL/SQLite unique-key properties as the conflict target.</summary>
     /// <param name="properties">The target properties; an empty list is allowed only for DoNothing.</param>
@@ -303,7 +305,7 @@ public interface IMultiRowInsertQueryBuilder<
 /// </summary>
 /// <typeparam name="T">The model mapped to the destination table.</typeparam>
 public interface IInsertReturningQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder
 {
     /// <summary>
     /// Adds properties to the RETURNING list.

@@ -139,12 +139,36 @@ internal static class WriteQueryRenderer
         StringBuilder sql, List<QueryParameter> parameters, InsertConflictClause conflict, ISqlDialect dialect)
     {
         var capabilities = dialect as IDialectCapabilities;
-        if (capabilities?.InsertConflictSyntax == InsertConflictSyntax.OnDuplicateKey)
+        if (capabilities?.InsertConflictSyntax == InsertConflictSyntax.None)
         {
+            throw new NotSupportedException("The SQL dialect does not support insert conflict handling.");
+        }
+
+        var duplicateKey = capabilities?.InsertConflictSyntax == InsertConflictSyntax.OnDuplicateKey;
+        if (duplicateKey)
+        {
+            if (conflict.Columns is not null)
+            {
+                throw new NotSupportedException(
+                    "This SQL dialect cannot represent a targeted ON CONFLICT action; use ON DUPLICATE KEY UPDATE.");
+            }
+
+            if (conflict.Action != InsertConflictAction.Update)
+            {
+                throw new NotSupportedException("This SQL dialect does not support DO NOTHING for duplicate-key inserts.");
+            }
+
             sql.Append(" ON DUPLICATE KEY UPDATE ");
         }
         else
         {
+            if (conflict.Columns is null
+                || (conflict.Action == InsertConflictAction.Update && conflict.Columns.Length == 0))
+            {
+                throw new NotSupportedException(
+                    "This SQL dialect requires a targeted ON CONFLICT clause for insert updates.");
+            }
+
             sql.Append(" ON CONFLICT");
             if (conflict.Columns is { Length: > 0 } columns)
             {

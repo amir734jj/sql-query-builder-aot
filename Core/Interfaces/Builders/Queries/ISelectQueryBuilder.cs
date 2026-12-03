@@ -7,12 +7,14 @@ using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>
 /// Builds a SELECT statement using table and column names.
 /// </summary>
 /// <example><c>SELECT "Name" FROM "Users" WHERE "Id" = @p0</c>.</example>
-public interface ISelectQueryBuilder
+public interface ISelectQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>
     /// Adds columns to the SELECT list.
@@ -346,7 +348,7 @@ public interface ISelectQueryBuilder
 /// <example><c>SELECT "Name" FROM "Users" WHERE "Id" = @p0</c>.</example>
 /// <typeparam name="T">The root model type.</typeparam>
 public interface ISelectQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder
 {
     /// <summary>
     /// Replaces the implicit mapped source once, before joins. Output column names must match the outer model's mapped columns.

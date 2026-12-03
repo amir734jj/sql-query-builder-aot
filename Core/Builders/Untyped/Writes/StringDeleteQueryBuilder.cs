@@ -8,6 +8,7 @@ using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
 using SqlQueryBuilderAot.Interfaces.Builders.Writes;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.States.Writes;
 
@@ -118,6 +119,15 @@ internal sealed class StringDeleteQueryBuilder : IDeleteQueryBuilder, IDeleteRea
     public IBuiltQuery Build()
     {
         return this.state.Context.BuildDelete(
+            this.state.ValidateFilteredWrite(),
+            this.state.Conditions.Terms.ToArray(),
+            this.state.Returning);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.state.Context.BuildDeletePlan(
             this.state.ValidateFilteredWrite(),
             this.state.Conditions.Terms.ToArray(),
             this.state.Returning);

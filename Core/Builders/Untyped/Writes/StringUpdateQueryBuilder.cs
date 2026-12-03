@@ -9,6 +9,7 @@ using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
 using SqlQueryBuilderAot.Interfaces.Builders.Writes;
 using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Models.Expressions;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.States.Writes;
 using SqlQueryBuilderAot.Utilities.Formatting;
@@ -209,6 +210,18 @@ internal sealed class StringUpdateQueryBuilder : IUpdateQueryBuilder, IUpdateSet
         }
 
         return this.state.Context.BuildUpdate(table, this.assignments, this.state.Conditions.Terms.ToArray(), this.state.Returning);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        var table = this.state.ValidateFilteredWrite();
+        if (this.assignments.Count == 0)
+        {
+            throw new InvalidOperationException("UPDATE requires at least one SET assignment.");
+        }
+
+        return this.state.Context.BuildUpdatePlan(table, this.assignments, this.state.Conditions.Terms.ToArray(), this.state.Returning);
     }
 
     /// <inheritdoc />

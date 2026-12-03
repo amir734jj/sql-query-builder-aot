@@ -5,6 +5,8 @@ namespace SqlQueryBuilderAot.Interfaces.Builders.Writes;
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>Selects the action for a PostgreSQL or SQLite conflict target.</summary>
 public interface IInsertConflictQueryBuilder
@@ -34,7 +36,7 @@ public interface IUpsertSetQueryBuilder
 }
 
 /// <summary>Completes an insert that updates conflicting rows.</summary>
-public interface IUpsertUpdateQueryBuilder : IUpsertSetQueryBuilder
+public interface IUpsertUpdateQueryBuilder : IQueryPlanBuilder, IUpsertSetQueryBuilder
 {
     /// <summary>Adds a RETURNING column list when the dialect supports it.</summary>
     /// <param name="columns">The returned columns.</param>
@@ -81,7 +83,7 @@ public interface IUpsertSetQueryBuilder<
 /// <summary>Completes a mapped insert that updates conflicting rows.</summary>
 /// <typeparam name="T">The inserted model.</typeparam>
 public interface IUpsertUpdateQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IUpsertSetQueryBuilder<T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder, IUpsertSetQueryBuilder<T>
 {
     /// <summary>Adds a RETURNING property list when the dialect supports it.</summary>
     /// <param name="properties">The returned properties.</param>

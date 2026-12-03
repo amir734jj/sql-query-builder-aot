@@ -6,6 +6,8 @@ using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>
 /// Starts a CREATE TABLE statement by selecting its table name.
@@ -54,7 +56,7 @@ public interface ICreateTableColumnsQueryBuilder
 /// <summary>
 /// Configures and builds a CREATE TABLE statement with at least one column.
 /// </summary>
-public interface ICreateTableReadyQueryBuilder
+public interface ICreateTableReadyQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>
     /// Adds <c>IF NOT EXISTS</c> to the CREATE TABLE statement.
@@ -131,7 +133,7 @@ public interface ICreateTableReadyQueryBuilder
 /// <example><c>CREATE TABLE "Users" ("Id" INTEGER NOT NULL, PRIMARY KEY ("Id"))</c>.</example>
 /// <typeparam name="T">The model used to identify the table and columns.</typeparam>
 public interface ICreateTableQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder
 {
     /// <summary>
     /// Adds <c>IF NOT EXISTS</c> to the CREATE TABLE statement.

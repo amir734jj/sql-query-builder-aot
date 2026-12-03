@@ -9,6 +9,7 @@ using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
 using SqlQueryBuilderAot.Interfaces.Builders.Writes;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.States.Writes;
 using SqlQueryBuilderAot.Utilities.Metadata;
@@ -144,6 +145,12 @@ internal sealed class TypedUpdateQueryBuilder<
     public IBuiltQuery Build()
     {
         return this.builder.Build();
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.builder.BuildPlan();
     }
 
     /// <inheritdoc />

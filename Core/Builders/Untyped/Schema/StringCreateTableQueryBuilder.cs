@@ -7,6 +7,7 @@ using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Schema;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.States.Schema;
@@ -161,6 +162,13 @@ internal sealed class StringCreateTableQueryBuilder : ICreateTableQueryBuilder,
     {
         this.state.Validate();
         return this.context.BuildCreateTable(this.state);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        this.state.Validate();
+        return this.context.BuildCreateTablePlan(this.state);
     }
 
     /// <summary>Sets an explicitly mapped table.</summary>

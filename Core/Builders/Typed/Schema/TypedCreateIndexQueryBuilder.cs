@@ -8,6 +8,7 @@ using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Schema;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities.Metadata;
@@ -69,6 +70,9 @@ internal sealed class TypedCreateIndexQueryBuilder<
 
     /// <inheritdoc />
     public IBuiltQuery Build() => this.builder.Build();
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan() => this.builder.BuildPlan();
 
     private string Name<TValue>(Expression<Func<T, TValue>> property) => ModelMetadata<T>.GetColumnName(property, this.context.Cache);
 }

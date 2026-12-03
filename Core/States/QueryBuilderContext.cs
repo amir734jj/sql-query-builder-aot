@@ -4,14 +4,17 @@ namespace SqlQueryBuilderAot.States;
 
 using SqlQueryBuilderAot.Caching.Metadata;
 using SqlQueryBuilderAot.Caching.Query;
+using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Interfaces.Caching;
 using SqlQueryBuilderAot.Interfaces.Dialects;
 using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Models.Inserts;
 using SqlQueryBuilderAot.Models.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Predicates;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.Rendering.Caching;
+using SqlQueryBuilderAot.Rendering.Plans;
 using SqlQueryBuilderAot.Rendering.Queries;
 using SqlQueryBuilderAot.Rendering.Schema;
 using SqlQueryBuilderAot.States.Queries;
@@ -23,12 +26,17 @@ using SqlQueryBuilderAot.States.Schema;
 /// <param name="dialect">The SQL dialect used for rendering.</param>
 /// <param name="cache">The SQL cache.</param>
 /// <param name="metadataCache">The model metadata cache.</param>
-internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache, IMetadataCache metadataCache)
+internal sealed class QueryBuilderContext(ISqlDialect? dialect, IQueryCache cache, IMetadataCache metadataCache)
 {
+    private readonly ISqlDialect? renderingDialect = dialect;
+
     /// <summary>
     /// Gets the SQL dialect.
     /// </summary>
-    internal ISqlDialect Dialect { get; } = dialect;
+    internal ISqlDialect Dialect { get; } = dialect ?? new QueryPlanningDialect();
+
+    /// <summary>Gets a value indicating whether this context is planning-only.</summary>
+    internal bool IsPlanningOnly => this.renderingDialect is null;
 
     /// <summary>
     /// Gets the model metadata cache.
@@ -40,15 +48,23 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <returns>The operation result.</returns>
     internal IBuiltQuery BuildSelect(QueryState query)
     {
+        var plan = this.BuildSelectPlan(query);
         var shape = this.CreateKey("select");
         if (shape is null)
         {
-            return QueryRenderer.Build(query, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.Select(query);
-        return this.Build(shape, () => QueryRenderer.Build(query, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
     }
+
+    /// <summary>Creates a serializable SELECT plan.</summary>
+    /// <param name="query">The resolved query snapshot.</param>
+    /// <returns>The query plan.</returns>
+    internal QueryPlan BuildSelectPlan(QueryState query) =>
+        new SelectQueryPlan(query);
 
     /// <summary>Gets or sets the BuildInsert value.</summary>
     /// <param name="table">The table value.</param>
@@ -60,15 +76,28 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     internal IBuiltQuery BuildInsert(
         TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning, InsertConflictClause? conflict)
     {
+        var plan = this.BuildInsertPlan(table, columns, rows, returning, conflict);
         var shape = this.CreateKey("insert");
         if (shape is null)
         {
-            return WriteQueryRenderer.Insert(table, columns, rows, returning, conflict, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.Insert(table, columns, rows, returning, conflict);
-        return this.Build(shape, () => WriteQueryRenderer.Insert(table, columns, rows, returning, conflict, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
     }
+
+    /// <summary>Creates a serializable INSERT plan.</summary>
+    /// <param name="table">The destination table.</param>
+    /// <param name="columns">The destination columns.</param>
+    /// <param name="rows">The inserted value rows.</param>
+    /// <param name="returning">The returned columns.</param>
+    /// <param name="conflict">The optional conflict action.</param>
+    /// <returns>The resolved INSERT plan.</returns>
+    internal QueryPlan BuildInsertPlan(
+        TableName table, IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, IReadOnlyList<string> returning, InsertConflictClause? conflict) =>
+        new InsertQueryPlan(table, columns.ToArray(), rows.Select(row => row.ToArray()).ToArray(), returning.ToArray(), conflict);
 
     /// <summary>Gets or sets the BuildUpdate value.</summary>
     /// <param name="table">The table value.</param>
@@ -79,15 +108,31 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     internal IBuiltQuery BuildUpdate(
         TableName table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
+        var plan = this.BuildUpdatePlan(table, assignments, conditions, returning);
         var shape = this.CreateKey("update");
         if (shape is null)
         {
-            return WriteQueryRenderer.Update(table, assignments, conditions, returning, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.Update(table, assignments, conditions, returning);
-        return this.Build(shape, () => WriteQueryRenderer.Update(table, assignments, conditions, returning, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
     }
+
+    /// <summary>Creates a serializable UPDATE plan.</summary>
+    /// <param name="table">The destination table.</param>
+    /// <param name="assignments">The column assignments.</param>
+    /// <param name="conditions">The WHERE conditions.</param>
+    /// <param name="returning">The returned columns.</param>
+    /// <returns>The resolved UPDATE plan.</returns>
+    internal QueryPlan BuildUpdatePlan(
+        TableName table, IReadOnlyList<(string Column, object? Value)> assignments, WhereTerm[] conditions, IReadOnlyList<string> returning) =>
+        new UpdateQueryPlan(
+            table,
+            assignments.Select(assignment => new UpdateAssignmentPlan(assignment.Column, assignment.Value)).ToArray(),
+            conditions,
+            returning.ToArray());
 
     /// <summary>Gets or sets the BuildDelete value.</summary>
     /// <param name="table">The table value.</param>
@@ -96,30 +141,58 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <returns>The operation result.</returns>
     internal IBuiltQuery BuildDelete(TableName table, WhereTerm[] conditions, IReadOnlyList<string> returning)
     {
+        var plan = this.BuildDeletePlan(table, conditions, returning);
         var shape = this.CreateKey("delete");
         if (shape is null)
         {
-            return WriteQueryRenderer.Delete(table, conditions, returning, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.Delete(table, conditions, returning);
-        return this.Build(shape, () => WriteQueryRenderer.Delete(table, conditions, returning, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
     }
+
+    /// <summary>Creates a serializable DELETE plan.</summary>
+    /// <param name="table">The destination table.</param>
+    /// <param name="conditions">The WHERE conditions.</param>
+    /// <param name="returning">The returned columns.</param>
+    /// <returns>The resolved DELETE plan.</returns>
+    internal QueryPlan BuildDeletePlan(TableName table, WhereTerm[] conditions, IReadOnlyList<string> returning) =>
+        new DeleteQueryPlan(table, conditions, returning.ToArray());
 
     /// <summary>Gets or sets the BuildCreateTable value.</summary>
     /// <param name="table">The table value.</param>
     /// <returns>The operation result.</returns>
     internal IBuiltQuery BuildCreateTable(CreateTableQueryState table)
     {
-        CreateTableQueryRenderer.Validate(table, this.Dialect);
+        CreateTableQueryRenderer.Validate(table, this.RequireRenderingDialect());
+        var plan = this.BuildCreateTablePlan(table);
         var shape = this.CreateKey("create-table");
         if (shape is null)
         {
-            return CreateTableQueryRenderer.Build(table, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.CreateTable(table, this.Dialect);
-        return this.Build(shape, () => CreateTableQueryRenderer.Build(table, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
+    }
+
+    /// <summary>Creates a serializable CREATE TABLE plan.</summary>
+    /// <param name="table">The validated table definition.</param>
+    /// <returns>The resolved CREATE TABLE plan.</returns>
+    internal QueryPlan BuildCreateTablePlan(CreateTableQueryState table)
+    {
+        table.Validate();
+        return new CreateTableQueryPlan(
+            table.Table!,
+            table.IfNotExists,
+            table.Columns.ToArray(),
+            table.PrimaryKey.ToArray(),
+            table.GeneratedKey,
+            table.UniqueConstraints.Select(columns => columns.ToArray()).ToArray(),
+            table.ForeignKeys.ToArray());
     }
 
     /// <summary>Validates and renders an ALTER TABLE snapshot.</summary>
@@ -128,30 +201,59 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     internal IBuiltQuery BuildAlterTable(AlterTableQueryState table)
     {
         AlterTableQueryRenderer.Validate(table, this.Dialect);
+        var plan = this.BuildAlterTablePlan(table);
         var shape = this.CreateKey("alter-table");
         if (shape is null)
         {
-            return AlterTableQueryRenderer.Build(table, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.AlterTable(table, this.Dialect);
-        return this.Build(shape, () => AlterTableQueryRenderer.Build(table, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
     }
+
+    /// <summary>Creates a serializable ALTER TABLE plan.</summary>
+    /// <param name="table">The schema operation.</param>
+    /// <returns>The resolved ALTER TABLE plan.</returns>
+    internal QueryPlan BuildAlterTablePlan(AlterTableQueryState table) =>
+        new AlterTablePlan(table.Table, table.Action);
 
     /// <summary>Validates and renders an index definition.</summary>
     /// <param name="index">The index definition.</param>
     /// <returns>The rendered statement.</returns>
     internal IBuiltQuery BuildCreateIndex(CreateIndexQueryState index)
     {
-        CreateIndexQueryRenderer.Validate(index, this.Dialect);
+        CreateIndexQueryRenderer.Validate(index, this.RequireRenderingDialect());
+        var plan = this.BuildCreateIndexPlan(index);
         var shape = this.CreateKey("create-index");
         if (shape is null)
         {
-            return CreateIndexQueryRenderer.Build(index, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.CreateIndex(index, this.Dialect);
-        return this.Build(shape, () => CreateIndexQueryRenderer.Build(index, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
+    }
+
+    /// <summary>Creates a serializable CREATE INDEX plan.</summary>
+    /// <param name="index">The validated index definition.</param>
+    /// <returns>The resolved CREATE INDEX plan.</returns>
+    internal QueryPlan BuildCreateIndexPlan(CreateIndexQueryState index)
+    {
+        if (index.Table is null)
+        {
+            throw new InvalidOperationException("CREATE INDEX requires a table.");
+        }
+
+        return new CreateIndexQueryPlan(
+            index.Name,
+            index.Table,
+            index.Unique,
+            index.IfNotExists,
+            index.Columns.Select(column => new CreateIndexColumnPlan(column.Name, column.Direction)).ToArray(),
+            index.Conditions.Select(condition => new CreateIndexConditionPlan(condition.Or, condition.Condition)).ToArray());
     }
 
     /// <summary>Validates and renders a DROP TABLE statement.</summary>
@@ -160,16 +262,25 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <returns>The rendered statement.</returns>
     internal IBuiltQuery BuildDropTable(TableName table, bool ifExists)
     {
-        DropQueryRenderer.ValidateTable(this.Dialect);
+        DropQueryRenderer.ValidateTable(this.RequireRenderingDialect());
+        var plan = this.BuildDropTablePlan(table, ifExists);
         var shape = this.CreateKey("drop-table");
         if (shape is null)
         {
-            return DropQueryRenderer.Table(table, ifExists, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.DropObject(table, null, ifExists);
-        return this.Build(shape, () => DropQueryRenderer.Table(table, ifExists, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
     }
+
+    /// <summary>Creates a serializable DROP TABLE plan.</summary>
+    /// <param name="table">The table to drop.</param>
+    /// <param name="ifExists">Whether absence is permitted.</param>
+    /// <returns>The resolved DROP TABLE plan.</returns>
+    internal QueryPlan BuildDropTablePlan(TableName table, bool ifExists) =>
+        new DropTableQueryPlan(table, ifExists);
 
     /// <summary>Validates and renders a DROP INDEX statement.</summary>
     /// <param name="index">The target index.</param>
@@ -178,16 +289,26 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
     /// <returns>The rendered statement.</returns>
     internal IBuiltQuery BuildDropIndex(TableName index, TableName? table, bool ifExists)
     {
-        DropQueryRenderer.ValidateIndex(table, ifExists, this.Dialect);
+        DropQueryRenderer.ValidateIndex(table, ifExists, this.RequireRenderingDialect());
+        var plan = this.BuildDropIndexPlan(index, table, ifExists);
         var shape = this.CreateKey("drop-index");
         if (shape is null)
         {
-            return DropQueryRenderer.Index(index, table, ifExists, this.Dialect);
+            return new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan);
         }
 
         shape.DropObject(index, table, ifExists);
-        return this.Build(shape, () => DropQueryRenderer.Index(index, table, ifExists, this.Dialect));
+        return this.Build(shape, () => new SqlQueryRenderer(this.RequireRenderingDialect()).Render(plan) as BuiltQuery
+            ?? throw new InvalidOperationException("The query renderer returned an unexpected result type."));
     }
+
+    /// <summary>Creates a serializable DROP INDEX plan.</summary>
+    /// <param name="index">The index to drop.</param>
+    /// <param name="table">The optional owning table.</param>
+    /// <param name="ifExists">Whether absence is permitted.</param>
+    /// <returns>The resolved DROP INDEX plan.</returns>
+    internal QueryPlan BuildDropIndexPlan(TableName index, TableName? table, bool ifExists) =>
+        new DropIndexQueryPlan(index, table, ifExists);
 
     private static CachedQueryPlan CreatePlan(BuiltQuery rendered)
     {
@@ -227,7 +348,7 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
         }
 
         // Custom dialects can be mutable; their SQL cannot safely be keyed by type or identity.
-        var dialectKey = (this.Dialect as IDialectCapabilities)?.CacheKey;
+        var dialectKey = (this.RequireRenderingDialect() as IDialectCapabilities)?.CacheKey;
         return dialectKey is null ? null : new QueryCacheKey(dialectKey, kind);
     }
 
@@ -247,4 +368,9 @@ internal sealed class QueryBuilderContext(ISqlDialect dialect, IQueryCache cache
 
         return Bind(plan, shape.Values);
     }
+
+    private ISqlDialect RequireRenderingDialect() =>
+        this.renderingDialect
+        ?? throw new InvalidOperationException(
+            "This SqlQueryBuilder is dialect-neutral. Use BuildPlan() with a SqlQueryPipeline or construct SqlQueryBuilder with a dialect.");
 }

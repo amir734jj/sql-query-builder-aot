@@ -57,6 +57,26 @@ public sealed class SqlQueryBuilder
             metadataCache ?? new DictionaryMetadataCache());
     }
 
+    /// <summary>Initializes a new instance of the <see cref="SqlQueryBuilder"/> class.</summary>
+    public SqlQueryBuilder()
+    {
+        this.context = new QueryBuilderContext(
+            null,
+            new NoCacheQueryCache(),
+            new DictionaryMetadataCache());
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="SqlQueryBuilder"/> class.</summary>
+    /// <param name="queryCache">The query-plan cache used by direct rendering.</param>
+    /// <param name="metadataCache">The cache used for model metadata.</param>
+    public SqlQueryBuilder(IQueryCache? queryCache, IMetadataCache? metadataCache)
+    {
+        this.context = new QueryBuilderContext(
+            null,
+            queryCache ?? new NoCacheQueryCache(),
+            metadataCache ?? new DictionaryMetadataCache());
+    }
+
     /// <summary>
     /// Creates a CREATE TABLE builder using the configured dialect and cache.
     /// </summary>

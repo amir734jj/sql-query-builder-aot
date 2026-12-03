@@ -6,9 +6,11 @@ using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>Defines an index using literal table and column names.</summary>
-public interface ICreateIndexQueryBuilder
+public interface ICreateIndexQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>Specifies the indexed table and optional schema once per statement.</summary>
     /// <param name="table">The literal table name.</param>
@@ -54,7 +56,7 @@ public interface ICreateIndexQueryBuilder
 /// <summary>Defines an index using mapped model properties.</summary>
 /// <typeparam name="T">The indexed model.</typeparam>
 public interface ICreateIndexQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder
 {
     /// <summary>Adds an indexed property.</summary>
     /// <typeparam name="TValue">The property type.</typeparam>

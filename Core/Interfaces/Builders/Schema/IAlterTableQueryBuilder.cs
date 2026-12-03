@@ -6,6 +6,8 @@ using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>Starts an ALTER TABLE statement.</summary>
 public interface IAlterTableQueryBuilder
@@ -109,7 +111,7 @@ public interface IAlterTableOperationsQueryBuilder
 }
 
 /// <summary>Renders one ALTER TABLE operation without executing it.</summary>
-public interface IAlterTableReadyQueryBuilder
+public interface IAlterTableReadyQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>Validates dialect capabilities and renders the statement.</summary>
     /// <returns>The SQL statement, with no query parameters.</returns>

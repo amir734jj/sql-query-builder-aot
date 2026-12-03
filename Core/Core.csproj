@@ -35,7 +35,7 @@
 
     <ItemGroup>
         <!-- Register the shared assembly with Roslyn's dependency loader as well as referencing it at runtime. -->
-        <ProjectReference Include="..\Common\Common.csproj" PrivateAssets="all" OutputItemType="Analyzer" />
+        <ProjectReference Include="..\Core.Common\Core.Common.csproj" PrivateAssets="all" OutputItemType="Analyzer" />
         <ProjectReference Include="../Core.Analyzers/Core.Analyzers.csproj">
             <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
             <PrivateAssets>all</PrivateAssets>
@@ -43,11 +43,15 @@
         </ProjectReference>
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="SqlQueryBuilderAot.Core.Optimizer" />
+    </ItemGroup>
+
     <Target Name="IncludeQueryAnalyzerInPackage" BeforeTargets="_GetPackageFiles">
         <MSBuild Projects="../Core.Analyzers/Core.Analyzers.csproj" Targets="GetTargetPath">
             <Output TaskParameter="TargetOutputs" ItemName="_QueryAnalyzerAssembly" />
         </MSBuild>
-        <MSBuild Projects="..\Common\Common.csproj" Targets="GetTargetPath">
+        <MSBuild Projects="..\Core.Common\Core.Common.csproj" Targets="GetTargetPath">
             <Output TaskParameter="TargetOutputs" ItemName="_CommonAssembly" />
         </MSBuild>
         <ItemGroup>

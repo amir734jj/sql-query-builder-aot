@@ -10,6 +10,7 @@ using SqlQueryBuilderAot.Interfaces.Dialects;
 using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Models.Expressions;
 using SqlQueryBuilderAot.Models.Joins;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Predicates;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
@@ -471,6 +472,12 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.Snapshot());
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.context.BuildSelectPlan(this.Snapshot());
     }
 
     /// <summary>

@@ -4,6 +4,7 @@ namespace SqlQueryBuilderAot.Builders;
 
 using SqlQueryBuilderAot.Interfaces.Builders.Schema;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
 
@@ -41,14 +42,15 @@ internal sealed class DropIndexQueryBuilder : IDropIndexQueryBuilder
     /// <inheritdoc />
     public IBuiltQuery Build()
     {
-        if (this.index.Schema is not null && this.table?.Schema is not null && this.index.Schema != this.table.Schema)
-        {
-            throw new InvalidOperationException("The index and table schemas must match.");
-        }
-
-        var index = new TableName(this.index.Name, this.index.Schema ?? this.table?.Schema);
-        var table = this.table is null ? null : new TableName(this.table.Name, this.table.Schema ?? index.Schema);
+        var (index, table) = this.Target();
         return this.context.BuildDropIndex(index, table, this.ifExists);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        var (index, table) = this.Target();
+        return this.context.BuildDropIndexPlan(index, table, this.ifExists);
     }
 
     /// <summary>Selects the mapped table.</summary>
@@ -63,5 +65,17 @@ internal sealed class DropIndexQueryBuilder : IDropIndexQueryBuilder
 
         this.table = table;
         return this;
+    }
+
+    private (TableName Index, TableName? Table) Target()
+    {
+        if (this.index.Schema is not null && this.table?.Schema is not null && this.index.Schema != this.table.Schema)
+        {
+            throw new InvalidOperationException("The index and table schemas must match.");
+        }
+
+        var index = new TableName(this.index.Name, this.index.Schema ?? this.table?.Schema);
+        var table = this.table is null ? null : new TableName(this.table.Name, this.table.Schema ?? index.Schema);
+        return (index, table);
     }
 }

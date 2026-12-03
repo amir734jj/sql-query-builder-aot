@@ -7,6 +7,8 @@ using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>
 /// Starts a DELETE statement by selecting its table.
@@ -99,7 +101,7 @@ public interface IDeleteFilterQueryBuilder
 /// <summary>
 /// Builds a DELETE after a filter or explicit all-rows permission.
 /// </summary>
-public interface IDeleteReadyQueryBuilder : IDeleteFilterQueryBuilder
+public interface IDeleteReadyQueryBuilder : IQueryPlanBuilder, IDeleteFilterQueryBuilder
 {
     /// <summary>Appends columns to return from deleted rows on a supported dialect.</summary>
     /// <param name="columns">The mapped column names to return.</param>
@@ -237,7 +239,7 @@ public interface IDeleteFilterQueryBuilder<
 /// </summary>
 /// <typeparam name="T">The model mapped to the table.</typeparam>
 public interface IDeleteReadyQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDeleteFilterQueryBuilder<T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder, IDeleteFilterQueryBuilder<T>
 {
     /// <summary>Appends properties to return from deleted rows on a supported dialect.</summary>
     /// <param name="properties">Direct mapped properties to return.</param>

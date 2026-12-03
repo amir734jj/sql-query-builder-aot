@@ -2,6 +2,7 @@
 
 namespace SqlQueryBuilderAot.Utilities.Queries;
 
+using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Dialects;
 using SqlQueryBuilderAot.Models.Expressions;
 using SqlQueryBuilderAot.Models.Predicates;
@@ -65,6 +66,51 @@ internal static class QueryStateValidator
             }
 
             Validate(cte.Query, forExists: false, dialect);
+        }
+
+        if (query.Source is not null)
+        {
+            Validate(query.Source, forExists: false, dialect);
+        }
+
+        foreach (var join in query.Joins)
+        {
+            if (join.Source is not null)
+            {
+                Validate(join.Source, forExists: false, dialect);
+            }
+
+            if (dialect is IJoinTypeDialect joinDialect)
+            {
+                var type = join.Keyword switch
+                {
+                    "INNER" => JoinType.Inner,
+                    "LEFT" => JoinType.Left,
+                    "RIGHT" => JoinType.Right,
+                    "FULL" => JoinType.Full,
+                    "CROSS" => JoinType.Cross,
+                    _ => throw new InvalidOperationException($"Unknown join keyword '{join.Keyword}'."),
+                };
+                if (!joinDialect.SupportsJoin(type))
+                {
+                    throw new NotSupportedException($"The SQL dialect does not support {join.Keyword} JOIN.");
+                }
+            }
+
+            if (join.On is not null)
+            {
+                ValidateSubqueries([new WhereTerm(false, join.On)], dialect);
+            }
+        }
+
+        ValidateSubqueries(query.Conditions, dialect);
+        ValidateSubqueries(query.Having, dialect);
+        foreach (var expression in query.Columns)
+        {
+            if (expression.Subquery is not null)
+            {
+                Validate(expression.Subquery, forExists: false, dialect);
+            }
         }
 
         var columnCount = query.Columns.Length == 0 ? 1 : query.Columns.Length;
@@ -229,6 +275,36 @@ internal static class QueryStateValidator
         }
 
         return expression.Column is { } column && groupBy.Contains(column);
+    }
+
+    private static void ValidateSubqueries(WhereTerm[] terms, ISqlDialect dialect)
+    {
+        foreach (var term in terms)
+        {
+            switch (term.Predicate)
+            {
+                case WherePredicateGroup group:
+                    ValidateSubqueries(group.Terms, dialect);
+                    break;
+                case WhereNegatedPredicate negated:
+                    ValidateSubqueries([new WhereTerm(false, negated.Predicate)], dialect);
+                    break;
+                case WhereExistsPredicate exists:
+                    Validate(exists.Query, forExists: true, dialect);
+                    break;
+                case WhereSubqueryPredicate subquery:
+                    if (subquery.Keyword is "IN" or "NOT IN"
+                        && subquery.Query.Limit is not null
+                        && dialect is IDialectCapabilities { SupportsLimitedInSubquery: false })
+                    {
+                        throw new NotSupportedException(
+                            "The SQL dialect does not support LIMIT in IN or NOT IN subqueries.");
+                    }
+
+                    Validate(subquery.Query, forExists: false, dialect);
+                    break;
+            }
+        }
     }
 
     private static bool IsGrouped(ArithmeticExpression expression, ColumnReference[] groupBy) => expression switch

@@ -8,6 +8,7 @@ using SqlQueryBuilderAot.Builders.Untyped.Writes;
 using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Interfaces.Builders.Writes;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities.Metadata;
 using SqlQueryBuilderAot.Utilities.Validation;
@@ -153,6 +154,12 @@ internal sealed class TypedInsertQueryBuilder<
     public IBuiltQuery Build()
     {
         return this.builder.Build();
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.builder.BuildPlan();
     }
 
     private string[] ColumnNames(Expression<Func<T, object?>>[] properties)

@@ -5,13 +5,15 @@ namespace SqlQueryBuilderAot.Interfaces.Builders.Queries;
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>
 /// Builds a SELECT over a typed projection, using a subquery for the original selection.
 /// </summary>
 /// <example><c>SELECT "projection"."Name" FROM (SELECT "Name" AS "Name" FROM "Users") AS "projection"</c>.</example>
 /// <typeparam name="T">The type of the projected row.</typeparam>
-public interface IProjectedSelectQueryBuilder<T>
+public interface IProjectedSelectQueryBuilder<T> : IQueryPlanBuilder
 {
     /// <summary>
     /// Selects projected properties for the outer query.

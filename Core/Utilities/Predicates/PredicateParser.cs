@@ -101,11 +101,6 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
 
         var left = this.Scalar(node.Left);
         var right = this.Scalar(node.Right);
-        if (left is ArithmeticValue && right is ArithmeticValue)
-        {
-            throw Unsupported();
-        }
-
         this.result = (left, right) switch
         {
             (ArithmeticColumn first, ArithmeticColumn second) =>
@@ -284,6 +279,11 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
 
     private WherePredicate Read(Expression expression)
     {
+        if (Unwrap(expression) is ConstantExpression { Value: bool value })
+        {
+            return new WhereBooleanPredicate(value);
+        }
+
         this.result = null;
         this.Visit(expression);
         return this.result ?? throw Unsupported();

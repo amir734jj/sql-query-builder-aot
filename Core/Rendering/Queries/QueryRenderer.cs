@@ -391,6 +391,9 @@ internal static class QueryRenderer
 
             switch (term.Predicate)
             {
+                case WhereBooleanPredicate boolean:
+                    sql.Append(boolean.Value ? "1 = 1" : "1 = 0");
+                    break;
                 case WhereNegatedPredicate negated:
                     sql.Append("NOT (");
                     AppendConditions(sql, parameters, query, [new WhereTerm(false, negated.Predicate)], dialect);

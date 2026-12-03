@@ -9,6 +9,7 @@ using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Queries;
 using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Models.Expressions;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Predicates;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
@@ -157,6 +158,18 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     /// <inheritdoc />
     public IBuiltQuery Build()
     {
+        var query = this.Snapshot();
+        return this.context.BuildSelect(query);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.context.BuildSelectPlan(this.Snapshot());
+    }
+
+    private QueryState Snapshot()
+    {
         var columns = this.columns.Count == 0
             ? this.source.Columns.Select(expression => new SqlExpression(new ColumnReference(expression.Alias!))).ToArray()
             : this.columns.ToArray();
@@ -176,7 +189,7 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
             this.offset,
             this.unions.ToArray());
         QueryStateValidator.Validate(query, forExists: false, this.context.Dialect);
-        return this.context.BuildSelect(query);
+        return query;
     }
 
     private IProjectedSelectQueryBuilder<T> AddUnion(Action<ISelectQueryBuilder> configure, bool all)

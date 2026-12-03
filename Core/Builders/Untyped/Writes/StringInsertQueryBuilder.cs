@@ -11,6 +11,7 @@ using SqlQueryBuilderAot.Interfaces.Dialects.Syntax;
 using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Models.Expressions;
 using SqlQueryBuilderAot.Models.Inserts;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.Utilities.Formatting;
@@ -169,7 +170,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     public IInsertConflictQueryBuilder OnConflict(params string[] columns)
     {
         this.ValidateConflictStart();
-        if (this.context.Dialect is not IDialectCapabilities
+        if (!this.context.IsPlanningOnly && this.context.Dialect is not IDialectCapabilities
             { InsertConflictSyntax: InsertConflictSyntax.OnConflict })
         {
             throw new NotSupportedException("The SQL dialect does not support ON CONFLICT.");
@@ -185,7 +186,7 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     public IUpsertSetQueryBuilder OnDuplicateKeyUpdate()
     {
         this.ValidateConflictStart();
-        if (this.context.Dialect is not IDialectCapabilities
+        if (!this.context.IsPlanningOnly && this.context.Dialect is not IDialectCapabilities
             { InsertConflictSyntax: InsertConflictSyntax.OnDuplicateKey })
         {
             throw new NotSupportedException("The SQL dialect does not support ON DUPLICATE KEY UPDATE.");
@@ -258,33 +259,15 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     /// <returns>The operation result.</returns>
     public IBuiltQuery Build()
     {
-        if (this.table is null)
-        {
-            throw new InvalidOperationException("A table must be specified.");
-        }
+        var snapshot = this.Snapshot();
+        return this.context.BuildInsert(snapshot.Table, snapshot.Columns, snapshot.Rows, this.returning, this.conflict);
+    }
 
-        this.ValidateConflictComplete();
-        if (this.assignments.Count > 0)
-        {
-            return this.context.BuildInsert(
-                this.table,
-                this.assignments.Select(assignment => assignment.Column).ToArray(),
-                [this.assignments.Select(assignment => assignment.Value).ToArray()],
-                this.returning,
-                this.conflict);
-        }
-
-        if (this.columns.Count == 0 || this.rows.Count == 0)
-        {
-            throw new InvalidOperationException("INSERT requires columns and at least one values row.");
-        }
-
-        if (this.rows.Any(row => row.Length != this.columns.Count))
-        {
-            throw new InvalidOperationException("Every values row must match the number of insert columns.");
-        }
-
-        return this.context.BuildInsert(this.table, this.columns, this.rows, this.returning, this.conflict);
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        var snapshot = this.Snapshot();
+        return this.context.BuildInsertPlan(snapshot.Table, snapshot.Columns, snapshot.Rows, this.returning, this.conflict);
     }
 
     /// <summary>Sets an explicitly mapped insert target.</summary>
@@ -299,6 +282,35 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
 
         this.table = table;
         return this;
+    }
+
+    private (TableName Table, string[] Columns, object?[][] Rows) Snapshot()
+    {
+        if (this.table is null)
+        {
+            throw new InvalidOperationException("A table must be specified.");
+        }
+
+        this.ValidateConflictComplete();
+        if (this.assignments.Count > 0)
+        {
+            return (
+                this.table,
+                this.assignments.Select(assignment => assignment.Column).ToArray(),
+                [this.assignments.Select(assignment => assignment.Value).ToArray()]);
+        }
+
+        if (this.columns.Count == 0 || this.rows.Count == 0)
+        {
+            throw new InvalidOperationException("INSERT requires columns and at least one values row.");
+        }
+
+        if (this.rows.Any(row => row.Length != this.columns.Count))
+        {
+            throw new InvalidOperationException("Every values row must match the number of insert columns.");
+        }
+
+        return (this.table, this.columns.ToArray(), this.rows.Select(row => row.ToArray()).ToArray());
     }
 
     private IReadOnlyList<string> InsertColumns() =>

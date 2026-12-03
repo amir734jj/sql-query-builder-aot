@@ -3,6 +3,8 @@
 namespace SqlQueryBuilderAot.Interfaces.Builders.Schema;
 
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>Starts a DROP TABLE statement.</summary>
 public interface IDropTableQueryBuilder
@@ -15,7 +17,7 @@ public interface IDropTableQueryBuilder
 }
 
 /// <summary>Builds a DROP TABLE statement.</summary>
-public interface IDropTableReadyQueryBuilder
+public interface IDropTableReadyQueryBuilder : IQueryPlanBuilder
 {
     /// <summary>Suppresses an error if the table does not exist.</summary>
     /// <returns>The DROP TABLE builder.</returns>

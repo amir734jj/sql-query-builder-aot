@@ -12,6 +12,7 @@ using SqlQueryBuilderAot.Interfaces.Builders.Queries;
 using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Models.Expressions;
 using SqlQueryBuilderAot.Models.Joins;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Predicates;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
@@ -547,6 +548,12 @@ internal partial class TypedSelectQueryBuilder<
     public IBuiltQuery Build()
     {
         return this.context.BuildSelect(this.builder.Snapshot(resolveProjectionAlias: this.GetAlias));
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return this.context.BuildSelectPlan(this.builder.Snapshot(resolveProjectionAlias: this.GetAlias));
     }
 
     /// <summary>Adds a configured typed SELECT as a UNION branch.</summary>

@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <RootNamespace>SqlQueryBuilderAot</RootNamespace>
-    <AssemblyName>SqlQueryBuilderAot.Common</AssemblyName>
+    <AssemblyName>SqlQueryBuilderAot.Core.Common</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SqlQueryBuilderAot" />

@@ -10,7 +10,8 @@
     <Compile Include="..\Benchmark\BenchmarkReportUpdater.cs" Link="BenchmarkReportUpdater.cs" />
     <PackageReference Include="MarkdownBuilder" Version="1.0.0" />
     <ProjectReference Include="..\Core\Core.csproj" />
-    <PackageReference Include="TUnit" Version="1.88.0" />
+    <ProjectReference Include="..\Core.Optimizer\Core.Optimizer.csproj" />
+    <PackageReference Include="TUnit" Version="1.87.12" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>
 </Project>

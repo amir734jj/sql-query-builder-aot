@@ -4,6 +4,7 @@ namespace SqlQueryBuilderAot.Builders;
 
 using SqlQueryBuilderAot.Interfaces.Builders.Schema;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.Models.Schema;
 using SqlQueryBuilderAot.States;
 
@@ -31,6 +32,14 @@ internal sealed class DropTableQueryBuilder(QueryBuilderContext context) : IDrop
     public IBuiltQuery Build()
     {
         return context.BuildDropTable(this.table ?? throw new InvalidOperationException("DROP TABLE requires a table."), this.ifExists);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return context.BuildDropTablePlan(
+            this.table ?? throw new InvalidOperationException("DROP TABLE requires a table."),
+            this.ifExists);
     }
 
     /// <summary>Selects the mapped table.</summary>

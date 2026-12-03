@@ -7,6 +7,8 @@ using SqlQueryBuilderAot.Compatibility;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
+using SqlQueryBuilderAot.Models.Plans;
 
 /// <summary>
 /// Starts an UPDATE statement by selecting its table.
@@ -153,7 +155,7 @@ public interface IUpdateFilterQueryBuilder
 /// <summary>
 /// Builds an UPDATE after a filter or explicit all-rows permission.
 /// </summary>
-public interface IUpdateReadyQueryBuilder : IUpdateFilterQueryBuilder
+public interface IUpdateReadyQueryBuilder : IQueryPlanBuilder, IUpdateFilterQueryBuilder
 {
     /// <summary>Appends columns to return from updated rows on a supported dialect.</summary>
     /// <param name="columns">The mapped column names to return.</param>
@@ -350,7 +352,7 @@ public interface IUpdateFilterQueryBuilder<
 /// </summary>
 /// <typeparam name="T">The model mapped to the table.</typeparam>
 public interface IUpdateReadyQueryBuilder<
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IUpdateFilterQueryBuilder<T>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IQueryPlanBuilder, IUpdateFilterQueryBuilder<T>
 {
     /// <summary>Appends properties to return from updated rows on a supported dialect.</summary>
     /// <param name="properties">Direct mapped properties to return.</param>

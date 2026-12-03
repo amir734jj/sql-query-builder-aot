@@ -4,6 +4,7 @@ namespace SqlQueryBuilderAot.Builders;
 
 using SqlQueryBuilderAot.Interfaces.Builders.Schema;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Models.Plans;
 using SqlQueryBuilderAot.States;
 using SqlQueryBuilderAot.States.Schema;
 using SqlQueryBuilderAot.Utilities.Schema;
@@ -39,5 +40,11 @@ internal sealed class AlterTableReadyQueryBuilder(QueryBuilderContext context, A
     public IBuiltQuery Build()
     {
         return context.BuildAlterTable(state);
+    }
+
+    /// <inheritdoc />
+    public QueryPlan BuildPlan()
+    {
+        return context.BuildAlterTablePlan(state);
     }
 }
