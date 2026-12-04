@@ -10,10 +10,10 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.28</Version>
+        <Version>1.0.29</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
-        <PackageReleaseNotes>Added more optimizations.</PackageReleaseNotes>
+        <PackageReleaseNotes>Included the query plan optimizer in the package.</PackageReleaseNotes>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageTags>sql;query;builder;aot</PackageTags>
@@ -48,17 +48,29 @@
         <InternalsVisibleTo Include="SqlQueryBuilderAot.Core.Optimizer" />
     </ItemGroup>
 
-    <Target Name="IncludeQueryAnalyzerInPackage" BeforeTargets="_GetPackageFiles">
+    <Target Name="IncludeQueryComponentsInPackage" BeforeTargets="_GetPackageFiles">
         <MSBuild Projects="../Core.Analyzers/Core.Analyzers.csproj" Targets="GetTargetPath">
             <Output TaskParameter="TargetOutputs" ItemName="_QueryAnalyzerAssembly" />
         </MSBuild>
         <MSBuild Projects="..\Core.Common\Core.Common.csproj" Targets="GetTargetPath">
             <Output TaskParameter="TargetOutputs" ItemName="_CommonAssembly" />
         </MSBuild>
+
+        <MSBuild Projects="../Core.Optimizer/Core.Optimizer.csproj" Targets="Restore"
+                 Condition="'$(NoBuild)' != 'true' and !Exists('../Core.Optimizer/obj/project.assets.json')" />
+        <MSBuild Projects="../Core.Optimizer/Core.Optimizer.csproj" Targets="Build"
+                 Properties="BuildProjectReferences=false" Condition="'$(NoBuild)' != 'true'">
+            <Output TaskParameter="TargetOutputs" ItemName="_QueryOptimizerAssembly" />
+        </MSBuild>
+        <MSBuild Projects="../Core.Optimizer/Core.Optimizer.csproj" Targets="GetTargetPath"
+                 Condition="'$(NoBuild)' == 'true'">
+            <Output TaskParameter="TargetOutputs" ItemName="_QueryOptimizerAssembly" />
+        </MSBuild>
         <ItemGroup>
             <None Include="@(_QueryAnalyzerAssembly)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
             <None Include="@(_CommonAssembly)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
             <None Include="@(_CommonAssembly)" Pack="true" PackagePath="lib/$(TargetFramework)" Visible="false" />
+            <None Include="@(_QueryOptimizerAssembly)" Pack="true" PackagePath="lib/$(TargetFramework)" Visible="false" />
         </ItemGroup>
     </Target>
 

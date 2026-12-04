@@ -114,10 +114,9 @@ public class User
 - `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
   database provider.
 - Completed fluent builders also expose `BuildPlan()` for a resolved,
-  dialect-neutral `QueryPlan`. Optimization is optional: the separate
-  [Core.Optimizer](Core.Optimizer/Core.Optimizer.csproj) project provides a
-  semantics-preserving optimizer for SELECT plans. Reference that project to use
-  `QueryPlanOptimizer`; it is not included in the `SqlQueryBuilderAot` package.
+  dialect-neutral `QueryPlan`. Optimization is optional: the
+  `SqlQueryBuilderAot` package includes `QueryPlanOptimizer`, a
+  semantics-preserving optimizer for SELECT plans.
   Use the expandable examples below if you need direct plan control or a configured
   pipeline.
 
