@@ -39,20 +39,19 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
     private static QueryState Optimize(QueryState query)
     {
         var source = query.Source is null ? null : Optimize(query.Source);
-        if (source is not null)
-        {
-            source = PruneProjection(source, query);
-        }
-
         var joins = query.Joins.Select(OptimizeJoin).ToArray();
+        var columns = query.Columns.Select(expression => expression.Subquery is { } subquery
+            ? expression with { Subquery = Optimize(subquery) }
+            : expression).ToArray();
         var conditions = OptimizeTerms(query.Conditions);
         var having = OptimizeTerms(query.Having);
         var unions = query.Unions?.Select(union => union with { Query = Optimize(union.Query) }).ToArray();
         var ctes = query.Ctes?.Select(cte => cte with { Query = Optimize(cte.Query) }).ToArray();
         var orderBy = query.OrderBy.GroupBy(order => order.Expression).Select(group => group.First()).ToArray();
 
-        return query with
+        var optimized = query with
         {
+            Columns = columns,
             Joins = joins,
             Conditions = conditions,
             Having = having,
@@ -61,6 +60,14 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             Unions = unions,
             Ctes = ctes,
             Offset = query.Offset == 0 ? null : query.Offset,
+        };
+
+        return optimized with
+        {
+            Source = source is null ? null : PruneProjection(source, optimized, optimized.Alias),
+            Joins = joins.Select(join => join.Source is { } joinedSource
+                ? join with { Source = PruneProjection(joinedSource, optimized, join.Alias) }
+                : join).ToArray(),
         };
     }
 
@@ -77,15 +84,15 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         };
     }
 
-    private static QueryState PruneProjection(QueryState source, QueryState outer)
+    private static QueryState PruneProjection(QueryState source, QueryState outer, string? alias)
     {
         if (!CanPrune(source) || outer.Columns.Any(expression => expression.IsWildcard))
         {
             return source;
         }
 
-        var required = new HashSet<string>(StringComparer.Ordinal);
-        CollectRequiredColumns(outer, outer.Alias, required);
+        var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        CollectRequiredColumns(outer, alias, required);
         var columns = source.Columns.Where(expression => required.Contains(OutputName(expression))).ToArray();
         return columns.Length == 0 ? source : source with { Columns = columns };
     }
@@ -93,12 +100,16 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
     private static bool CanPrune(QueryState source)
     {
         return !source.Distinct
+            && source.GroupBy.Length == 0
+            && source.Having.Length == 0
+            && source.OrderBy.Length == 0
             && source.Unions is not { Length: > 0 }
             && source.Columns.All(expression =>
                 expression.Column is not null
                 && !expression.IsWildcard
                 && expression.Aggregate is null
                 && expression.Arithmetic is null
+                && expression.JsonPath is null
                 && expression.Subquery is null);
     }
 
@@ -117,6 +128,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
 
         var optimized = new List<WhereTerm>(terms.Length);
         var branch = new List<WhereTerm>();
+        var branches = new List<WhereTerm[]>();
         var branchFalse = false;
         var anyBranchTrue = false;
 
@@ -130,10 +142,14 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                     return;
                 }
 
-                for (var index = 0; index < branch.Count; index++)
+                if (!branches.Any(previous => EquivalentTerms(previous, branch)))
                 {
-                    var term = branch[index];
-                    optimized.Add(new WhereTerm(optimized.Count > 0 && index == 0, term.Predicate));
+                    branches.Add(branch.ToArray());
+                    for (var index = 0; index < branch.Count; index++)
+                    {
+                        var term = branch[index];
+                        optimized.Add(new WhereTerm(optimized.Count > 0 && index == 0, term.Predicate));
+                    }
                 }
             }
 
@@ -160,7 +176,10 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 continue;
             }
 
-            branch.Add(new WhereTerm(original.IsOr, predicate));
+            if (!branch.Any(term => Equivalent(term.Predicate, predicate)))
+            {
+                branch.Add(new WhereTerm(false, predicate));
+            }
         }
 
         Flush();
@@ -174,6 +193,44 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             : optimized.ToArray();
     }
 
+    private static bool EquivalentTerms(IReadOnlyList<WhereTerm> left, IReadOnlyList<WhereTerm> right)
+    {
+        return left.Count == right.Count
+            && left.Select((term, index) => term.IsOr == right[index].IsOr
+                && Equivalent(term.Predicate, right[index].Predicate)).All(equal => equal);
+    }
+
+    private static bool Equivalent(WherePredicate left, WherePredicate right)
+    {
+        return (left, right) switch
+        {
+            (WhereCondition first, WhereCondition second) =>
+                first.Expression is { Arithmetic: null, Subquery: null }
+                && first.Expression == second.Expression
+                && first.Operator == second.Operator
+                && first.Keyword == second.Keyword
+                && first.Values.Length == second.Values.Length
+                && first.Values.Select((value, index) => EquivalentValue(value, second.Values[index])).All(equal => equal),
+            (WhereColumnsPredicate first, WhereColumnsPredicate second) => first == second,
+            (WhereNegatedPredicate first, WhereNegatedPredicate second) => Equivalent(first.Predicate, second.Predicate),
+            (WherePredicateGroup first, WherePredicateGroup second) => EquivalentTerms(first.Terms, second.Terms),
+            _ => false,
+        };
+    }
+
+    private static bool EquivalentValue(object left, object right)
+    {
+        return (left, right) switch
+        {
+            (DateTime first, DateTime second) => first.Ticks == second.Ticks && first.Kind == second.Kind,
+            (DateTimeOffset first, DateTimeOffset second) => first.EqualsExact(second),
+            _ => left.GetType() == right.GetType()
+                && left is string or bool or char or byte or sbyte or short or ushort
+                    or int or uint or long or ulong or float or double or decimal or Guid or TimeSpan
+                && left.Equals(right),
+        };
+    }
+
     private static WherePredicate OptimizePredicate(WherePredicate predicate)
     {
         switch (predicate)
@@ -182,9 +239,12 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 return predicate;
             case WhereNegatedPredicate negated:
                 var child = OptimizePredicate(negated.Predicate);
-                return child is WhereBooleanPredicate constant
-                    ? new WhereBooleanPredicate(!constant.Value)
-                    : new WhereNegatedPredicate(child);
+                return child switch
+                {
+                    WhereBooleanPredicate constant => new WhereBooleanPredicate(!constant.Value),
+                    WhereNegatedPredicate inner => inner.Predicate,
+                    _ => new WhereNegatedPredicate(child),
+                };
             case WherePredicateGroup group:
                 var terms = OptimizeTerms(group.Terms);
                 if (terms.Length == 0)
@@ -205,6 +265,12 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                      && comparison.Right is ArithmeticValue right
                      && TryCompare(left.Value, comparison.Keyword, right.Value, out var result):
                 return new WhereBooleanPredicate(result);
+            case WhereCondition { Operator: WhereOperator.In, Keyword: "IN" or "NOT IN", Values.Length: 1 } membership:
+                return membership with
+                {
+                    Operator = membership.Keyword == "IN" ? WhereOperator.Equal : WhereOperator.NotEqual,
+                    Keyword = membership.Keyword == "IN" ? "=" : "<>",
+                };
             case WhereCondition condition
                 when condition.Expression.Arithmetic is ArithmeticValue value
                      && TryEvaluate(value.Value, condition.Operator, condition.Values, out var evaluated):
@@ -301,7 +367,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             return;
         }
 
-        var unqualified = query.Qualify && query.Alias == sourceAlias;
+        var unqualified = query.Qualify && string.Equals(query.Alias, sourceAlias, StringComparison.OrdinalIgnoreCase);
         foreach (var expression in query.Columns)
         {
             Collect(expression, sourceAlias, required, unqualified);
@@ -341,6 +407,16 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 Collect(exclusion, sourceAlias, required, unqualified);
             }
         }
+
+        foreach (var union in query.Unions ?? [])
+        {
+            CollectRequiredColumns(union.Query, sourceAlias, required);
+        }
+
+        foreach (var cte in query.Ctes ?? [])
+        {
+            CollectRequiredColumns(cte.Query, sourceAlias, required);
+        }
     }
 
     private static void Collect(
@@ -369,6 +445,13 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 Collect(columns.Left, alias, required, unqualified);
                 Collect(columns.Right, alias, required, unqualified);
                 break;
+            case WhereSubqueryPredicate subquery:
+                Collect(subquery.Column, alias, required, unqualified);
+                CollectRequiredColumns(subquery.Query, alias, required);
+                break;
+            case WhereExistsPredicate exists:
+                CollectRequiredColumns(exists.Query, alias, required);
+                break;
         }
     }
 
@@ -379,6 +462,11 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         if (expression.Arithmetic is { } arithmetic)
         {
             Collect(arithmetic, alias, required, unqualified);
+        }
+
+        if (expression.Subquery is { } subquery)
+        {
+            CollectRequiredColumns(subquery, alias, required);
         }
     }
 
@@ -422,7 +510,8 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
     private static void Collect(
         ColumnReference? column, string alias, HashSet<string> required, bool unqualified)
     {
-        if (column is not null && (column.Alias == alias || (column.Alias is null && unqualified)))
+        if (column is not null
+            && (string.Equals(column.Alias, alias, StringComparison.OrdinalIgnoreCase) || (column.Alias is null && unqualified)))
         {
             required.Add(column.Name);
         }

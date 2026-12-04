@@ -2,9 +2,13 @@
 
 namespace Core.Tests.Models;
 
+using System.Linq.Expressions;
+using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Interfaces.Dialects;
+using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Rendering.Plans;
 
 /// <summary>Verifies the public plan and renderer boundary.</summary>
@@ -116,6 +120,251 @@ public sealed class QueryPlanTests
             "SELECT \"projection\".\"Id\" FROM (SELECT \"Id\" AS \"Id\" FROM \"plan_rows\") AS \"projection\"");
     }
 
+    /// <summary>Removes repeated AND terms and OR branches without changing operator precedence.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeDeduplicatesPredicatesWithinBranches()
+    {
+        var plan = new SqlQueryBuilder(new SqliteDialect()).CreateSelect()
+            .Select("Id").From("plan_rows")
+            .Where("Id", WhereOperator.Equal, 1)
+            .AndWhere("Id", WhereOperator.Equal, 1)
+            .OrWhere("Id", WhereOperator.Equal, 2)
+            .AndWhere("Id", WhereOperator.Equal, 1)
+            .OrWhere("Id", WhereOperator.Equal, 1)
+            .BuildPlan();
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+
+        var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"plan_rows\" WHERE \"Id\" = @p0 OR \"Id\" = @p1 AND \"Id\" = @p2");
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("1,2,1");
+        await Assert.That(renderer.Render(plan).Parameters.Count).IsEqualTo(5);
+    }
+
+    /// <summary>Deduplicates equivalent nested groups while preserving differently typed parameters.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeComparesGroupsAndParameterTypes()
+    {
+        var factory = new SqlQueryBuilder(new PostgreSqlDialect());
+        var renderer = new SqlQueryRenderer(new PostgreSqlDialect());
+        var optimizer = new QueryPlanOptimizer();
+        var grouped = factory.CreateSelect<PlanRow>().Select([row => row.Id])
+            .Where(row => row.Id > 1 && row.Name == "Ada")
+            .OrWhere(row => row.Id > 1 && row.Name == "Ada")
+            .BuildPlan();
+        var query = renderer.Render(optimizer.Optimize(grouped));
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"plan_rows\" WHERE (\"Id\" > @p0 AND \"Name\" = @p1)");
+        await Assert.That(query.Parameters.Count).IsEqualTo(2);
+
+        var typed = factory.CreateSelect().Select("Id").From("plan_rows")
+            .Where("Id", WhereOperator.Equal, 1)
+            .AndWhere("Id", WhereOperator.Equal, 1L)
+            .BuildPlan();
+        var typedQuery = renderer.Render(optimizer.Optimize(typed));
+        await Assert.That(typedQuery.Parameters.Count).IsEqualTo(2);
+        await Assert.That(typedQuery.Parameters[0].Value.GetType()).IsEqualTo(typeof(int));
+        await Assert.That(typedQuery.Parameters[1].Value.GetType()).IsEqualTo(typeof(long));
+    }
+
+    /// <summary>Checks predicate rewrites preserve UNKNOWN for nullable database values.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizePredicatesPreservesSqlNullSemantics()
+    {
+        var cases = new (Expression<Func<PlanRow, bool>> Predicate, string Operator, string Expected)[]
+        {
+            (row => !(!(row.Optional > 1) && true), ">", "2"),
+            (row => new int?[] { 1 }.Contains(row.Optional), "=", "1"),
+            (row => !new int?[] { 1 }.Contains(row.Optional), "<>", "2"),
+            (row => row.Optional > 1 && row.Optional > 1, ">", "2"),
+            (row => row.Optional > 1 || row.Optional > 1, ">", "2"),
+        };
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var optimizer = new QueryPlanOptimizer();
+        await using var connection = await CreatePlanDatabase();
+
+        foreach (var (predicate, operation, expected) in cases)
+        {
+            var plan = factory.CreateSelect<PlanRow>().Select([row => row.Id])
+                .Where(predicate).OrderBy(row => row.Id).BuildPlan();
+            var original = renderer.Render(plan);
+            var optimized = optimizer.Optimize(plan);
+            var query = renderer.Render(optimized);
+
+            foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+            {
+                var rendered = new SqlQueryRenderer(dialect).Render(optimized);
+                await Assert.That(rendered.Sql.Replace('`', '"')).IsEqualTo(
+                    $"SELECT \"Id\" FROM \"plan_rows\" WHERE \"Optional\" {operation} @p0 ORDER BY \"Id\" ASC");
+                await Assert.That(rendered.Parameters.Count).IsEqualTo(1);
+                await Assert.That(rendered.Parameters[0].Value).IsEqualTo(1);
+            }
+
+            await Assert.That(await ReadIds(connection, original)).IsEqualTo(expected);
+            await Assert.That(await ReadIds(connection, query)).IsEqualTo(expected);
+        }
+    }
+
+    /// <summary>Leaves multi-value membership filters intact.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeKeepsMultiValueMembership()
+    {
+        var plan = new SqlQueryBuilder(new PostgreSqlDialect()).CreateSelect()
+            .Select("Id").From("plan_rows")
+            .Where("Id", WhereOperator.In, new[] { 1, 2 })
+            .BuildPlan();
+        var query = new SqlQueryRenderer(new PostgreSqlDialect()).Render(new QueryPlanOptimizer().Optimize(plan));
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"Id\" FROM \"plan_rows\" WHERE \"Id\" IN (@p0, @p1)");
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("1,2");
+    }
+
+    /// <summary>Retains JOIN keys, filters, and ordering columns while removing unused joined output.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizePrunesJoinedProjectionAndKeepsReferences()
+    {
+        var plan = new SqlQueryBuilder(new SqliteDialect()).CreateSelect<PlanRow>()
+            .Select([row => row.Id])
+            .JoinSubquery<JoinedPlanRow, JoinedPlanRow>(
+                JoinType.Left,
+                subquery => subquery.Select(row => row.Id, row => row.Name, row => row.Filter, row => row.Sort)
+                    .Where(row => row.Id, WhereOperator.GreaterThan, 0),
+                (row, joined) => row.Optional == joined.Id)
+            .Where((JoinedPlanRow joined) => joined.Filter, WhereOperator.Equal, 7)
+            .OrderBy((JoinedPlanRow joined) => joined.Sort)
+            .BuildPlan();
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var original = renderer.Render(plan);
+        var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\" FROM \"plan_rows\" AS \"t0\" LEFT JOIN (SELECT \"Id\", \"Filter\", \"Sort\" FROM \"joined_rows\" WHERE \"Id\" > @p0) AS \"t1\" ON \"t0\".\"Optional\" = \"t1\".\"Id\" WHERE \"t1\".\"Filter\" = @p1 ORDER BY \"t1\".\"Sort\" ASC");
+        await Assert.That(original.Sql.Contains("SELECT \"Id\", \"Name\", \"Filter\", \"Sort\"")).IsTrue();
+        await Assert.That(string.Join(",", query.Parameters.Select(parameter => parameter.Value))).IsEqualTo("0,7");
+        await using var connection = await CreatePlanDatabase();
+        await Assert.That(await ReadIds(connection, original)).IsEqualTo("1,2");
+        await Assert.That(await ReadIds(connection, query)).IsEqualTo("1,2");
+    }
+
+    /// <summary>Keeps derived columns referenced by later joins, GROUP BY, and HAVING.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeRetainsLaterJoinAndGroupingColumns()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var optimizer = new QueryPlanOptimizer();
+        var laterJoin = factory.CreateSelect().SelectColumn("Id", "r")
+            .SelectColumn("optional", "D").From("plan_rows", "r")
+            .JoinSubquery(
+                JoinType.Inner,
+                subquery => subquery.Select("Id", "Optional", "Name", "Unused").From("plan_rows"),
+                "d",
+                "Id",
+                "Id",
+                "r")
+            .Join(JoinType.Left, "joined_rows", "j", "Name", "Name", "d")
+            .BuildPlan();
+        var joined = renderer.Render(optimizer.Optimize(laterJoin));
+        await Assert.That(joined.Sql.Contains("(SELECT \"Id\", \"Optional\", \"Name\" FROM \"plan_rows\") AS \"d\"")).IsTrue();
+
+        var grouped = factory.CreateSelect<PlanRow>().Select(AggregateFunction.Count)
+            .JoinSubquery<JoinedPlanRow, JoinedPlanRow>(
+                JoinType.Left,
+                subquery => subquery.Select(row => row.Id, row => row.Name, row => row.Filter, row => row.Sort),
+                (row, joinedRow) => row.Optional == joinedRow.Id)
+            .GroupBy<JoinedPlanRow>(row => row.Name)
+            .Having((JoinedPlanRow row) => row.Name, WhereOperator.Equal, "First")
+            .BuildPlan();
+        var query = renderer.Render(optimizer.Optimize(grouped));
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT COUNT(*) FROM \"plan_rows\" AS \"t0\" LEFT JOIN (SELECT \"Id\", \"Name\" FROM \"joined_rows\") AS \"t1\" ON \"t0\".\"Optional\" = \"t1\".\"Id\" GROUP BY \"t1\".\"Name\" HAVING \"t1\".\"Name\" = @p0");
+        await using var connection = await CreatePlanDatabase();
+        await Assert.That(await ReadIds(connection, joined)).IsEqualTo(await ReadIds(connection, renderer.Render(laterJoin)));
+        await Assert.That(await ReadIds(connection, query)).IsEqualTo("1");
+    }
+
+    /// <summary>Preserves derived output shape when pruning could change results or invalidate aliases.</summary>
+    /// <param name="shape">The shape that prevents pruning.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments("distinct")]
+    [Arguments("ordered")]
+    [Arguments("union")]
+    [Arguments("wildcard")]
+    public async Task OptimizeKeepsSensitiveJoinedProjections(string shape)
+    {
+        var plan = new SqlQueryBuilder(new SqliteDialect()).CreateSelect()
+            .SelectColumn(shape == "wildcard" ? "*" : "Id", "d")
+            .From("plan_rows", "r")
+            .JoinSubquery(
+                JoinType.Cross,
+                subquery =>
+                {
+                    subquery.SelectColumn("Id", "s", "Id")
+                        .SelectColumn("Name", "s", "Label").From("plan_rows", "s");
+                    switch (shape)
+                    {
+                        case "distinct":
+                            subquery.Distinct();
+                            break;
+                        case "ordered":
+                            subquery.OrderBy("Label").Limit(1);
+                            break;
+                        case "union":
+                            subquery.UnionAll(branch => branch.Select("Id", "Name").From("plan_rows"));
+                            break;
+                    }
+                },
+                "d")
+            .BuildPlan();
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var original = renderer.Render(plan);
+        var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+
+        await Assert.That(query.Sql).IsEqualTo(original.Sql);
+        await using var connection = await CreatePlanDatabase();
+        await Assert.That(await ReadIds(connection, query)).IsEqualTo(await ReadIds(connection, original));
+    }
+
+    /// <summary>Tracks outer columns referenced only by scalar, membership, and EXISTS subqueries.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeRetainsDerivedColumnsUsedBySubqueries()
+    {
+        var plan = new SqlQueryBuilder(new SqliteDialect()).CreateSelect<PlanRow>()
+            .FromSubquery<PlanRow>(subquery => subquery.Select(
+                row => row.Id, row => row.Name, row => row.Optional, row => row.Unused))
+            .Select([row => row.Id])
+            .SelectSubquery<JoinedPlanRow>(
+                subquery => subquery.Select(AggregateFunction.Count),
+                "Matches",
+                (row, joined) => row.Optional == joined.Id)
+            .WhereInSubquery<PlanRow>(row => row.Name, subquery => subquery.Select([row => row.Name]))
+            .WhereExists<JoinedPlanRow>(
+                subquery => subquery.Where(joined => joined.Filter, WhereOperator.Equal, 7),
+                (row, joined) => row.Optional == joined.Id)
+            .OrderBy(row => row.Id)
+            .BuildPlan();
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var original = renderer.Render(plan);
+        var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+
+        await Assert.That(query.Sql.Contains("FROM (SELECT \"Id\", \"Name\", \"Optional\" FROM \"plan_rows\")")).IsTrue();
+        await using var connection = await CreatePlanDatabase();
+        await Assert.That(await ReadIds(connection, original)).IsEqualTo("1,2");
+        await Assert.That(await ReadIds(connection, query)).IsEqualTo("1,2");
+    }
+
     /// <summary>Checks the pipeline composes plan creation, optimization, and rendering.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
@@ -165,11 +414,61 @@ public sealed class QueryPlanTests
             .Throws<NotSupportedException>();
     }
 
+    private static async Task<SqliteConnection> CreatePlanDatabase()
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var setup = connection.CreateCommand();
+        setup.CommandText = """
+            CREATE TABLE plan_rows (Id INTEGER, Name TEXT, Optional INTEGER, Unused INTEGER);
+            INSERT INTO plan_rows VALUES (1, 'Ada', 1, 10), (2, 'Grace', 2, 20), (3, 'Null', NULL, 30);
+            CREATE TABLE joined_rows (Id INTEGER, Name TEXT, Filter INTEGER, Sort INTEGER);
+            INSERT INTO joined_rows VALUES (1, 'First', 7, 1), (2, 'Second', 7, 2);
+            """;
+        await setup.ExecuteNonQueryAsync();
+        return connection;
+    }
+
+    private static async Task<string> ReadIds(SqliteConnection connection, IBuiltQuery query)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = query.Sql;
+        foreach (var parameter in query.Parameters)
+        {
+            command.Parameters.AddWithValue(parameter.Name, parameter.Value);
+        }
+
+        await using var reader = await command.ExecuteReaderAsync();
+        var ids = new List<int>();
+        while (await reader.ReadAsync())
+        {
+            ids.Add(reader.GetInt32(0));
+        }
+
+        return string.Join(",", ids);
+    }
+
     [System.ComponentModel.DataAnnotations.Schema.Table("plan_rows")]
     private sealed class PlanRow
     {
         public int Id { get; set; }
 
         public string Name { get; set; } = string.Empty;
+
+        public int? Optional { get; set; }
+
+        public int Unused { get; set; }
+    }
+
+    [System.ComponentModel.DataAnnotations.Schema.Table("joined_rows")]
+    private sealed class JoinedPlanRow
+    {
+        public int Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public int Filter { get; set; }
+
+        public int Sort { get; set; }
     }
 }

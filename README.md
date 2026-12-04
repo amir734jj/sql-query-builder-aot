@@ -64,14 +64,19 @@ dotnet add package SqlQueryBuilderAot
 Import `SqlQueryBuilderAot` and choose a dialect:
 
 <details open>
-<summary>PostgreSQL quick-start: filter and order users by name</summary>
+<summary>PostgreSQL quick-start: filter users by name and order by ID</summary>
 
 ```csharp
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
+using SqlQueryBuilderAot.Rendering.Plans;
+using System;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq;
 
 var queryBuilder = new SqlQueryBuilder(new PostgreSqlDialect());
 var query = queryBuilder.CreateSelect<User>()
@@ -92,6 +97,15 @@ public class User
     public string Name { get; set; } = "";
 
     public int? DepartmentId { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public bool IsActive { get; set; }
+
+    public int Score { get; set; }
+
+    [NotMapped]
+    public string Hidden { get; set; } = "";
 }
 ```
 
@@ -101,9 +115,11 @@ public class User
   database provider.
 - Completed fluent builders also expose `BuildPlan()` for a resolved,
   dialect-neutral `QueryPlan`. Optimization is optional: the separate
-  `Core.Optimizer` project provides a semantics-preserving optimizer for SELECT
-  plans. Use the expandable examples below if you need direct plan control or a
-  configured pipeline.
+  [Core.Optimizer](Core.Optimizer/Core.Optimizer.csproj) project provides a
+  semantics-preserving optimizer for SELECT plans. Reference that project to use
+  `QueryPlanOptimizer`; it is not included in the `SqlQueryBuilderAot` package.
+  Use the expandable examples below if you need direct plan control or a configured
+  pipeline.
 
 <details>
 <summary>Build a plan and render it directly</summary>
@@ -171,14 +187,31 @@ dictionary-backed implementations unless replaced.
 <details>
 <summary>Optimizer behavior and limits</summary>
 
-The optimizer simplifies constant predicates, removes redundant `OFFSET 0` and
-duplicate `ORDER BY` expressions, and can prune unused plain-column projections
-from eligible derived tables. These transformations also apply within SELECT
-subqueries, CTEs, UNION branches, and JOIN predicates.
+Illustrative SQL fragments; parameter values are inlined for readability:
 
-It is dialect-independent, not cost-based, and conservative: it does not remove
-JOINs, rewrite INSERT/UPDATE/DELETE or schema plans, or prune wildcard,
-DISTINCT, aggregate, arithmetic, or subquery projections.
+| Optimization | Before | After |
+| --- | --- | --- |
+| Constant predicates | `WHERE 1 = 1 AND "Id" = 7` | `WHERE "Id" = 7` |
+| Double negation | `WHERE NOT (NOT ("Id" > 7))` | `WHERE "Id" > 7` |
+| Duplicate AND predicates | `WHERE "Id" = 7 AND "Id" = 7` | `WHERE "Id" = 7` |
+| Duplicate OR branches | `WHERE "Id" = 7 OR "Id" = 7` | `WHERE "Id" = 7` |
+| Single-value IN | `WHERE "Id" IN (7)` | `WHERE "Id" = 7` |
+| Single-value NOT IN | `WHERE "Id" NOT IN (7)` | `WHERE "Id" <> 7` |
+| Zero offset | `LIMIT 10 OFFSET 0` | `LIMIT 10` |
+| Duplicate ordering | `ORDER BY "Id" ASC, "Id" ASC` | `ORDER BY "Id" ASC` |
+| Unused FROM columns* | `FROM (SELECT "Id", "Name" FROM "Users") AS "d"` | `FROM (SELECT "Id" FROM "Users") AS "d"` |
+| Unused JOIN columns* | `JOIN (SELECT "Id", "Name" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` | `JOIN (SELECT "Id" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` |
+
+\* Assumes only `"d"."Id"` is referenced outside the derived table.
+
+- Also applies inside SELECT subqueries, CTEs, UNION branches, and JOIN predicates.
+- Deduplication requires identical simple predicates, including supported parameter
+  types and values. AND/OR precedence and SQL NULL behavior are preserved.
+- Pruning retains every referenced column. Sources with wildcard, DISTINCT,
+  aggregate/computed/JSON/subquery projections, GROUP BY, HAVING, ORDER BY, or UNION
+  are not pruned.
+- SELECT-only and dialect-independent; no cost-based planning, JOIN removal, or
+  write/schema rewrites.
 
 </details>
 
@@ -528,7 +561,12 @@ var uncached = new SqlQueryBuilder(new PostgreSqlDialect(), noCache, new NoCache
 <details>
 <summary>Dependency-injection application setup</summary>
 
+This example also requires the `Microsoft.Extensions.DependencyInjection` package.
+
 ```csharp
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+
 var services = new ServiceCollection();
 services.AddMemoryCache();
 services.AddSingleton<SqlQueryBuilder>(provider =>
@@ -1110,9 +1148,9 @@ Bad:
 ```csharp
 // No SQL generated: these projections fail validation (SQLAOT003).
 queryBuilder.CreateSelect<User>()
-    .Select(user => new { Value = user.Name.Replace("a", "b") });
+    .Select(user => new { Value = user.Name.Replace("a", "b", StringComparison.Ordinal) });
 queryBuilder.CreateSelect<User>()
-    .Select(user => new { Name = user.Name, name = user.DisplayName });
+    .Select(user => new { Name = user.Name, name = user.Name });
 queryBuilder.CreateSelect<User>()
     .Select(user => user.Name);
 ```
@@ -1442,7 +1480,8 @@ Supported JOIN types:
 - `Full`
 - `Cross`
 
-- Non-cross joins require direct-property equality.
+- Non-cross `Join` calls require direct-property equality; `JoinAs` accepts
+  supported typed predicates, including non-equality comparisons and date expressions.
 - Join a model before filtering or grouping its columns.
 
 The following examples use these models:
@@ -2953,7 +2992,7 @@ var addScore = withDefault.Build();
 
 // Typed selectors must reference mapped properties.
 postgres.CreateAlterTable<User>()
-    .DropColumn(user => user.Ignored); // ArgumentException when the property is not mapped
+    .DropColumn(user => user.Hidden); // SQLAOT001; ArgumentException if the analyzer is disabled
 // No SQL generated: the property is not mapped.
 ```
 
@@ -2973,7 +3012,7 @@ postgres.CreateAlterTable<User>()
 Use Npgsql for PostgreSQL or MySqlConnector for MySQL/MariaDB; both work directly or through Dapper.
 
 Built-in dialects and analyzer feature checks share capability definitions in
-[Common](Common/Dialects/BuiltInDialectCapabilities.cs). `RETURNING` diagnostics
+[Core.Common](Core.Common/Dialects/BuiltInDialectCapabilities.cs). `RETURNING` diagnostics
 inspect the dialect's implemented returning interfaces. Unknown or dynamically
 selected dialects remain subject to runtime validation.
 
