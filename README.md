@@ -184,12 +184,7 @@ dictionary-backed implementations unless replaced.
 
 </details>
 
-<details>
-<summary>Optimizer behavior and limits</summary>
-
-Illustrative SQL fragments; parameter values are inlined for readability:
-
-| Optimization | Before | After |
+| Optimization | Before (values inlined) | After (values inlined) |
 | --- | --- | --- |
 | Constant predicates | `WHERE 1 = 1 AND "Id" = 7` | `WHERE "Id" = 7` |
 | Double negation | `WHERE NOT (NOT ("Id" > 7))` | `WHERE "Id" > 7` |
@@ -199,21 +194,8 @@ Illustrative SQL fragments; parameter values are inlined for readability:
 | Single-value NOT IN | `WHERE "Id" NOT IN (7)` | `WHERE "Id" <> 7` |
 | Zero offset | `LIMIT 10 OFFSET 0` | `LIMIT 10` |
 | Duplicate ordering | `ORDER BY "Id" ASC, "Id" ASC` | `ORDER BY "Id" ASC` |
-| Unused FROM columns* | `FROM (SELECT "Id", "Name" FROM "Users") AS "d"` | `FROM (SELECT "Id" FROM "Users") AS "d"` |
-| Unused JOIN columns* | `JOIN (SELECT "Id", "Name" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` | `JOIN (SELECT "Id" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` |
-
-\* Assumes only `"d"."Id"` is referenced outside the derived table.
-
-- Also applies inside SELECT subqueries, CTEs, UNION branches, and JOIN predicates.
-- Deduplication requires identical simple predicates, including supported parameter
-  types and values. AND/OR precedence and SQL NULL behavior are preserved.
-- Pruning retains every referenced column. Sources with wildcard, DISTINCT,
-  aggregate/computed/JSON/subquery projections, GROUP BY, HAVING, ORDER BY, or UNION
-  are not pruned.
-- SELECT-only and dialect-independent; no cost-based planning, JOIN removal, or
-  write/schema rewrites.
-
-</details>
+| Unused FROM columns (only `"d"."Id"` used outside) | `FROM (SELECT "Id", "Name" FROM "Users") AS "d"` | `FROM (SELECT "Id" FROM "Users") AS "d"` |
+| Unused JOIN columns (only `"d"."Id"` used outside) | `JOIN (SELECT "Id", "Name" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` | `JOIN (SELECT "Id" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` |
 
 - Examples reuse `queryBuilder` and `User`; C# factories use PostgreSQL unless another
   dialect is selected explicitly.
