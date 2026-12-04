@@ -10,7 +10,7 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.29</Version>
+        <Version>1.0.30</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
         <PackageReleaseNotes>Included the query plan optimizer in the package.</PackageReleaseNotes>
