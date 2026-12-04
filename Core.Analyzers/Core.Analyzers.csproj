@@ -13,7 +13,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core.Common\Core.Common.csproj" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" PrivateAssets="all" ExcludeAssets="runtime">
+    <!-- Keep the analyzer loadable by older Roslyn hosts, including the .NET 10 SDK. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" ExcludeAssets="runtime">
       <IncludeAssets>compile; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Update="StyleCop.Analyzers" Version="1.4.47-beta" PrivateAssets="all" IncludeAssets="build; analyzers; buildtransitive" />

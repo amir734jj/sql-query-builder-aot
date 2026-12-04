@@ -1018,6 +1018,8 @@ and inline fluent chains; dialect checks also recognize locally initialized fact
 that are never reassigned. Unknown values, mutable retained builders, custom dialect
 capabilities, database versions, and live table/unique-key definitions remain runtime
 checks. Runtime guards are preserved even when compiler validation succeeds.
+`SQLAOT010` also validates inline SELECT builders passed to `SqlQueryPipeline.Build`,
+including expression-bodied callbacks; mutable builders remain runtime-validated.
 `SQLAOT014` does not inspect retained mutable builders or nested condition-group
 callbacks, and does not change the generated SQL.
 `SQLAOT015`–`SQLAOT017` also leave SQL unchanged. They inspect visible fluent
