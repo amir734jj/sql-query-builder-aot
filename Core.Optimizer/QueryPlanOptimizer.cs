@@ -128,6 +128,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
 
         var optimized = new List<WhereTerm>(terms.Length);
         var branch = new List<WhereTerm>();
+        var seen = new List<WherePredicate>();
         var branches = new List<WhereTerm[]>();
         var branchFalse = false;
         var anyBranchTrue = false;
@@ -154,6 +155,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             }
 
             branch.Clear();
+            seen.Clear();
             branchFalse = false;
         }
 
@@ -176,9 +178,9 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 continue;
             }
 
-            if (!branch.Any(term => Equivalent(term.Predicate, predicate)))
+            if (DeduplicateConjunction(predicate, seen) is { } distinct)
             {
-                branch.Add(new WhereTerm(false, predicate));
+                branch.Add(new WhereTerm(false, distinct));
             }
         }
 
@@ -193,6 +195,36 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             : optimized.ToArray();
     }
 
+    private static WherePredicate? DeduplicateConjunction(WherePredicate predicate, List<WherePredicate> seen)
+    {
+        if (predicate is WherePredicateGroup group && group.Terms.All(term => !term.IsOr))
+        {
+            var terms = new List<WhereTerm>(group.Terms.Length);
+            foreach (var term in group.Terms)
+            {
+                if (DeduplicateConjunction(term.Predicate, seen) is { } distinct)
+                {
+                    terms.Add(new WhereTerm(false, distinct));
+                }
+            }
+
+            return terms.Count switch
+            {
+                0 => null,
+                1 => terms[0].Predicate,
+                _ => group with { Terms = terms.ToArray() },
+            };
+        }
+
+        if (seen.Any(previous => Equivalent(previous, predicate)))
+        {
+            return null;
+        }
+
+        seen.Add(predicate);
+        return predicate;
+    }
+
     private static bool EquivalentTerms(IReadOnlyList<WhereTerm> left, IReadOnlyList<WhereTerm> right)
     {
         return left.Count == right.Count
@@ -205,26 +237,68 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         return (left, right) switch
         {
             (WhereCondition first, WhereCondition second) =>
-                first.Expression is { Arithmetic: null, Subquery: null }
-                && first.Expression == second.Expression
+                EquivalentExpression(first.Expression, second.Expression)
                 && first.Operator == second.Operator
                 && first.Keyword == second.Keyword
                 && first.Values.Length == second.Values.Length
                 && first.Values.Select((value, index) => EquivalentValue(value, second.Values[index])).All(equal => equal),
             (WhereColumnsPredicate first, WhereColumnsPredicate second) => first == second,
+            (WhereExpressionComparison first, WhereExpressionComparison second) =>
+                first.Keyword == second.Keyword
+                && EquivalentArithmetic(first.Left, second.Left)
+                && EquivalentArithmetic(first.Right, second.Right),
             (WhereNegatedPredicate first, WhereNegatedPredicate second) => Equivalent(first.Predicate, second.Predicate),
             (WherePredicateGroup first, WherePredicateGroup second) => EquivalentTerms(first.Terms, second.Terms),
             _ => false,
         };
     }
 
-    private static bool EquivalentValue(object left, object right)
+    private static bool EquivalentExpression(SqlExpression left, SqlExpression right)
+    {
+        if (left.Subquery is not null || right.Subquery is not null)
+        {
+            return false;
+        }
+
+        return left with { Arithmetic = null } == right with { Arithmetic = null }
+            && EquivalentArithmetic(left.Arithmetic, right.Arithmetic);
+    }
+
+    private static bool EquivalentArithmetic(ArithmeticExpression? left, ArithmeticExpression? right)
     {
         return (left, right) switch
         {
+            (null, null) => true,
+            (ArithmeticColumn first, ArithmeticColumn second) => first == second,
+            (ArithmeticValue first, ArithmeticValue second) => EquivalentValue(first.Value, second.Value),
+            (ArithmeticUnary first, ArithmeticUnary second) =>
+                first.Operator == second.Operator && EquivalentArithmetic(first.Operand, second.Operand),
+            (ArithmeticBinary first, ArithmeticBinary second) =>
+                first.Operator == second.Operator && EquivalentArithmetic(first.Left, second.Left)
+                && EquivalentArithmetic(first.Right, second.Right),
+            (ArithmeticCast first, ArithmeticCast second) =>
+                first.Type == second.Type && EquivalentArithmetic(first.Operand, second.Operand),
+            (ArithmeticCoalesce first, ArithmeticCoalesce second) =>
+                EquivalentArithmetic(first.Left, second.Left) && EquivalentArithmetic(first.Right, second.Right),
+            (ArithmeticConditional first, ArithmeticConditional second) =>
+                EquivalentArithmetic(first.Test, second.Test) && EquivalentArithmetic(first.IfTrue, second.IfTrue)
+                && EquivalentArithmetic(first.IfFalse, second.IfFalse),
+            (ArithmeticFunction first, ArithmeticFunction second) =>
+                first.Name == second.Name && first.Arguments.Length == second.Arguments.Length
+                && first.Arguments.Select((argument, index) => EquivalentArithmetic(argument, second.Arguments[index]))
+                    .All(equal => equal),
+            _ => false,
+        };
+    }
+
+    private static bool EquivalentValue(object? left, object? right)
+    {
+        return (left, right) switch
+        {
+            (null, null) => true,
             (DateTime first, DateTime second) => first.Ticks == second.Ticks && first.Kind == second.Kind,
             (DateTimeOffset first, DateTimeOffset second) => first.EqualsExact(second),
-            _ => left.GetType() == right.GetType()
+            _ => left is not null && right is not null && left.GetType() == right.GetType()
                 && left is string or bool or char or byte or sbyte or short or ushort
                     or int or uint or long or ulong or float or double or decimal or Guid or TimeSpan
                 && left.Equals(right),

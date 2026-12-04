@@ -116,7 +116,9 @@ public class User
 - Completed fluent builders also expose `BuildPlan()` for a resolved,
   dialect-neutral `QueryPlan`. Optimization is optional: the
   `SqlQueryBuilderAot` package includes `QueryPlanOptimizer`, a
-  semantics-preserving optimizer for SELECT plans.
+  semantics-preserving optimizer for SELECT plans. It removes equivalent
+  predicates within AND branches, including repeated scalar expressions,
+  without inferring string matches from equality.
   Use the expandable examples below if you need direct plan control or a configured
   pipeline.
 
