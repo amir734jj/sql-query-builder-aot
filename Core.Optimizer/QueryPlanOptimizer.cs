@@ -293,12 +293,6 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             return true;
         }
 
-        if (operation == WhereOperator.In)
-        {
-            result = values.Any(candidate => Equals(value, candidate));
-            return true;
-        }
-
         if (operation == WhereOperator.Between && values.Length == 2)
         {
             if (!TryCompare(value, ">=", values[0], out var lower)
@@ -327,37 +321,26 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
     private static bool TryCompare(object? left, string operation, object? right, out bool result)
     {
         result = false;
-        if (operation is "=" or "<>")
-        {
-            var equal = Equals(left, right);
-            result = operation == "=" ? equal : !equal;
-            return true;
-        }
-
-        if (left is null || right is null
+        if (left is not (byte or sbyte or short or ushort or int or uint or long)
+            || right is null
             || left.GetType() != right.GetType()
             || left is not IComparable comparable)
         {
             return false;
         }
 
-        try
+        var comparison = comparable.CompareTo(right);
+        result = operation switch
         {
-            var comparison = comparable.CompareTo(right);
-            result = operation switch
-            {
-                ">" => comparison > 0,
-                ">=" => comparison >= 0,
-                "<" => comparison < 0,
-                "<=" => comparison <= 0,
-                _ => false,
-            };
-            return operation is ">" or ">=" or "<" or "<=";
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
+            "=" => comparison == 0,
+            "<>" => comparison != 0,
+            ">" => comparison > 0,
+            ">=" => comparison >= 0,
+            "<" => comparison < 0,
+            "<=" => comparison <= 0,
+            _ => false,
+        };
+        return operation is "=" or "<>" or ">" or ">=" or "<" or "<=";
     }
 
     private static void CollectRequiredColumns(QueryState query, string? sourceAlias, HashSet<string> required)

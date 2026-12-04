@@ -211,6 +211,109 @@ public sealed class QueryPlanTests
         }
     }
 
+    /// <summary>Preserves UNKNOWN when a captured NULL is compared or negated.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizePreservesCapturedNullComparisons()
+    {
+        int? missing = null;
+        var present = 1;
+        var cases = new Expression<Func<PlanRow, bool>>[]
+        {
+            row => missing != present,
+            row => !(missing == present),
+        };
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        await using var connection = await CreatePlanDatabase();
+
+        foreach (var predicate in cases)
+        {
+            var plan = factory.CreateSelect<PlanRow>().Select([row => row.Id]).Where(predicate).BuildPlan();
+            var original = renderer.Render(plan);
+            var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+
+            await Assert.That(query.Sql).IsEqualTo(original.Sql);
+            await Assert.That(await ReadIds(connection, original)).IsEqualTo(string.Empty);
+            await Assert.That(await ReadIds(connection, query)).IsEqualTo(string.Empty);
+        }
+    }
+
+    /// <summary>Leaves provider-dependent parameter comparisons to the database.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizePreservesProviderDependentConstantComparisons()
+    {
+        var first = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+        var second = first.ToOffset(TimeSpan.FromHours(2));
+        var lower = 9007199254740992m;
+        var upper = 9007199254740993m;
+        var integer = 1;
+        var widerInteger = 1L;
+        var name = "Ada";
+        var otherName = "ada";
+        var cases = new (Expression<Func<PlanRow, bool>> Predicate, string Expected)[]
+        {
+            (row => first == second, string.Empty),
+            (row => first != second, "1,2,3"),
+            (row => first >= second, string.Empty),
+            (row => lower == upper, "1,2,3"),
+            (row => (object)integer == (object)widerInteger, "1,2,3"),
+            (row => name == otherName, string.Empty),
+        };
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        await using var connection = await CreatePlanDatabase();
+
+        foreach (var (predicate, expected) in cases)
+        {
+            var plan = factory.CreateSelect<PlanRow>().Select([row => row.Id])
+                .Where(predicate).OrderBy(row => row.Id).BuildPlan();
+            var optimized = new QueryPlanOptimizer().Optimize(plan);
+
+            foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })
+            {
+                var renderer = new SqlQueryRenderer(dialect);
+                await Assert.That(renderer.Render(optimized).Sql).IsEqualTo(renderer.Render(plan).Sql);
+            }
+
+            var sqliteRenderer = new SqlQueryRenderer(new SqliteDialect());
+            await Assert.That(await ReadIds(connection, sqliteRenderer.Render(plan))).IsEqualTo(expected);
+            await Assert.That(await ReadIds(connection, sqliteRenderer.Render(optimized))).IsEqualTo(expected);
+        }
+    }
+
+    /// <summary>Still folds same-type integer comparisons with portable SQL semantics.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeFoldsPortableIntegerComparisons()
+    {
+        var value = 7;
+        var equal = 7;
+        var lower = 6;
+        var cases = new (Expression<Func<PlanRow, bool>> Predicate, bool Expected)[]
+        {
+            (row => value == equal, true),
+            (row => value != equal, false),
+            (row => value > lower, true),
+            (row => value < lower, false),
+        };
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        await using var connection = await CreatePlanDatabase();
+
+        foreach (var (predicate, expected) in cases)
+        {
+            var plan = factory.CreateSelect<PlanRow>().Select([row => row.Id])
+                .Where(predicate).OrderBy(row => row.Id).BuildPlan();
+            var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+
+            await Assert.That(query.Sql).IsEqualTo(
+                $"SELECT \"Id\" FROM \"plan_rows\"{(expected ? string.Empty : " WHERE 1 = 0")} ORDER BY \"Id\" ASC");
+            await Assert.That(await ReadIds(connection, query)).IsEqualTo(
+                await ReadIds(connection, renderer.Render(plan)));
+        }
+    }
+
     /// <summary>Leaves multi-value membership filters intact.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
