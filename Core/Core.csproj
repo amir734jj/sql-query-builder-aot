@@ -10,10 +10,10 @@
         <RootNamespace>SqlQueryBuilderAot</RootNamespace>
         <AssemblyName>SqlQueryBuilderAot</AssemblyName>
         <PackageId>SqlQueryBuilderAot</PackageId>
-        <Version>1.0.27</Version>
+        <Version>1.0.28</Version>
         <Authors>Amir Hesamian</Authors>
         <Description>A SQL query builder for AOT (Ahead-of-Time) compilation.</Description>
-        <PackageReleaseNotes>Added for optimizations.</PackageReleaseNotes>
+        <PackageReleaseNotes>Added more optimizations.</PackageReleaseNotes>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageTags>sql;query;builder;aot</PackageTags>
