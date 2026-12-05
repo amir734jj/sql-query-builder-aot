@@ -23,6 +23,7 @@ internal sealed record ArithmeticFunction(string Name, ArithmeticExpression[] Ar
         "STR_CONTAINS" => ArithmeticFunctionKind.StringContains,
         "STR_STARTS_WITH" => ArithmeticFunctionKind.StringStartsWith,
         "STR_ENDS_WITH" => ArithmeticFunctionKind.StringEndsWith,
+        "STR_REPLACE" => ArithmeticFunctionKind.StringReplace,
         "NUM_FLOOR" => ArithmeticFunctionKind.Floor,
         "NUM_CEILING" => ArithmeticFunctionKind.Ceiling,
         "NUM_TRUNCATE" => ArithmeticFunctionKind.Truncate,

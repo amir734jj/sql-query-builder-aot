@@ -465,6 +465,29 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
     }
 
+    /// <summary>Checks complete inline pipeline SELECTs without guessing about mutable builders.</summary>
+    /// <param name="query">The pipeline invocation.</param>
+    /// <param name="expectedId">The expected diagnostic identifier.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("new SqlQueryPipeline(new SqliteDialect()).Build(b => b.CreateSelect<User>().Where(x => x.Name == \"Ada\"))", "SQLAOT010")]
+    [Arguments("new SqlQueryPipeline(new SqliteDialect()).Build(b => { return b.CreateSelect<User>().Where(x => x.Name == \"Ada\"); })", "SQLAOT010")]
+    [Arguments("new SqlQueryPipeline(new SqliteDialect()).Build(q.CreateSelect<User>().Where(x => x.Name == \"Ada\"))", "SQLAOT010")]
+    [Arguments("new SqlQueryPipeline(new SqliteDialect()).Build(b => b.CreateSelect<User>().Select(\"*\").Where(x => x.Name == \"Ada\"))", "")]
+    [Arguments("new SqlQueryPipeline(new SqliteDialect()).Build(b => b.CreateSelect<User>().SelectAs<User>(\"t0\", x => x.Id))", "")]
+    [Arguments("new SqlQueryPipeline(new SqliteDialect()).Build(b => { var query = b.CreateSelect<User>(); query.Select(\"*\"); return query.Where(x => x.Name == \"Ada\"); })", "")]
+    [Arguments("var query = q.CreateSelect<User>(); query.Select(\"*\"); new SqlQueryPipeline(new SqliteDialect()).Build(query)", "")]
+    public async Task PipelineValidatesInlineSelectShapes(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+        if (expectedId.Length != 0)
+        {
+            await Assert.That(diagnostics.Single().GetMessage()).IsEqualTo("SELECT requires at least one column");
+            await Assert.That(diagnostics.Single().Severity).IsEqualTo(DiagnosticSeverity.Error);
+        }
+    }
+
     /// <summary>Rejects native dialect combinations without guessing an unknown database.</summary>
     /// <param name="database">The known dialect.</param>
     /// <param name="query">The fluent query following its factory.</param>
@@ -926,6 +949,7 @@ public sealed class QueryAnalyzerTests
             using SqlQueryBuilderAot.Interfaces.Dialects.Returning;
             using SqlQueryBuilderAot.Interfaces.Dialects.Syntax;
             using SqlQueryBuilderAot.Interfaces.Output;
+            using SqlQueryBuilderAot.Rendering.Plans;
 
             public sealed class User
             {

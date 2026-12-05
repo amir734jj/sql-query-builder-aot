@@ -17,6 +17,9 @@ internal enum ArithmeticFunctionKind
     /// <summary>A string suffix predicate.</summary>
     StringEndsWith,
 
+    /// <summary>A string replacement function.</summary>
+    StringReplace,
+
     /// <summary>The floor function.</summary>
     Floor,
 

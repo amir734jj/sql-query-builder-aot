@@ -5,10 +5,13 @@ namespace Core.Tests.Models;
 using System.Linq.Expressions;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
+using SqlQueryBuilderAot.Caching.Metadata;
+using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Dialects;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Interfaces.Plans;
 using SqlQueryBuilderAot.Rendering.Plans;
 
 /// <summary>Verifies the public plan and renderer boundary.</summary>
@@ -171,6 +174,33 @@ public sealed class QueryPlanTests
         await Assert.That(typedQuery.Parameters[1].Value.GetType()).IsEqualTo(typeof(long));
     }
 
+    /// <summary>Removes repeated string predicates across nested AND groups in a joined pipeline.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeDeduplicatesNestedStringPredicates()
+    {
+        var pipeline = new SqlQueryPipeline(new SqliteDialect())
+            .SetOptimizers(new QueryPlanOptimizer())
+            .SetQueryCache(new DictionaryQueryCache())
+            .SetMetadataCache(new DictionaryMetadataCache());
+        static IQueryPlanBuilder Configure(SqlQueryBuilder builder) => builder.CreateSelect<PlanRow>()
+            .Select("*")
+            .Where(row => row.Name == "Ada")
+            .AndWhere(row => row.Name.EndsWith("da") && row.Name.StartsWith("A") && row.Name.StartsWith("A"))
+            .JoinAs<PlanRow, PlanRow>(JoinType.Left, "t0", "other", (row, other) => row.Name == other.Name);
+        var plan = Configure(new SqlQueryBuilder()).BuildPlan();
+        var original = new SqlQueryRenderer(new SqliteDialect()).Render(plan);
+        var optimized = pipeline.Build(Configure);
+
+        await Assert.That(original.Sql.Split("substr(\"t0\".\"Name\", 1", StringSplitOptions.None).Length - 1).IsEqualTo(2);
+        await Assert.That(optimized.Sql.Split("substr(\"t0\".\"Name\", 1", StringSplitOptions.None).Length - 1).IsEqualTo(1);
+        await Assert.That(optimized.Sql.Contains("LEFT JOIN", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(optimized.Parameters.Count).IsLessThan(original.Parameters.Count);
+        await using var connection = await CreatePlanDatabase();
+        await Assert.That(await ReadIds(connection, optimized)).IsEqualTo("1");
+        await Assert.That(await ReadIds(connection, original)).IsEqualTo(await ReadIds(connection, optimized));
+    }
+
     /// <summary>Deduplicates supported arithmetic and function predicates while retaining unsafe expressions.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
@@ -187,7 +217,7 @@ public sealed class QueryPlanTests
             (row => row.Name.StartsWith("A") && row.Name.StartsWith("A"), 2, 2, "1"),
             (row => row.Name.EndsWith("e") && row.Name.EndsWith("e"), 3, 2, "2"),
             (row => row.Name.StartsWith("A") && row.Name.EndsWith("A"), 5, 4, string.Empty),
-            (row => row.Name.Replace("a", "x").Contains("x") && row.Name.Replace("a", "x").Contains("x"), 6, 6, "1,2"),
+            (row => row.Name.Replace("a", "x").Contains("x") && row.Name.Replace("a", "x").Contains("x"), 3, 3, "1,2"),
             (row => Math.Floor(row.Real) > 1 && Math.Floor(row.Real) > 1, 1, 1, "2,3"),
             (row => Math.Ceiling(row.Real) > 1 && Math.Ceiling(row.Real) > 1, 1, 1, "1,2,3"),
             (row => Math.Truncate(row.Real) > 1 && Math.Truncate(row.Real) > 1, 1, 1, "2,3"),
@@ -251,6 +281,101 @@ public sealed class QueryPlanTests
         await Assert.That(distinctQuery.Parameters.Count).IsEqualTo(6);
         await Assert.That(await ReadIds(connection, distinctQuery)).IsEqualTo(
             await ReadIds(connection, renderer.Render(distinct)));
+    }
+
+    /// <summary>Compares arithmetic and function expressions structurally when removing duplicates.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeDeduplicatesEquivalentScalarExpressions()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var optimizer = new QueryPlanOptimizer();
+        var cases = new Expression<Func<PlanRow, bool>>[]
+        {
+            row => row.Name.Replace("a", "b") == "Adb" && row.Name.Replace("a", "b") == "Adb",
+            row => row.Name.Replace("a", "b").StartsWith("A") && row.Name.Replace("a", "b").StartsWith("A"),
+            row => row.Id + 1 > 2 && row.Id + 1 > 2,
+            row => row.Id + 1 < row.Unused + 1 && row.Id + 1 < row.Unused + 1,
+        };
+        await using var connection = await CreatePlanDatabase();
+        foreach (var predicate in cases)
+        {
+            var plan = factory.CreateSelect<PlanRow>().Select([row => row.Id])
+                .Where(predicate).OrderBy(row => row.Id).BuildPlan();
+            var original = renderer.Render(plan);
+            var optimized = renderer.Render(optimizer.Optimize(plan));
+
+            await Assert.That(optimized.Parameters.Count).IsLessThan(original.Parameters.Count);
+            await Assert.That(await ReadIds(connection, optimized)).IsEqualTo(await ReadIds(connection, original));
+        }
+    }
+
+    /// <summary>Preserves distinct string predicates and OR branch boundaries.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeKeepsDistinctStringPredicatesAndOrBranches()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var optimizer = new QueryPlanOptimizer();
+        var cases = new Expression<Func<PlanRow, bool>>[]
+        {
+            row => row.Name.StartsWith("A") && row.Name.StartsWith("G"),
+            row => row.Name.StartsWith("A") && row.Name.EndsWith("A"),
+            row => row.Name.Replace("a", "b") == "Adb" && row.Name.Replace("a", "c") == "Adb",
+            row => row.Name.Replace("a", "b").StartsWith("A") && row.Name.Replace("a", "c").StartsWith("A"),
+            row => row.Id + 1 > 2 && row.Id + 2 > 2,
+            row => (row.Name.StartsWith("A") || row.Id == 2) && row.Name.StartsWith("A"),
+            row => row.Name.StartsWith("A") || (row.Name.StartsWith("A") && row.Name.EndsWith("a")),
+        };
+        await using var connection = await CreatePlanDatabase();
+        foreach (var predicate in cases)
+        {
+            var plan = factory.CreateSelect<PlanRow>().Select([row => row.Id])
+                .Where(predicate).OrderBy(row => row.Id).BuildPlan();
+            var original = renderer.Render(plan);
+            var optimized = renderer.Render(optimizer.Optimize(plan));
+
+            await Assert.That(optimized.Sql).IsEqualTo(original.Sql);
+            await Assert.That(await ReadIds(connection, optimized)).IsEqualTo(await ReadIds(connection, original));
+        }
+
+        var joined = factory.CreateSelect<PlanRow>()
+            .JoinAs<PlanRow, PlanRow>(JoinType.Left, "t0", "other", (row, other) => row.Id == other.Id)
+            .Where(pair => pair.Left.Name.StartsWith("A") && pair.Right.Name.StartsWith("A"))
+            .SelectAs<PlanRow>("t0", row => row.Id)
+            .BuildPlan();
+        var originalJoin = renderer.Render(joined);
+        var optimizedJoin = renderer.Render(optimizer.Optimize(joined));
+        await Assert.That(optimizedJoin.Sql).IsEqualTo(originalJoin.Sql);
+        await Assert.That(await ReadIds(connection, optimizedJoin)).IsEqualTo(await ReadIds(connection, originalJoin));
+    }
+
+    /// <summary>Does not infer string function results from equality with a different collation.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeKeepsStringPredicateImpliedByEquality()
+    {
+        var plan = new SqlQueryBuilder(new SqliteDialect()).CreateSelect<PlanRow>()
+            .Select([row => row.Id])
+            .Where(row => row.Name == "Ada" && row.Name.StartsWith("A"))
+            .BuildPlan();
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var original = renderer.Render(plan);
+        var optimized = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var setup = connection.CreateCommand();
+        setup.CommandText = """
+            CREATE TABLE plan_rows (Id INTEGER, Name TEXT COLLATE NOCASE);
+            INSERT INTO plan_rows VALUES (1, 'Ada'), (2, 'ada');
+            """;
+        await setup.ExecuteNonQueryAsync();
+
+        await Assert.That(optimized.Sql).IsEqualTo(original.Sql);
+        await Assert.That(await ReadIds(connection, optimized)).IsEqualTo("1");
+        await Assert.That(await ReadIds(connection, original)).IsEqualTo(await ReadIds(connection, optimized));
     }
 
     /// <summary>Checks predicate rewrites preserve UNKNOWN for nullable database values.</summary>

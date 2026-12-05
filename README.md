@@ -116,7 +116,9 @@ public class User
 - Completed fluent builders also expose `BuildPlan()` for a resolved,
   dialect-neutral `QueryPlan`. Optimization is optional: the
   `SqlQueryBuilderAot` package includes `QueryPlanOptimizer`, a
-  semantics-preserving optimizer for SELECT, UPDATE, and DELETE plans.
+  semantics-preserving optimizer for SELECT, UPDATE, and DELETE plans. It removes equivalent
+  predicates within AND branches, including repeated scalar expressions,
+  without inferring string matches from equality.
   Use the expandable examples below if you need direct plan control or a configured
   pipeline.
 
@@ -209,7 +211,7 @@ Constant comparison folding is limited to matching integer parameter types that
 fit in a signed 64-bit integer; other comparisons remain in SQL. Duplicate
 membership values are removed only when their types and representations match.
 Arithmetic deduplication handles matching `+`, `-`, `*`, `COALESCE`, string
-contains/starts-with/ends-with, floor, ceiling, and truncate expressions;
+contains/starts-with/ends-with/replace, floor, ceiling, and truncate expressions;
 division and other functions are left unchanged. Projection pruning applies only
 to eligible derived queries without shape-sensitive features such as `DISTINCT`,
 grouping, ordering, or unions.
@@ -613,26 +615,26 @@ The metadata cache is required and can be shared across query builders. See
 <summary>Benchmark results and charts</summary>
 
 <!-- benchmark-results:start -->
-Results for [commit `095ce86f821c`](https://github.com/amir734jj/sql-query-builder-aot/commit/095ce86f821cd486fb2287bc1d321f34a82607c0):
-AMD EPYC 9V74, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon), .NET 11.0.0 (11.0.0, 11.0.26.53018),
+Results for [commit `68b0bbbd0dfb`](https://github.com/amir734jj/sql-query-builder-aot/commit/68b0bbbd0dfbca82ca97b598bed1ec6efa6e921f):
+AMD EPYC 9V45, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon), .NET 11.0.0 (11.0.0, 11.0.26.53018),
 SDK 11.0.100, BenchmarkDotNet 0.16.0-preview.2.
 One launch, 5 warmups, 30 measurements; mean time and managed allocation per operation.
 
 | Library | Simple SELECT | Correlated EXISTS |
 | --- | --: | --: |
-| This library, no SQL cache | 2.32 us / 5.13 KB | 5.58 us / 11.51 KB |
-| This library, memory cache hit | 2.66 us / 5.91 KB | 5.99 us / 11.62 KB |
-| SqlKata | 4.84 us / 13.72 KB | 22.50 us / 58.06 KB |
-| Dapper.SqlBuilder | 0.21 us / 1.04 KB | 0.30 us / 1.87 KB |
-| EF Core SQLite | 9.81 us / 7.95 KB | 24.05 us / 16.57 KB |
+| This library, no SQL cache | 1.80 us / 5.13 KB | 4.19 us / 11.62 KB |
+| This library, memory cache hit | 2.04 us / 5.91 KB | 4.45 us / 11.52 KB |
+| SqlKata | 3.53 us / 13.72 KB | 17.11 us / 58.06 KB |
+| Dapper.SqlBuilder | 0.15 us / 1.04 KB | 0.23 us / 1.87 KB |
+| EF Core SQLite | 6.73 us / 7.95 KB | 15.15 us / 16.92 KB |
 
 ```mermaid
 %%{init: {'xyChart': {'height': 300}}}%%
 xychart-beta vertical
     title "Simple SELECT - time"
     x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Mean time (us)" 0 --> 10
-    bar [2.31937822512923, 2.66305181808472, 4.84098293725375, 0.208108134763581, 9.80827300044468]
+    y-axis "Mean time (us)" 0 --> 7
+    bar [1.79587332210541, 2.0395376256307, 3.53435300892797, 0.151017728386254, 6.73281227032892]
 ```
 
 ```mermaid
@@ -649,8 +651,8 @@ xychart-beta vertical
 xychart-beta vertical
     title "Correlated EXISTS - time"
     x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
-    y-axis "Mean time (us)" 0 --> 25
-    bar [5.57942714743779, 5.98844560004925, 22.4979110921224, 0.300116208846752, 24.0476889765813]
+    y-axis "Mean time (us)" 0 --> 18
+    bar [4.18676759883336, 4.44710306996313, 17.1098492930094, 0.228855838397454, 15.1539732087234]
 ```
 
 ```mermaid
@@ -659,7 +661,7 @@ xychart-beta vertical
     title "Correlated EXISTS - allocation"
     x-axis ["AOT uncached", "AOT cached", "SqlKata", "Dapper", "EF Core"]
     y-axis "Managed allocation (KB/op)" 0 --> 59
-    bar [11.5078125, 11.625, 58.0576171875, 1.8671875, 16.5712890625]
+    bar [11.6171875, 11.515625, 58.0576171875, 1.8671875, 16.9228515625]
 ```
 <!-- benchmark-results:end -->
 
@@ -1034,6 +1036,8 @@ and inline fluent chains; dialect checks also recognize locally initialized fact
 that are never reassigned. Unknown values, mutable retained builders, custom dialect
 capabilities, database versions, and live table/unique-key definitions remain runtime
 checks. Runtime guards are preserved even when compiler validation succeeds.
+`SQLAOT010` also validates inline SELECT builders passed to `SqlQueryPipeline.Build`,
+including expression-bodied callbacks; mutable builders remain runtime-validated.
 `SQLAOT014` does not inspect retained mutable builders or nested condition-group
 callbacks, and does not change the generated SQL.
 `SQLAOT015`–`SQLAOT017` also leave SQL unchanged. They inspect visible fluent

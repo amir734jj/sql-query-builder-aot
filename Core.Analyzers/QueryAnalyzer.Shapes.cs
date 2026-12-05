@@ -297,6 +297,40 @@ public sealed partial class QueryAnalyzer
         }
     }
 
+    private static void AnalyzePipelineBuild(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
+    {
+        var configure = Argument(invocation, "configure")?.Syntax as ArgumentSyntax;
+        var expression = configure?.Expression is LambdaExpressionSyntax lambda
+            ? lambda.Body switch
+            {
+                ExpressionSyntax body => body,
+                BlockSyntax body when body.Statements.Count == 1
+                    && body.Statements[0] is ReturnStatementSyntax { Expression: { } returned } => returned,
+                _ => null,
+            }
+            : null;
+        var value = expression is null
+            ? Argument(invocation, "builder")?.Value
+            : context.SemanticModel.GetOperation(expression, context.CancellationToken);
+        if (value is null || Unwrap(value) is not IInvocationOperation builder)
+        {
+            return;
+        }
+
+        var calls = BuilderCalls(builder).ToArray();
+        if (calls.Length == 0 || !IsFactoryMethod(calls[calls.Length - 1].TargetMethod)
+            || calls[calls.Length - 1].TargetMethod.Name != "CreateSelect")
+        {
+            return;
+        }
+
+        var error = ValidateCompleteShape(context, builder, calls, calls[calls.Length - 1], KnownDialect(context, builder));
+        if (error is not null)
+        {
+            Report(context, Shape, builder.Syntax.GetLocation(), error);
+        }
+    }
+
     private static bool TryInsertedColumns(IEnumerable<IInvocationOperation> calls, out string[] columns)
     {
         var names = new List<string>();
@@ -361,7 +395,7 @@ public sealed partial class QueryAnalyzer
                 return "OFFSET requires LIMIT";
             }
 
-            var selections = calls.Where(call => call.TargetMethod.Name is "Select" or "SelectColumn" or "SelectSubquery" or "SelectJsonText").ToArray();
+            var selections = calls.Where(call => call.TargetMethod.Name is "Select" or "SelectAs" or "SelectColumn" or "SelectSubquery" or "SelectJsonText").ToArray();
             if (selections.Length == 0)
             {
                 return "SELECT requires at least one column";

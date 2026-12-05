@@ -79,8 +79,19 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {
         var syntax = (InvocationExpressionSyntax)context.Node;
-        if (context.SemanticModel.GetOperation(syntax, context.CancellationToken) is not IInvocationOperation invocation
-            || (!IsBuilderMethod(invocation.TargetMethod) && !IsFactoryMethod(invocation.TargetMethod)))
+        if (context.SemanticModel.GetOperation(syntax, context.CancellationToken) is not IInvocationOperation invocation)
+        {
+            return;
+        }
+
+        if (invocation.TargetMethod is { Name: "Build", ContainingAssembly.Name: "SqlQueryBuilderAot" }
+            && invocation.TargetMethod.ContainingType.ToDisplayString() == "SqlQueryBuilderAot.Rendering.Plans.SqlQueryPipeline")
+        {
+            AnalyzePipelineBuild(context, invocation);
+            return;
+        }
+
+        if (!IsBuilderMethod(invocation.TargetMethod) && !IsFactoryMethod(invocation.TargetMethod))
         {
             return;
         }

@@ -137,6 +137,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
 
         var optimized = new List<WhereTerm>(terms.Length);
         var branch = new List<WhereTerm>();
+        var seen = new List<WherePredicate>();
         var branches = new List<WhereTerm[]>();
         var branchFalse = false;
         var anyBranchTrue = false;
@@ -163,6 +164,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             }
 
             branch.Clear();
+            seen.Clear();
             branchFalse = false;
         }
 
@@ -185,9 +187,9 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 continue;
             }
 
-            if (!branch.Any(term => Equivalent(term.Predicate, predicate)))
+            if (DeduplicateConjunction(predicate, seen) is { } distinct)
             {
-                branch.Add(new WhereTerm(false, predicate));
+                branch.Add(new WhereTerm(false, distinct));
             }
         }
 
@@ -200,6 +202,36 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         return optimized.Count == 0
             ? [new WhereTerm(false, new WhereBooleanPredicate(false))]
             : optimized.ToArray();
+    }
+
+    private static WherePredicate? DeduplicateConjunction(WherePredicate predicate, List<WherePredicate> seen)
+    {
+        if (predicate is WherePredicateGroup group && group.Terms.All(term => !term.IsOr))
+        {
+            var terms = new List<WhereTerm>(group.Terms.Length);
+            foreach (var term in group.Terms)
+            {
+                if (DeduplicateConjunction(term.Predicate, seen) is { } distinct)
+                {
+                    terms.Add(new WhereTerm(false, distinct));
+                }
+            }
+
+            return terms.Count switch
+            {
+                0 => null,
+                1 => terms[0].Predicate,
+                _ => group with { Terms = terms.ToArray() },
+            };
+        }
+
+        if (seen.Any(previous => Equivalent(previous, predicate)))
+        {
+            return null;
+        }
+
+        seen.Add(predicate);
+        return predicate;
     }
 
     private static bool EquivalentTerms(IReadOnlyList<WhereTerm> left, IReadOnlyList<WhereTerm> right)
@@ -267,24 +299,17 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             return false;
         }
 
-        if (left.Arithmetic is null || right.Arithmetic is null)
-        {
-            return left.Arithmetic is null && right.Arithmetic is null && left == right;
-        }
-
         return left with { Arithmetic = null } == right with { Arithmetic = null }
             && EquivalentArithmetic(left.Arithmetic, right.Arithmetic);
     }
 
-    private static bool EquivalentArithmetic(ArithmeticExpression left, ArithmeticExpression right)
+    private static bool EquivalentArithmetic(ArithmeticExpression? left, ArithmeticExpression? right)
     {
         return (left, right) switch
         {
+            (null, null) => true,
             (ArithmeticColumn first, ArithmeticColumn second) => first.Column == second.Column,
-            (ArithmeticValue first, ArithmeticValue second) =>
-                first.Value is null
-                    ? second.Value is null
-                    : second.Value is not null && EquivalentValue(first.Value, second.Value),
+            (ArithmeticValue first, ArithmeticValue second) => EquivalentValue(first.Value, second.Value),
             (ArithmeticBinary first, ArithmeticBinary second)
                 when first.Operator is "+" or "-" or "*" =>
                 first.Operator == second.Operator
@@ -295,7 +320,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 && EquivalentArithmetic(first.Right, second.Right),
             (ArithmeticFunction first, ArithmeticFunction second)
                 when first.Kind is ArithmeticFunctionKind.StringContains or ArithmeticFunctionKind.StringStartsWith
-                    or ArithmeticFunctionKind.StringEndsWith or ArithmeticFunctionKind.Floor
+                    or ArithmeticFunctionKind.StringEndsWith or ArithmeticFunctionKind.StringReplace or ArithmeticFunctionKind.Floor
                     or ArithmeticFunctionKind.Ceiling or ArithmeticFunctionKind.Truncate =>
                 first.Kind == second.Kind
                 && first.Arguments.Length == second.Arguments.Length
@@ -305,16 +330,17 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         };
     }
 
-    private static bool EquivalentValue(object left, object right)
+    private static bool EquivalentValue(object? left, object? right)
     {
         return (left, right) switch
         {
+            (null, null) => true,
             (DateTime first, DateTime second) => first.Ticks == second.Ticks && first.Kind == second.Kind,
             (DateTimeOffset first, DateTimeOffset second) => first.EqualsExact(second),
             (decimal first, decimal second) => decimal.GetBits(first).SequenceEqual(decimal.GetBits(second)),
             (float first, float second) => BitConverter.SingleToInt32Bits(first) == BitConverter.SingleToInt32Bits(second),
             (double first, double second) => BitConverter.DoubleToInt64Bits(first) == BitConverter.DoubleToInt64Bits(second),
-            _ => left.GetType() == right.GetType()
+            _ => left is not null && right is not null && left.GetType() == right.GetType()
                 && left is string or bool or char or byte or sbyte or short or ushort
                     or int or uint or long or ulong or float or double or decimal or Guid or TimeSpan
                 && left.Equals(right),
