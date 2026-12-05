@@ -116,7 +116,7 @@ public class User
 - Completed fluent builders also expose `BuildPlan()` for a resolved,
   dialect-neutral `QueryPlan`. Optimization is optional: the
   `SqlQueryBuilderAot` package includes `QueryPlanOptimizer`, a
-  semantics-preserving optimizer for SELECT plans.
+  semantics-preserving optimizer for SELECT, UPDATE, and DELETE plans.
   Use the expandable examples below if you need direct plan control or a configured
   pipeline.
 
@@ -186,15 +186,33 @@ dictionary-backed implementations unless replaced.
 | Optimization | Before (values inlined) | After (values inlined) |
 | --- | --- | --- |
 | Constant predicates | `WHERE 1 = 1 AND "Id" = 7` | `WHERE "Id" = 7` |
+| Constant integer comparisons | `WHERE 7 > 6 AND "Id" = 7` | `WHERE "Id" = 7` |
 | Double negation | `WHERE NOT (NOT ("Id" > 7))` | `WHERE "Id" > 7` |
 | Duplicate AND predicates | `WHERE "Id" = 7 AND "Id" = 7` | `WHERE "Id" = 7` |
 | Duplicate OR branches | `WHERE "Id" = 7 OR "Id" = 7` | `WHERE "Id" = 7` |
+| Reordered duplicate AND branches | `WHERE ("Id" = 7 AND "Name" = 'Ada') OR ("Name" = 'Ada' AND "Id" = 7)` | `WHERE ("Id" = 7 AND "Name" = 'Ada')` |
+| Duplicate arithmetic predicates | `WHERE ("Id" * 2) > 7 AND ("Id" * 2) > 7` | `WHERE ("Id" * 2) > 7` |
+| Duplicate supported function predicates | `WHERE FLOOR("Score") > 1 AND FLOOR("Score") > 1` | `WHERE FLOOR("Score") > 1` |
+| Duplicate IN values | `WHERE "Id" IN (7, 7, 8)` | `WHERE "Id" IN (7, 8)` |
 | Single-value IN | `WHERE "Id" IN (7)` | `WHERE "Id" = 7` |
 | Single-value NOT IN | `WHERE "Id" NOT IN (7)` | `WHERE "Id" <> 7` |
+| Duplicate grouping | `GROUP BY "Id", "Id"` | `GROUP BY "Id"` |
 | Zero offset | `LIMIT 10 OFFSET 0` | `LIMIT 10` |
 | Duplicate ordering | `ORDER BY "Id" ASC, "Id" ASC` | `ORDER BY "Id" ASC` |
 | Unused FROM columns (only `"d"."Id"` used outside) | `FROM (SELECT "Id", "Name" FROM "Users") AS "d"` | `FROM (SELECT "Id" FROM "Users") AS "d"` |
 | Unused JOIN columns (only `"d"."Id"` used outside) | `JOIN (SELECT "Id", "Name" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` | `JOIN (SELECT "Id" FROM "Departments") AS "d" ON "u"."DepartmentId" = "d"."Id"` |
+
+Predicate optimizations also apply to UPDATE and DELETE plans. An explicit write
+filter that simplifies to true remains as `WHERE 1 = 1`.
+
+Constant comparison folding is limited to matching integer parameter types that
+fit in a signed 64-bit integer; other comparisons remain in SQL. Duplicate
+membership values are removed only when their types and representations match.
+Arithmetic deduplication handles matching `+`, `-`, `*`, `COALESCE`, string
+contains/starts-with/ends-with, floor, ceiling, and truncate expressions;
+division and other functions are left unchanged. Projection pruning applies only
+to eligible derived queries without shape-sensitive features such as `DISTINCT`,
+grouping, ordering, or unions.
 
 - Examples reuse `queryBuilder` and `User`; C# factories use PostgreSQL unless another
   dialect is selected explicitly.

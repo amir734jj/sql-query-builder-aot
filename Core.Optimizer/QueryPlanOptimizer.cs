@@ -25,8 +25,8 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         {
             SelectQueryPlan select => new SelectQueryPlan(Optimize(select.Query)),
             InsertQueryPlan => plan,
-            UpdateQueryPlan => plan,
-            DeleteQueryPlan => plan,
+            UpdateQueryPlan update => update with { Conditions = OptimizeWriteTerms(update.Conditions) },
+            DeleteQueryPlan delete => delete with { Conditions = OptimizeWriteTerms(delete.Conditions) },
             CreateTableQueryPlan => plan,
             CreateIndexQueryPlan => plan,
             AlterTablePlan => plan,
@@ -54,6 +54,7 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             Columns = columns,
             Joins = joins,
             Conditions = conditions,
+            GroupBy = query.GroupBy.Distinct().ToArray(),
             Having = having,
             OrderBy = orderBy,
             Source = source,
@@ -117,6 +118,14 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
     {
         return expression.Alias ?? expression.Column?.Name
             ?? throw new InvalidOperationException("A projected expression requires an output name.");
+    }
+
+    private static WhereTerm[] OptimizeWriteTerms(WhereTerm[] terms)
+    {
+        var optimized = OptimizeTerms(terms);
+        return terms.Length > 0 && optimized.Length == 0
+            ? [new WhereTerm(false, new WhereBooleanPredicate(true))]
+            : optimized;
     }
 
     private static WhereTerm[] OptimizeTerms(WhereTerm[] terms)
@@ -195,9 +204,39 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
 
     private static bool EquivalentTerms(IReadOnlyList<WhereTerm> left, IReadOnlyList<WhereTerm> right)
     {
-        return left.Count == right.Count
-            && left.Select((term, index) => term.IsOr == right[index].IsOr
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        if (left.Skip(1).Any(term => term.IsOr) || right.Skip(1).Any(term => term.IsOr))
+        {
+            return left.Select((term, index) => term.IsOr == right[index].IsOr
                 && Equivalent(term.Predicate, right[index].Predicate)).All(equal => equal);
+        }
+
+        var matched = new bool[right.Count];
+        foreach (var term in left)
+        {
+            var index = -1;
+            for (var candidate = 0; candidate < right.Count; candidate++)
+            {
+                if (!matched[candidate] && Equivalent(term.Predicate, right[candidate].Predicate))
+                {
+                    index = candidate;
+                    break;
+                }
+            }
+
+            if (index < 0)
+            {
+                return false;
+            }
+
+            matched[index] = true;
+        }
+
+        return true;
     }
 
     private static bool Equivalent(WherePredicate left, WherePredicate right)
@@ -205,15 +244,63 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         return (left, right) switch
         {
             (WhereCondition first, WhereCondition second) =>
-                first.Expression is { Arithmetic: null, Subquery: null }
-                && first.Expression == second.Expression
+                EquivalentExpression(first.Expression, second.Expression)
                 && first.Operator == second.Operator
                 && first.Keyword == second.Keyword
                 && first.Values.Length == second.Values.Length
                 && first.Values.Select((value, index) => EquivalentValue(value, second.Values[index])).All(equal => equal),
             (WhereColumnsPredicate first, WhereColumnsPredicate second) => first == second,
+            (WhereExpressionComparison first, WhereExpressionComparison second) =>
+                first.Keyword == second.Keyword
+                && EquivalentArithmetic(first.Left, second.Left)
+                && EquivalentArithmetic(first.Right, second.Right),
             (WhereNegatedPredicate first, WhereNegatedPredicate second) => Equivalent(first.Predicate, second.Predicate),
             (WherePredicateGroup first, WherePredicateGroup second) => EquivalentTerms(first.Terms, second.Terms),
+            _ => false,
+        };
+    }
+
+    private static bool EquivalentExpression(SqlExpression left, SqlExpression right)
+    {
+        if (left.Subquery is not null || right.Subquery is not null)
+        {
+            return false;
+        }
+
+        if (left.Arithmetic is null || right.Arithmetic is null)
+        {
+            return left.Arithmetic is null && right.Arithmetic is null && left == right;
+        }
+
+        return left with { Arithmetic = null } == right with { Arithmetic = null }
+            && EquivalentArithmetic(left.Arithmetic, right.Arithmetic);
+    }
+
+    private static bool EquivalentArithmetic(ArithmeticExpression left, ArithmeticExpression right)
+    {
+        return (left, right) switch
+        {
+            (ArithmeticColumn first, ArithmeticColumn second) => first.Column == second.Column,
+            (ArithmeticValue first, ArithmeticValue second) =>
+                first.Value is null
+                    ? second.Value is null
+                    : second.Value is not null && EquivalentValue(first.Value, second.Value),
+            (ArithmeticBinary first, ArithmeticBinary second)
+                when first.Operator is "+" or "-" or "*" =>
+                first.Operator == second.Operator
+                && EquivalentArithmetic(first.Left, second.Left)
+                && EquivalentArithmetic(first.Right, second.Right),
+            (ArithmeticCoalesce first, ArithmeticCoalesce second) =>
+                EquivalentArithmetic(first.Left, second.Left)
+                && EquivalentArithmetic(first.Right, second.Right),
+            (ArithmeticFunction first, ArithmeticFunction second)
+                when first.Kind is ArithmeticFunctionKind.StringContains or ArithmeticFunctionKind.StringStartsWith
+                    or ArithmeticFunctionKind.StringEndsWith or ArithmeticFunctionKind.Floor
+                    or ArithmeticFunctionKind.Ceiling or ArithmeticFunctionKind.Truncate =>
+                first.Kind == second.Kind
+                && first.Arguments.Length == second.Arguments.Length
+                && first.Arguments.Select((argument, index) =>
+                    EquivalentArithmetic(argument, second.Arguments[index])).All(equal => equal),
             _ => false,
         };
     }
@@ -224,6 +311,9 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         {
             (DateTime first, DateTime second) => first.Ticks == second.Ticks && first.Kind == second.Kind,
             (DateTimeOffset first, DateTimeOffset second) => first.EqualsExact(second),
+            (decimal first, decimal second) => decimal.GetBits(first).SequenceEqual(decimal.GetBits(second)),
+            (float first, float second) => BitConverter.SingleToInt32Bits(first) == BitConverter.SingleToInt32Bits(second),
+            (double first, double second) => BitConverter.DoubleToInt64Bits(first) == BitConverter.DoubleToInt64Bits(second),
             _ => left.GetType() == right.GetType()
                 && left is string or bool or char or byte or sbyte or short or ushort
                     or int or uint or long or ulong or float or double or decimal or Guid or TimeSpan
@@ -265,12 +355,24 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                      && comparison.Right is ArithmeticValue right
                      && TryCompare(left.Value, comparison.Keyword, right.Value, out var result):
                 return new WhereBooleanPredicate(result);
-            case WhereCondition { Operator: WhereOperator.In, Keyword: "IN" or "NOT IN", Values.Length: 1 } membership:
-                return membership with
+            case WhereCondition { Operator: WhereOperator.In, Keyword: "IN" or "NOT IN" } membership:
+                var values = new List<object>(membership.Values.Length);
+                foreach (var item in membership.Values)
                 {
-                    Operator = membership.Keyword == "IN" ? WhereOperator.Equal : WhereOperator.NotEqual,
-                    Keyword = membership.Keyword == "IN" ? "=" : "<>",
-                };
+                    if (!values.Any(value => EquivalentValue(value, item)))
+                    {
+                        values.Add(item);
+                    }
+                }
+
+                var deduplicated = membership with { Values = values.ToArray() };
+                return values.Count == 1
+                    ? deduplicated with
+                    {
+                        Operator = membership.Keyword == "IN" ? WhereOperator.Equal : WhereOperator.NotEqual,
+                        Keyword = membership.Keyword == "IN" ? "=" : "<>",
+                    }
+                    : deduplicated;
             case WhereCondition condition
                 when condition.Expression.Arithmetic is ArithmeticValue value
                      && TryEvaluate(value.Value, condition.Operator, condition.Values, out var evaluated):

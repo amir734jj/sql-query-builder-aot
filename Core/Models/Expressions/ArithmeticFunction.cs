@@ -16,4 +16,16 @@ internal sealed record ArithmeticFunction(string Name, ArithmeticExpression[] Ar
         : this(name, [operand])
     {
     }
+
+    /// <summary>Gets the function kind used for conservative predicate deduplication.</summary>
+    internal ArithmeticFunctionKind Kind => this.Name switch
+    {
+        "STR_CONTAINS" => ArithmeticFunctionKind.StringContains,
+        "STR_STARTS_WITH" => ArithmeticFunctionKind.StringStartsWith,
+        "STR_ENDS_WITH" => ArithmeticFunctionKind.StringEndsWith,
+        "NUM_FLOOR" => ArithmeticFunctionKind.Floor,
+        "NUM_CEILING" => ArithmeticFunctionKind.Ceiling,
+        "NUM_TRUNCATE" => ArithmeticFunctionKind.Truncate,
+        _ => ArithmeticFunctionKind.Other,
+    };
 }
