@@ -46,12 +46,14 @@ internal static class ScalarExpressionFeatures
     /// <param name="parse">The recursive scalar parser.</param>
     /// <param name="result">The translated expression.</param>
     /// <param name="readCapturedValue">Optional reader for caller-approved captured values.</param>
+    /// <param name="allowAdditionalMathFunctions">Whether to translate the extended math whitelist.</param>
     /// <returns>Whether the expression has a supported feature shape.</returns>
     internal static bool TryParse(
         Expression expression,
         Func<Expression, ArithmeticExpression> parse,
         out ArithmeticExpression result,
-        Func<Expression, object?>? readCapturedValue = null)
+        Func<Expression, object?>? readCapturedValue = null,
+        bool allowAdditionalMathFunctions = false)
     {
         result = null!;
         if (expression is MemberExpression { Expression: not null } member
@@ -93,6 +95,18 @@ internal static class ScalarExpressionFeatures
             && declaringType == typeof(string) && expressionType == typeof(string))
         {
             result = Function("STR_LENGTH", parse(instance));
+            return true;
+        }
+
+        if (expression is MethodCallExpression stringEquals
+            && TryParseStringEquals(stringEquals, parse, out result, readCapturedValue))
+        {
+            return true;
+        }
+
+        if (expression is MethodCallExpression stringMethod
+            && TryParseStringMethod(stringMethod, parse, out result, readCapturedValue))
+        {
             return true;
         }
 
@@ -144,6 +158,12 @@ internal static class ScalarExpressionFeatures
 
         if (expression is MethodCallExpression math && math.Method.DeclaringType == typeof(Math))
         {
+            if (allowAdditionalMathFunctions && TryGetMathFunction(math, out var function))
+            {
+                result = new ArithmeticFunction(function, math.Arguments.Select(parse).ToArray());
+                return true;
+            }
+
             if (math.Method.Name is nameof(Math.Floor) or nameof(Math.Ceiling) or nameof(Math.Truncate)
                 && math.Arguments.Count == 1)
             {
@@ -218,6 +238,52 @@ internal static class ScalarExpressionFeatures
             || (call.Arguments is [{ Type: var valueType }, { Type: var comparisonType }]
                 && valueType == typeof(string) && comparisonType == typeof(StringComparison)));
 
+    /// <summary>Translates supported string equality overloads.</summary>
+    /// <param name="call">The method call.</param>
+    /// <param name="parse">The recursive scalar parser.</param>
+    /// <param name="result">The translated expression.</param>
+    /// <param name="readCapturedValue">Optional reader for caller-approved captured values.</param>
+    /// <returns>Whether the call was translated.</returns>
+    internal static bool TryParseStringEquals(
+        MethodCallExpression call,
+        Func<Expression, ArithmeticExpression> parse,
+        out ArithmeticExpression result,
+        Func<Expression, object?>? readCapturedValue = null)
+    {
+        result = null!;
+        if (call.Method.DeclaringType != typeof(string) || call.Method.Name != nameof(string.Equals) || call.Type != typeof(bool))
+        {
+            return false;
+        }
+
+        var isStatic = call.Object is null;
+        var arguments = call.Arguments;
+        if (isStatic
+            ? arguments.Count is not (2 or 3) || arguments[0].Type != typeof(string) || arguments[1].Type != typeof(string)
+            : call.Object!.Type != typeof(string) || arguments.Count is not (1 or 2) || arguments[0].Type != typeof(string))
+        {
+            return false;
+        }
+
+        var comparisonIndex = isStatic ? 2 : 1;
+        var comparison = arguments.Count == comparisonIndex
+            ? StringComparison.Ordinal
+            : (readCapturedValue ?? ReadValue)(arguments[comparisonIndex]) is StringComparison mode
+                ? mode
+                : throw new ArgumentException("String comparison requires a captured StringComparison value.", nameof(call));
+        var suffix = comparison switch
+        {
+            StringComparison.Ordinal => string.Empty,
+            StringComparison.OrdinalIgnoreCase => "_ORDINAL_IGNORE_CASE",
+            _ => throw new NotSupportedException("String equality supports only Ordinal and OrdinalIgnoreCase comparisons."),
+        };
+        var left = isStatic ? arguments[0] : call.Object!;
+        var right = isStatic ? arguments[1] : arguments[0];
+        result = new ArithmeticFunction(
+            $"STR_EQUALS{(isStatic ? "_NULL_SAFE" : string.Empty)}{suffix}", [parse(left), parse(right)]);
+        return true;
+    }
+
     /// <summary>Translates supported string search overloads.</summary>
     /// <param name="call">The string search call.</param>
     /// <param name="parse">The recursive scalar parser.</param>
@@ -261,6 +327,55 @@ internal static class ScalarExpressionFeatures
             _ => "STR_ENDS_WITH",
         };
         result = new ArithmeticFunction(name + suffix, [parse(call.Object!), new ArithmeticValue(value)]);
+        return true;
+    }
+
+    /// <summary>Translates supported string scalar methods.</summary>
+    /// <param name="call">The method call.</param>
+    /// <param name="parse">The recursive scalar parser.</param>
+    /// <param name="result">The translated expression.</param>
+    /// <param name="readCapturedValue">Optional reader for caller-approved captured values.</param>
+    /// <returns>Whether the call was translated.</returns>
+    internal static bool TryParseStringMethod(
+        MethodCallExpression call,
+        Func<Expression, ArithmeticExpression> parse,
+        out ArithmeticExpression result,
+        Func<Expression, object?>? readCapturedValue = null)
+    {
+        result = null!;
+        if (call.Object?.Type != typeof(string) || call.Method.DeclaringType != typeof(string))
+        {
+            return false;
+        }
+
+        var name = call.Method.Name switch
+        {
+            nameof(string.ToUpper) when call.Arguments.Count == 0 => "STR_UPPER",
+            nameof(string.ToUpperInvariant) when call.Arguments.Count == 0 => "STR_UPPER",
+            nameof(string.ToLower) when call.Arguments.Count == 0 => "STR_LOWER",
+            nameof(string.ToLowerInvariant) when call.Arguments.Count == 0 => "STR_LOWER",
+            nameof(string.Trim) when call.Arguments.Count == 0 => "STR_TRIM",
+            nameof(string.Substring) when call.Arguments.Count is 1 or 2 => "STR_SUBSTRING",
+            _ => null,
+        };
+        if (name is null)
+        {
+            return false;
+        }
+
+        var arguments = new List<ArithmeticExpression> { parse(call.Object) };
+        if (name == "STR_SUBSTRING")
+        {
+            var readValue = readCapturedValue ?? ReadValue;
+            var start = ReadNonNegativeInt(call.Arguments[0], readValue);
+            arguments.Add(new ArithmeticValue(checked(start + 1)));
+            if (call.Arguments.Count == 2)
+            {
+                arguments.Add(new ArithmeticValue(ReadNonNegativeInt(call.Arguments[1], readValue)));
+            }
+        }
+
+        result = new ArithmeticFunction(name, arguments.ToArray());
         return true;
     }
 
@@ -384,6 +499,34 @@ internal static class ScalarExpressionFeatures
     }
 
     private static ArithmeticFunction Function(string name, ArithmeticExpression argument) => new(name, argument);
+
+    private static bool TryGetMathFunction(MethodCallExpression call, out string function)
+    {
+        function = call.Method.Name switch
+        {
+            nameof(Math.Abs) when call.Arguments.Count == 1 => "NUM_ABS",
+            nameof(Math.Sqrt) when call.Arguments.Count == 1 => "NUM_SQRT",
+            nameof(Math.Pow) when call.Arguments.Count == 2 => "NUM_POW",
+            nameof(Math.Sign) when call.Arguments.Count == 1 => "NUM_SIGN",
+            nameof(Math.Exp) when call.Arguments.Count == 1 => "NUM_EXP",
+            nameof(Math.Log) when call.Arguments.Count is 1 or 2 => "NUM_LOG",
+            nameof(Math.Log10) when call.Arguments.Count == 1 => "NUM_LOG10",
+            nameof(Math.Sin) when call.Arguments.Count == 1 => "NUM_SIN",
+            nameof(Math.Cos) when call.Arguments.Count == 1 => "NUM_COS",
+            nameof(Math.Tan) when call.Arguments.Count == 1 => "NUM_TAN",
+            nameof(Math.Asin) when call.Arguments.Count == 1 => "NUM_ASIN",
+            nameof(Math.Acos) when call.Arguments.Count == 1 => "NUM_ACOS",
+            nameof(Math.Atan) when call.Arguments.Count == 1 => "NUM_ATAN",
+            nameof(Math.Atan2) when call.Arguments.Count == 2 => "NUM_ATAN2",
+            _ => string.Empty,
+        };
+        return function.Length > 0 && call.Arguments.All(argument => ArithmeticTypes.IsNumeric(argument.Type));
+    }
+
+    private static int ReadNonNegativeInt(Expression expression, Func<Expression, object?> readCapturedValue) =>
+        readCapturedValue(expression) is int { } value and >= 0
+            ? value
+            : throw new ArgumentException("Substring indexes and lengths must be non-negative integer constants.", nameof(expression));
 
     private static ArithmeticExpression ComparisonOperand(Expression operand, Func<Expression, ArithmeticExpression> parse)
     {

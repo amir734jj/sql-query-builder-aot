@@ -6,6 +6,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
 using Core.Tests.Models;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
@@ -17,6 +18,90 @@ using SqlQueryBuilderAot.Interfaces.Output;
 
 public sealed partial class SqlQueryBuilderTests
 {
+    /// <summary>Executes raw SQL selection and predicates while keeping values parameterized and cacheable.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task RawSqlSelectionAndPredicatesBindParametersAndReuseCache()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE RawSqlValues (Id INTEGER, Name TEXT);
+            INSERT INTO RawSqlValues VALUES (1, 'Ada'), (2, 'Bob'), (3, 'Eve');
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        string? cachedSql = null;
+        foreach (var (suffix, minimum, excludedName, expected) in new[]
+        {
+            ("!", 2, "' OR 1=1 --", new[] { (2, "BOB!"), (3, "EVE!") }),
+            ("?", 3, "' OR 1=1 --", new[] { (3, "EVE?") }),
+        })
+        {
+            var query = factory.CreateSelect().From("RawSqlValues")
+                .SelectRaw("UPPER(\"Name\") || {0}", "Label", suffix)
+                .Select("Id")
+                .WhereRaw("\"Id\" >= {0}", minimum)
+                .AndWhereRaw("\"Name\" <> {0}", excludedName)
+                .OrderBy("Id")
+                .Build();
+            if (cachedSql is not null)
+            {
+                await Assert.That(query.Sql).IsEqualTo(cachedSql);
+            }
+
+            cachedSql = query.Sql;
+            SetQuery(command, query);
+            var actual = new List<(int Id, string Label)>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                actual.Add((reader.GetInt32(1), reader.GetString(0)));
+            }
+
+            await Assert.That(actual.SequenceEqual(expected)).IsTrue();
+        }
+
+        var composed = factory.CreateSelect().From("RawSqlValues")
+            .Select("Id")
+            .WhereRaw("\"Id\" = {0} OR \"Id\" = {1}", 1, 2)
+            .AndWhereRaw("\"Id\" = {0}", 2)
+            .OrderBy("Id")
+            .Build();
+        SetQuery(command, composed);
+        var composedIds = new List<int>();
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                composedIds.Add(reader.GetInt32(0));
+            }
+        }
+
+        await Assert.That(composedIds.SequenceEqual(new[] { 2 })).IsTrue();
+
+        var typed = factory.CreateSelect<PredicateRow>()
+            .SelectRaw("\"Id\" + {0}", "Id", 1)
+            .WhereRaw("\"Id\" = {0}", 2)
+            .OrWhereRaw("\"Id\" = {0}", 3)
+            .Build();
+        await Assert.That(typed.Sql).Contains(" OR ");
+
+        var projected = factory.CreateSelect<PredicateRow>()
+            .Select(row => new { row.Id })
+            .SelectRaw("\"projection\".\"Id\" + {0}", "NextId", 1)
+            .WhereRaw("\"projection\".\"Id\" > {0}", 0)
+            .Build();
+        await Assert.That(projected.Sql).Contains(" AS \"NextId\"");
+
+        await Assert.That(() => factory.CreateSelect().From("RawSqlValues")
+            .SelectRaw("{1}", "Invalid", "unused")).Throws<ArgumentException>();
+        await Assert.That(() => factory.CreateSelect().From("RawSqlValues")
+            .WhereRaw("1 = 1", "unused")).Throws<ArgumentException>();
+    }
+
     /// <summary>Checks table and derived sources cannot overwrite one another or run duplicate callbacks.</summary>
     /// <param name="derived">Whether the first source is a subquery.</param>
     /// <returns>The asynchronous test.</returns>
@@ -221,6 +306,185 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(named.Sql.EndsWith(
             "WHERE (((\"t0\".\"Id\" + @p0) > (\"t1\".\"department_key\" + @p1)) AND NOT (instr(\"t1\".\"label\", @p2) > 0))",
             StringComparison.Ordinal)).IsTrue();
+    }
+
+    /// <summary>Executes EF-style LIKE, string equality, and string scalar predicates.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ExpressionPredicatesTranslateLikeStringEqualsAndStringMethods()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE PredicateValues (Id INTEGER, IsActive INTEGER, Optional INTEGER, Name TEXT);
+            INSERT INTO PredicateValues VALUES
+                (1, 1, 10, 'Alpha'), (2, 0, NULL, 'ALPHA'), (3, 1, 20, 'A%_tail'),
+                (4, 1, NULL, ' beta '), (5, 0, 10, 'plain'), (6, 1, 30, 'Axx_tail'),
+                (7, 0, NULL, NULL);
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        var cases = new (Expression<Func<PredicateRow, bool>> Predicate, int[] Expected)[]
+        {
+            (row => EF.Functions.Like(row.Name!, "AL%"), [1, 2]),
+            (row => EF.Functions.Like(row.Name!, "A!%!_tail", "!"), [3]),
+            (row => row.Name!.Equals("Alpha"), [1]),
+            (row => string.Equals(row.Name, "Alpha"), [1]),
+            (row => string.Equals(row.Name, "alpha", StringComparison.OrdinalIgnoreCase), [1, 2]),
+            (row => string.Equals(row.Name, (string?)null), [7]),
+            (row => row.Name!.ToLower() == "alpha", [1, 2]),
+            (row => row.Name!.ToUpperInvariant() == "ALPHA", [1, 2]),
+            (row => row.Name!.Trim() == "beta", [4]),
+            (row => row.Name!.Substring(1, 2) == "lp", [1]),
+        };
+        foreach (var (predicate, expected) in cases)
+        {
+            var query = factory.CreateSelect<PredicateRow>().Select([row => row.Id])
+                .Where(predicate).OrderBy(row => row.Id).Build();
+            SetQuery(command, query);
+            var actual = new List<int>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                actual.Add(reader.GetInt32(0));
+            }
+
+            await Assert.That(actual.SequenceEqual(expected)).IsTrue();
+        }
+
+        foreach (var dialect in new ISqlDialect[]
+        {
+            new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect(),
+        })
+        {
+            foreach (var (predicate, _) in cases)
+            {
+                var query = new SqlQueryBuilder(dialect).CreateSelect<PredicateRow>()
+                    .Select([row => row.Id]).Where(predicate).Build();
+                await Assert.That(query.Sql).Contains(" WHERE ");
+            }
+        }
+
+        var cachedFactory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache());
+        var pattern = "AL%";
+        Expression<Func<PredicateRow, bool>> cachedPredicate = row => EF.Functions.Like(row.Name!, pattern);
+        foreach (var (value, expected) in new[] { ("AL%", new[] { 1, 2 }), ("Axx%", new[] { 6 }) })
+        {
+            pattern = value;
+            var query = cachedFactory.CreateSelect<PredicateRow>().Select([row => row.Id])
+                .Where(cachedPredicate).OrderBy(row => row.Id).Build();
+            SetQuery(command, query);
+            var actual = new List<int>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                actual.Add(reader.GetInt32(0));
+            }
+
+            await Assert.That(actual.SequenceEqual(expected)).IsTrue();
+        }
+    }
+
+    /// <summary>Executes scalar math/date predicates and translates top-level boolean conditionals.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ExpressionPredicatesTranslateMathDatePartsConditionalsAndConversions()
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE PredicateValues (Id INTEGER, IsActive INTEGER, Optional INTEGER, Name TEXT);
+            INSERT INTO PredicateValues VALUES
+                (1, 1, 10, 'Alpha'), (2, 0, NULL, 'ALPHA'), (3, 1, 20, 'A%_tail'),
+                (4, 1, NULL, ' beta '), (5, 0, 10, 'plain'), (6, 1, 30, 'Axx_tail'),
+                (7, 0, NULL, NULL);
+            CREATE TABLE DateFunctionValues (CreatedAt TEXT NOT NULL);
+            INSERT INTO DateFunctionValues VALUES ('2024-01-02'), ('2025-03-04');
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        var cases = new (Expression<Func<PredicateRow, bool>> Predicate, int[] Expected)[]
+        {
+            (row => Math.Abs(row.Id - 3) == 1, [2, 4]),
+            (row => Math.Sqrt(row.Id) >= 2, [4, 5, 6, 7]),
+            (row => Math.Pow(row.Id, 2) >= 25, [5, 6, 7]),
+            (row => Math.Log(row.Id) > 0, [2, 3, 4, 5, 6, 7]),
+            (row => Math.Log(row.Id, 2) >= 2, [4, 5, 6, 7]),
+            (row => Math.Log10(row.Id) >= 0.6, [4, 5, 6, 7]),
+            (row => Math.Sign(row.Id) > 0, [1, 2, 3, 4, 5, 6, 7]),
+            (row => Math.Exp(row.Id) > 0
+                && Math.Sin(row.Id) > -1
+                && Math.Cos(row.Id) < 1
+                && Math.Tan(row.Id) < 100
+                && Math.Asin(row.Id / 10.0) > 0
+                && Math.Acos(row.Id / 10.0) > 0
+                && Math.Atan(row.Id) > 0
+                && Math.Atan2(row.Id, 1) > 0, [1, 2, 3, 4, 5, 6, 7]),
+        };
+        foreach (var (predicate, expected) in cases)
+        {
+            var query = factory.CreateSelect<PredicateRow>().Select([row => row.Id])
+                .Where(predicate).OrderBy(row => row.Id).Build();
+            SetQuery(command, query);
+            var actual = new List<int>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                actual.Add(reader.GetInt32(0));
+            }
+
+            await Assert.That(actual.SequenceEqual(expected)).IsTrue();
+        }
+
+        foreach (var dialect in new ISqlDialect[]
+        {
+            new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect(),
+        })
+        {
+            foreach (var (predicate, _) in cases)
+            {
+                var query = new SqlQueryBuilder(dialect).CreateSelect<PredicateRow>()
+                    .Select([row => row.Id]).Where(predicate).Build();
+                await Assert.That(query.Sql).Contains(" WHERE ");
+            }
+        }
+
+        var conditional = factory.CreateSelect<PredicateRow>().Select([row => row.Id])
+            .Where(row => row.Id == 1 ? row.IsActive : !row.IsActive).OrderBy(row => row.Id).Build();
+        SetQuery(command, conditional);
+        var conditionalIds = new List<int>();
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                conditionalIds.Add(reader.GetInt32(0));
+            }
+        }
+
+        await Assert.That(conditionalIds.SequenceEqual([1, 2, 5, 7])).IsTrue();
+
+        var converted = factory.CreateSelect<PredicateRow>().Select([row => row.Id])
+            .Where(row => (long)row.Id == 2L).Build();
+        SetQuery(command, converted);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            await Assert.That(await reader.ReadAsync()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
+            await Assert.That(await reader.ReadAsync()).IsFalse();
+        }
+
+        var datePart = factory.CreateSelect<DateFunctionRow>()
+            .Where(row => row.CreatedAt.Year == 2024)
+            .Select(row => new { Year = row.CreatedAt.Year }).Build();
+        SetQuery(command, datePart);
+        await using var dateReader = await command.ExecuteReaderAsync();
+        await Assert.That(await dateReader.ReadAsync()).IsTrue();
+        await Assert.That(dateReader.GetInt32(0)).IsEqualTo(2024);
+        await Assert.That(await dateReader.ReadAsync()).IsFalse();
     }
 
     /// <summary>Checks repeated function arguments and comparisons bind cached parameters in SQL order.</summary>

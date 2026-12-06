@@ -391,6 +391,12 @@ internal sealed class QueryCacheKey
             this.Add("subquery");
             this.Select(expression.Subquery);
         }
+        else if (expression.RawSql is { } rawSql)
+        {
+            this.Add("raw-sql");
+            this.Add(rawSql.Template);
+            RawSqlFragment.VisitParameters(rawSql, index => this.Values.Add(rawSql.Values[index]));
+        }
         else if (expression.Arithmetic is not null)
         {
             this.Add("arithmetic");
@@ -529,6 +535,11 @@ internal sealed class QueryCacheKey
                 case WhereNegatedPredicate negated:
                     this.Add("not");
                     this.Terms([new WhereTerm(false, negated.Predicate)]);
+                    break;
+                case WhereRawPredicate raw:
+                    this.Add("raw-sql");
+                    this.Add(raw.Fragment.Template);
+                    RawSqlFragment.VisitParameters(raw.Fragment, index => this.Values.Add(raw.Fragment.Values[index]));
                     break;
                 case WhereExpressionComparison comparison:
                     this.Add("expression-comparison");

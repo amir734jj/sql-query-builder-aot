@@ -814,8 +814,33 @@ var uniqueNames = queryBuilder.CreateSelect()
   culture-aware comparison modes and custom comparers are unsupported.
   `string.IsNullOrEmpty` and `string.IsNullOrWhiteSpace` are also supported.
   `string.Length` can be used as a scalar expression, including in predicates.
-  Checked arithmetic, numeric casts, arbitrary method calls, indexers, and
-  static member evaluation (except `string.Empty`) are unsupported.
+  Predicate expressions additionally support `EF.Functions.Like` with an
+  optional one-character escape value, instance/static `string.Equals` with
+  ordinal or ordinal-ignore-case comparison, and scalar `ToLower`, `ToUpper`,
+  `Trim`, and `Substring(start[, length])` calls. LIKE patterns use native SQL
+  wildcard and collation behavior; case-insensitive functions follow each
+  database's casing rules.
+
+  Use `SelectRaw`, `WhereRaw`, `AndWhereRaw`, or `OrWhereRaw` when a SQL
+  fragment is needed beyond the translated expression forms. Write values as
+  zero-based placeholders (`{0}`, `{1}`, ...); placeholder values are still
+  bound as parameters and participate in query caching. Raw SQL syntax,
+  identifiers, and dialect compatibility remain the caller's responsibility.
+  `SelectRaw` accepts an optional output alias; typed projections should alias
+  the expression to the mapped result name.
+
+  Numeric predicate functions include `Math.Abs`, `Math.Sqrt`, `Math.Pow`,
+  `Math.Sign`, `Math.Exp`, `Math.Log`, `Math.Log10`, `Math.Sin`, `Math.Cos`,
+  `Math.Tan`, `Math.Asin`, `Math.Acos`, `Math.Atan`, and `Math.Atan2`, in
+  addition to `Floor`, `Ceiling`, `Truncate`, `Round`, `Min`, and `Max`. Date
+  parts (`Year`, `Month`, `Day`, and supported time parts) and top-level boolean
+  conditional expressions are also supported. These functions use native SQL
+  operations, so database precision, collation, and range behavior apply.
+
+  Supported widening numeric conversions include integer conversions to `int`,
+  `long`, `float`, `double`, or `decimal`, plus `float`-to-`double`; narrowing conversions,
+  arbitrary method calls, indexers, and static member evaluation (except
+  `string.Empty`) remain unsupported. Checked arithmetic remains unsupported.
 
   Captured instance fields and public non-indexed properties can form chains
   rooted in captured objects. Their values are snapshotted when the filter is

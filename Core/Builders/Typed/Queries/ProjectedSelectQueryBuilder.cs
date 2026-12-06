@@ -69,6 +69,18 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     }
 
     /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> SelectRaw(string sql, string? alias = null, params object?[] parameters)
+    {
+        if (alias is not null)
+        {
+            Guard.NotNullOrWhiteSpace(alias);
+        }
+
+        this.columns.Add(new SqlExpression(null, Alias: alias, RawSql: RawSqlFragment.Create(sql, parameters)));
+        return this;
+    }
+
+    /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> Where(Expression<Func<T, bool>> predicate)
         => this.AddPredicate(predicate, false);
 
@@ -79,6 +91,18 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
     /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> OrWhere(Expression<Func<T, bool>> predicate)
         => this.AddPredicate(predicate, true);
+
+    /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> WhereRaw(string sql, params object?[] parameters)
+        => this.AddRawPredicate(sql, parameters, false);
+
+    /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> AndWhereRaw(string sql, params object?[] parameters)
+        => this.AddRawPredicate(sql, parameters, false);
+
+    /// <inheritdoc />
+    public IProjectedSelectQueryBuilder<T> OrWhereRaw(string sql, params object?[] parameters)
+        => this.AddRawPredicate(sql, parameters, true);
 
     /// <inheritdoc />
     public IProjectedSelectQueryBuilder<T> Where<TValue>(
@@ -227,6 +251,12 @@ internal sealed class ProjectedSelectQueryBuilder<T> : IProjectedSelectQueryBuil
             },
             this.context.Dialect);
         this.conditions.Add(new WhereTerm(or, parsed));
+        return this;
+    }
+
+    private IProjectedSelectQueryBuilder<T> AddRawPredicate(string sql, object?[] parameters, bool or)
+    {
+        this.conditions.Add(new WhereTerm(or, new WhereRawPredicate(RawSqlFragment.Create(sql, parameters))));
         return this;
     }
 

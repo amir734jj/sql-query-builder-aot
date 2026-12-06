@@ -149,6 +149,11 @@ internal static class QueryRenderer
 
                     sql.Append('*');
                 }
+                else if (expression.RawSql is { } rawSql)
+                {
+                    RawSqlFragment.Append(sql, rawSql, index =>
+                        AppendParameter(sql, parameters, rawSql.Values[index], dialect));
+                }
                 else if (expression.Subquery is { } subquery)
                 {
                     sql.Append('(');
@@ -427,6 +432,12 @@ internal static class QueryRenderer
                     break;
                 case WhereCondition condition:
                     AppendCondition(sql, parameters, query, condition, dialect);
+                    break;
+                case WhereRawPredicate raw:
+                    sql.Append('(');
+                    RawSqlFragment.Append(sql, raw.Fragment, index =>
+                        AppendParameter(sql, parameters, raw.Fragment.Values[index], dialect));
+                    sql.Append(')');
                     break;
                 default:
                     throw new InvalidOperationException("Unknown WHERE predicate.");

@@ -97,6 +97,36 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder SelectRaw(string sql, string? alias = null, params object?[] parameters)
+    {
+        if (alias is not null)
+        {
+            Guard.NotNullOrWhiteSpace(alias);
+        }
+
+        this.AddExpression(new SqlExpression(null, Alias: alias, RawSql: RawSqlFragment.Create(sql, parameters)));
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder WhereRaw(string sql, params object?[] parameters)
+    {
+        this.AddPredicate(new WhereRawPredicate(RawSqlFragment.Create(sql, parameters)));
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder AndWhereRaw(string sql, params object?[] parameters)
+        => this.WhereRaw(sql, parameters);
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder OrWhereRaw(string sql, params object?[] parameters)
+    {
+        this.AddPredicate(new WhereRawPredicate(RawSqlFragment.Create(sql, parameters)), true);
+        return this;
+    }
+
+    /// <inheritdoc />
     public ISelectQueryBuilder SelectColumn(string column, string sourceAlias)
     {
         Guard.NotNullOrWhiteSpace(column);

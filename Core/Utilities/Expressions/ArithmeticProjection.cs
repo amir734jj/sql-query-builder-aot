@@ -132,11 +132,11 @@ internal static class ArithmeticProjection<
         }
 
         if (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked, Method: null } conversion
-            && IsWideningIntegerConversion(conversion))
+            && ArithmeticTypes.GetWideningIntegerCastType(conversion) is { } castType)
         {
             return new ArithmeticCast(
                 ParseSafe(conversion.Operand, parameter, cache, dialect),
-                conversion.Type == typeof(long) ? ColumnType.BigInt : ColumnType.Integer);
+                castType);
         }
 
         if (body is MethodCallExpression { Method.DeclaringType: not null, Arguments.Count: 1 } call
@@ -242,42 +242,8 @@ internal static class ArithmeticProjection<
             return false;
         }
 
-        var name = call.Method.Name switch
-        {
-            nameof(string.ToUpper) when call.Arguments.Count == 0 => "STR_UPPER",
-            nameof(string.ToLower) when call.Arguments.Count == 0 => "STR_LOWER",
-            nameof(string.Trim) when call.Arguments.Count == 0 => "STR_TRIM",
-            nameof(string.Substring) when call.Arguments.Count is 1 or 2 => "STR_SUBSTRING",
-            _ => null,
-        };
-        if (name is null)
-        {
-            return false;
-        }
-
-        var arguments = new List<ArithmeticExpression> { Parse(call.Object, parameter, cache, dialect) };
-        if (name == "STR_SUBSTRING")
-        {
-            var start = ReadNonNegativeInt(call.Arguments[0]);
-            arguments.Add(new ArithmeticValue(checked(start + 1)));
-            if (call.Arguments.Count == 2)
-            {
-                arguments.Add(new ArithmeticValue(ReadNonNegativeInt(call.Arguments[1])));
-            }
-        }
-        else if (call.Arguments.Count > 0)
-        {
-            var value = ReadCapturedValue(call.Arguments[0]);
-            if (value is not string)
-            {
-                throw new ArgumentException("String functions require a non-null string argument.", nameof(call));
-            }
-
-            arguments.Add(new ArithmeticValue(value));
-        }
-
-        result = new ArithmeticFunction(name, arguments.ToArray());
-        return true;
+        return ScalarExpressionFeatures.TryParseStringMethod(
+            call, expression => Parse(expression, parameter, cache, dialect), out result);
     }
 
     private static ArithmeticExpression ParseStringOperand(
@@ -420,14 +386,6 @@ internal static class ArithmeticProjection<
             : result;
     }
 
-    private static int ReadNonNegativeInt(Expression expression)
-    {
-        var value = ReadCapturedValue(expression);
-        return value is int { } integer and >= 0
-            ? integer
-            : throw new ArgumentException("Substring indexes and lengths must be non-negative integer constants.", nameof(expression));
-    }
-
     private static object? ReadCapturedValue(Expression expression) => ScalarExpressionFeatures.ReadValue(Unwrap(expression));
 
     private static bool ReferencesParameter(Expression expression, ParameterExpression parameter)
@@ -485,19 +443,8 @@ internal static class ArithmeticProjection<
     /// </summary>
     /// <param name="conversion">The conversion value.</param>
     /// <returns>The operation result.</returns>
-    private static bool IsWideningIntegerConversion(UnaryExpression conversion)
-    {
-        if (conversion.NodeType is not (ExpressionType.Convert or ExpressionType.ConvertChecked) || conversion.Method is not null)
-        {
-            return false;
-        }
-
-        var source = conversion.Operand.Type;
-        return (conversion.Type == typeof(int) && (source == typeof(byte) || source == typeof(sbyte)
-                || source == typeof(short) || source == typeof(ushort)))
-            || (conversion.Type == typeof(long) && (source == typeof(byte) || source == typeof(sbyte)
-                || source == typeof(short) || source == typeof(ushort) || source == typeof(int) || source == typeof(uint)));
-    }
+    private static bool IsWideningIntegerConversion(UnaryExpression conversion) =>
+        ArithmeticTypes.GetWideningIntegerCastType(conversion) is not null;
 
     /// <summary>
     /// Checks supported integral types for operations with range restrictions.

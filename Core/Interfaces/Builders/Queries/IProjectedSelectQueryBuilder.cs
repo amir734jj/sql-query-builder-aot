@@ -22,6 +22,13 @@ public interface IProjectedSelectQueryBuilder<T> : IQueryPlanBuilder
     /// <returns>The projected query builder.</returns>
     IProjectedSelectQueryBuilder<T> Select(params Expression<Func<T, object?>>[] properties);
 
+    /// <summary>Adds a caller-supplied SQL expression to the outer SELECT list.</summary>
+    /// <param name="sql">The raw SQL expression with zero-based placeholders.</param>
+    /// <param name="alias">The optional output alias.</param>
+    /// <param name="parameters">Values referenced by placeholders.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> SelectRaw(string sql, string? alias = null, params object?[] parameters);
+
     /// <summary>Adds a projected predicate using AND.</summary>
     /// <param name="predicate">The predicate to translate.</param>
     /// <returns>The projected query builder.</returns>
@@ -36,6 +43,24 @@ public interface IProjectedSelectQueryBuilder<T> : IQueryPlanBuilder
     /// <param name="predicate">The predicate to translate.</param>
     /// <returns>The projected query builder.</returns>
     IProjectedSelectQueryBuilder<T> OrWhere(Expression<Func<T, bool>> predicate);
+
+    /// <summary>Adds a caller-supplied SQL predicate using AND.</summary>
+    /// <param name="sql">The raw SQL predicate with zero-based placeholders.</param>
+    /// <param name="parameters">Values referenced by placeholders.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> WhereRaw(string sql, params object?[] parameters);
+
+    /// <summary>Adds a caller-supplied SQL predicate using AND.</summary>
+    /// <param name="sql">The raw SQL predicate with zero-based placeholders.</param>
+    /// <param name="parameters">Values referenced by placeholders.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> AndWhereRaw(string sql, params object?[] parameters);
+
+    /// <summary>Adds a caller-supplied SQL predicate using OR.</summary>
+    /// <param name="sql">The raw SQL predicate with zero-based placeholders.</param>
+    /// <param name="parameters">Values referenced by placeholders.</param>
+    /// <returns>The projected query builder.</returns>
+    IProjectedSelectQueryBuilder<T> OrWhereRaw(string sql, params object?[] parameters);
 
     /// <summary>
     /// Adds a projected-property condition, combined with preceding conditions using AND.

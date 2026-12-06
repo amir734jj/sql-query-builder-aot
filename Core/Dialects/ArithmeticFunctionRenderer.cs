@@ -110,6 +110,60 @@ internal static class ArithmeticFunctionRenderer
             case "NUM_MAX":
                 AppendMinMax(sql, function == "NUM_MIN", appendArguments, family);
                 break;
+            case "NUM_ABS":
+                AppendFunction(sql, "ABS", appendArguments);
+                break;
+            case "NUM_SQRT":
+                AppendFunction(sql, "SQRT", appendArguments);
+                break;
+            case "NUM_POW":
+                AppendFunction(sql, family == ArithmeticFunctionFamily.Sqlite ? "pow" : "POWER", appendArguments);
+                break;
+            case "NUM_SIGN":
+                AppendFunction(sql, "SIGN", appendArguments);
+                break;
+            case "NUM_EXP":
+                AppendFunction(sql, "EXP", appendArguments);
+                break;
+            case "NUM_LOG":
+                if (appendArguments.Count == 1)
+                {
+                    AppendFunction(sql, "LN", appendArguments);
+                }
+                else
+                {
+                    sql.Append("LOG(");
+                    appendArguments[1]();
+                    sql.Append(", ");
+                    appendArguments[0]();
+                    sql.Append(')');
+                }
+
+                break;
+            case "NUM_LOG10":
+                AppendFunction(sql, family == ArithmeticFunctionFamily.PostgreSql ? "LOG" : "LOG10", appendArguments);
+                break;
+            case "NUM_SIN":
+                AppendFunction(sql, "SIN", appendArguments);
+                break;
+            case "NUM_COS":
+                AppendFunction(sql, "COS", appendArguments);
+                break;
+            case "NUM_TAN":
+                AppendFunction(sql, "TAN", appendArguments);
+                break;
+            case "NUM_ASIN":
+                AppendFunction(sql, "ASIN", appendArguments);
+                break;
+            case "NUM_ACOS":
+                AppendFunction(sql, "ACOS", appendArguments);
+                break;
+            case "NUM_ATAN":
+                AppendFunction(sql, "ATAN", appendArguments);
+                break;
+            case "NUM_ATAN2":
+                AppendFunction(sql, "ATAN2", appendArguments);
+                break;
             case "STR_IS_NULL_OR_EMPTY":
                 sql.Append("(COALESCE(")
                     .Append(family == ArithmeticFunctionFamily.Sqlite ? "length(" : "char_length(");
@@ -176,6 +230,28 @@ internal static class ArithmeticFunctionRenderer
                     family,
                     function.EndsWith("_ORDINAL_IGNORE_CASE", StringComparison.Ordinal));
                 break;
+            case "STR_LIKE":
+                appendArguments[0]();
+                sql.Append(" LIKE ");
+                appendArguments[1]();
+                if (appendArguments.Count == 3)
+                {
+                    sql.Append(" ESCAPE ");
+                    appendArguments[2]();
+                }
+
+                break;
+            case "STR_EQUALS":
+            case "STR_EQUALS_ORDINAL_IGNORE_CASE":
+            case "STR_EQUALS_NULL_SAFE":
+            case "STR_EQUALS_NULL_SAFE_ORDINAL_IGNORE_CASE":
+                AppendStringEquals(
+                    sql,
+                    appendArguments,
+                    family,
+                    function.Contains("IGNORE_CASE", StringComparison.Ordinal),
+                    function.StartsWith("STR_EQUALS_NULL_SAFE", StringComparison.Ordinal));
+                break;
             case "DATEPART_YEAR":
             case "DATEPART_MONTH":
             case "DATEPART_DAY":
@@ -214,6 +290,72 @@ internal static class ArithmeticFunctionRenderer
                 break;
             default:
                 throw new InvalidOperationException($"Unknown arithmetic function '{function}'.");
+        }
+    }
+
+    private static void AppendFunction(StringBuilder sql, string name, IReadOnlyList<Action> appendArguments)
+    {
+        sql.Append(name).Append('(');
+        for (var index = 0; index < appendArguments.Count; index++)
+        {
+            if (index > 0)
+            {
+                sql.Append(", ");
+            }
+
+            appendArguments[index]();
+        }
+
+        sql.Append(')');
+    }
+
+    private static void AppendStringEquals(
+        StringBuilder sql,
+        IReadOnlyList<Action> appendArguments,
+        ArithmeticFunctionFamily family,
+        bool ignoreCase,
+        bool nullSafe)
+    {
+        sql.Append('(');
+        AppendStringEqualityOperand(sql, appendArguments[0], family, ignoreCase);
+        sql.Append(nullSafe
+            ? family switch
+            {
+                ArithmeticFunctionFamily.PostgreSql => " IS NOT DISTINCT FROM ",
+                ArithmeticFunctionFamily.MySql => " <=> ",
+                _ => " IS ",
+            }
+            : " = ");
+        AppendStringEqualityOperand(sql, appendArguments[1], family, ignoreCase);
+        sql.Append(')');
+    }
+
+    private static void AppendStringEqualityOperand(
+        StringBuilder sql, Action appendArgument, ArithmeticFunctionFamily family, bool ignoreCase)
+    {
+        if (family == ArithmeticFunctionFamily.MySql)
+        {
+            sql.Append("BINARY ");
+        }
+
+        if (ignoreCase)
+        {
+            sql.Append("UPPER(");
+        }
+
+        appendArgument();
+        if (ignoreCase)
+        {
+            sql.Append(')');
+        }
+
+        if (family == ArithmeticFunctionFamily.PostgreSql)
+        {
+            sql.Append(" COLLATE \"C\"");
+        }
+        else if (family == ArithmeticFunctionFamily.Sqlite)
+        {
+            sql.Append(" COLLATE BINARY");
         }
     }
 

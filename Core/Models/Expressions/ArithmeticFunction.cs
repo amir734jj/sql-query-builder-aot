@@ -34,5 +34,7 @@ internal sealed record ArithmeticFunction(string Name, ArithmeticExpression[] Ar
     internal bool IsBoolean => this.Name is
         "STR_CONTAINS" or "STR_STARTS_WITH" or "STR_ENDS_WITH"
         or "STR_CONTAINS_ORDINAL_IGNORE_CASE" or "STR_STARTS_WITH_ORDINAL_IGNORE_CASE"
-        or "STR_ENDS_WITH_ORDINAL_IGNORE_CASE" or "STR_IS_NULL_OR_EMPTY" or "STR_IS_NULL_OR_WHITESPACE";
+        or "STR_ENDS_WITH_ORDINAL_IGNORE_CASE" or "STR_IS_NULL_OR_EMPTY" or "STR_IS_NULL_OR_WHITESPACE"
+        or "STR_LIKE" or "STR_EQUALS" or "STR_EQUALS_ORDINAL_IGNORE_CASE"
+        or "STR_EQUALS_NULL_SAFE" or "STR_EQUALS_NULL_SAFE_ORDINAL_IGNORE_CASE";
 }

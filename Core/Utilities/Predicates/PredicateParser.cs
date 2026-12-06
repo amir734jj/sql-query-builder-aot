@@ -159,12 +159,17 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
                 : Value(collection);
             this.result = Condition(operand, WhereOperator.In, values);
         }
+        else if (this.TryParseEntityFrameworkLike(node, out var like))
+        {
+            this.result = Condition(like, WhereOperator.Equal, true);
+        }
         else if (IsStringPredicate(node))
         {
             this.result = Condition(this.Scalar(node), WhereOperator.Equal, true);
         }
         else if (node.Type == typeof(bool) && dialect is IArithmeticProjectionDialect
-            && ScalarExpressionFeatures.TryParse(node, this.Scalar, out var expression))
+            && ScalarExpressionFeatures.TryParse(
+                node, this.Scalar, out var expression, allowAdditionalMathFunctions: true))
         {
             this.result = Condition(expression, WhereOperator.Equal, true);
         }
@@ -281,6 +286,11 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
             return new WhereBooleanPredicate(value);
         }
 
+        if (expression is ConditionalExpression { Type: var type } conditional && type == typeof(bool))
+        {
+            return Condition(this.Scalar(conditional), WhereOperator.Equal, true);
+        }
+
         this.result = null;
         this.Visit(expression);
         return this.result ?? throw Unsupported();
@@ -304,9 +314,20 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
             return new ArithmeticValue(ScalarExpressionFeatures.ReadValue(expression));
         }
 
+        if (ArithmeticTypes.GetWideningNumericCastType(expression) is { } castType
+            && expression is UnaryExpression conversion)
+        {
+            return new ArithmeticCast(this.Scalar(conversion.Operand), castType);
+        }
+
         if (expression is MemberExpression nullable && IsNullableMember(nullable, nameof(Nullable<int>.Value)))
         {
             return this.Scalar(nullable.Expression!);
+        }
+
+        if (expression is MemberExpression datePart && this.TryDatePart(datePart, out var dateExpression))
+        {
+            return dateExpression;
         }
 
         if (expression is BinaryExpression { NodeType: ExpressionType.Coalesce, Conversion: null } coalesce)
@@ -315,7 +336,8 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
         }
 
         if (dialect is IArithmeticProjectionDialect
-            && ScalarExpressionFeatures.TryParse(expression, this.Scalar, out var feature, Value))
+            && ScalarExpressionFeatures.TryParse(
+                expression, this.Scalar, out var feature, Value, allowAdditionalMathFunctions: true))
         {
             return feature;
         }
@@ -352,6 +374,79 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
         }
 
         throw Unsupported();
+    }
+
+    private bool TryParseEntityFrameworkLike(MethodCallExpression call, out ArithmeticExpression result)
+    {
+        result = null!;
+        if (call.Method.DeclaringType?.FullName != "Microsoft.EntityFrameworkCore.DbFunctionsExtensions"
+            || call.Method.Name != "Like" || !call.Method.IsStatic
+            || call.Arguments.Count is not (3 or 4)
+            || call.Arguments[0].Type.FullName != "Microsoft.EntityFrameworkCore.DbFunctions"
+            || call.Arguments[1].Type != typeof(string)
+            || call.Arguments[2].Type != typeof(string))
+        {
+            return false;
+        }
+
+        var arguments = new List<ArithmeticExpression>
+        {
+            this.Scalar(call.Arguments[1]),
+            this.Scalar(call.Arguments[2]),
+        };
+        if (call.Arguments.Count == 4)
+        {
+            if (!CanReadValue(call.Arguments[3]) || Value(call.Arguments[3]) is not string { Length: 1 } escape)
+            {
+                throw new ArgumentException("LIKE escape characters must be a captured one-character string.", nameof(call));
+            }
+
+            arguments.Add(new ArithmeticValue(escape));
+        }
+
+        result = new ArithmeticFunction("STR_LIKE", arguments.ToArray());
+        return true;
+    }
+
+    private bool TryDatePart(MemberExpression member, out ArithmeticExpression result)
+    {
+        result = null!;
+        if (dialect is not IArithmeticProjectionDialect
+            || member.Expression is null
+            || member.Member.DeclaringType is not { } declaringType
+            || (declaringType != typeof(DateTime) && declaringType != typeof(DateTimeOffset) && declaringType.FullName != "System.DateOnly"))
+        {
+            return false;
+        }
+
+        var part = member.Member.Name switch
+        {
+            nameof(DateTime.Year) => "YEAR",
+            nameof(DateTime.Month) => "MONTH",
+            nameof(DateTime.Day) => "DAY",
+            nameof(DateTime.Hour) when declaringType.FullName != "System.DateOnly" => "HOUR",
+            nameof(DateTime.Minute) when declaringType.FullName != "System.DateOnly" => "MINUTE",
+            nameof(DateTime.Second) when declaringType.FullName != "System.DateOnly" => "SECOND",
+            _ => null,
+        };
+        if (part is null)
+        {
+            return false;
+        }
+
+        var operand = this.Scalar(member.Expression);
+        if (declaringType == typeof(DateTimeOffset))
+        {
+            if (dialect is not IArithmeticProjectionDialect { SupportsDateTimeOffsetArithmetic: true })
+            {
+                throw new NotSupportedException("The SQL dialect does not support DateTimeOffset date operations with UTC semantics.");
+            }
+
+            operand = new ArithmeticFunction("DATE_OFFSET_UTC", operand);
+        }
+
+        result = new ArithmeticFunction("DATEPART_" + part, operand);
+        return true;
     }
 
     private bool TryDateArithmetic(MethodCallExpression call, out ArithmeticExpression result)

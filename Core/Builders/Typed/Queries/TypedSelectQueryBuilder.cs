@@ -176,6 +176,13 @@ internal partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder<T> SelectRaw(string sql, string? alias = null, params object?[] parameters)
+    {
+        this.builder.SelectRaw(sql, alias, parameters);
+        return this;
+    }
+
+    /// <inheritdoc />
     public ISelectQueryBuilder<T> SelectJsonText(Expression<Func<T, object?>> property, string path, string alias)
     {
         return this.SelectJsonText<T>(property, path, alias);
@@ -299,6 +306,24 @@ internal partial class TypedSelectQueryBuilder<
     /// <inheritdoc />
     public ISelectQueryBuilder<T> OrWhere(Expression<Func<T, bool>> predicate)
         => this.AddPredicate(predicate, true);
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> WhereRaw(string sql, params object?[] parameters)
+    {
+        this.builder.WhereRaw(sql, parameters);
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> AndWhereRaw(string sql, params object?[] parameters)
+        => this.WhereRaw(sql, parameters);
+
+    /// <inheritdoc />
+    public ISelectQueryBuilder<T> OrWhereRaw(string sql, params object?[] parameters)
+    {
+        this.builder.OrWhereRaw(sql, parameters);
+        return this;
+    }
 
     /// <inheritdoc />
     public ISelectQueryBuilder<T> Where<TValue>(

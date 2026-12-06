@@ -24,6 +24,16 @@ public interface ISelectQueryBuilder : IQueryPlanBuilder
     ISelectQueryBuilder Select(params string[] columns);
 
     /// <summary>
+    /// Adds a caller-supplied SQL expression to the SELECT list. Use <c>{0}</c>, <c>{1}</c>, and so on
+    /// for values; they are bound as parameters. SQL structure remains the caller's responsibility.
+    /// </summary>
+    /// <param name="sql">The raw SQL expression.</param>
+    /// <param name="alias">The optional output alias.</param>
+    /// <param name="parameters">Values referenced by zero-based placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder SelectRaw(string sql, string? alias = null, params object?[] parameters);
+
+    /// <summary>
     /// Selects a column from a specific source alias, for example <c>SELECT "d"."Name"</c>.
     /// Use <c>*</c> to select all columns from the source.
     /// </summary>
@@ -303,6 +313,27 @@ public interface ISelectQueryBuilder : IQueryPlanBuilder
     /// <param name="upperBound">The upper bound for a range comparison, when applicable.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder AndWhere(string column, WhereOperator @operator, object? value = null, object? upperBound = null);
+
+    /// <summary>
+    /// Adds a caller-supplied SQL predicate using AND. Use zero-based placeholders such as <c>{0}</c>
+    /// for values; raw SQL structure remains the caller's responsibility.
+    /// </summary>
+    /// <param name="sql">The raw SQL predicate.</param>
+    /// <param name="parameters">Values referenced by zero-based placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder WhereRaw(string sql, params object?[] parameters);
+
+    /// <summary>Adds a caller-supplied SQL predicate using AND.</summary>
+    /// <param name="sql">The raw SQL predicate.</param>
+    /// <param name="parameters">Values referenced by zero-based placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder AndWhereRaw(string sql, params object?[] parameters);
+
+    /// <summary>Adds a caller-supplied SQL predicate using OR.</summary>
+    /// <param name="sql">The raw SQL predicate.</param>
+    /// <param name="parameters">Values referenced by zero-based placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder OrWhereRaw(string sql, params object?[] parameters);
 
     /// <summary>
     /// Adds a parameterized column condition using OR.
@@ -670,6 +701,16 @@ public interface ISelectQueryBuilder<
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select(string wildcard);
 
+    /// <summary>
+    /// Adds a caller-supplied SQL expression to the SELECT list. Use zero-based placeholders for bound values.
+    /// SQL structure remains the caller's responsibility.
+    /// </summary>
+    /// <param name="sql">The raw SQL expression.</param>
+    /// <param name="alias">The optional output alias.</param>
+    /// <param name="parameters">Values referenced by zero-based placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> SelectRaw(string sql, string? alias = null, params object?[] parameters);
+
     /// <summary>Extracts a mapped JSON property's value as text, using SQL NULL for missing values and JSON null.</summary>
     /// <param name="property">The mapped JSON property.</param>
     /// <param name="path">A path starting with $, using .property names or [non-negative array indexes].</param>
@@ -813,6 +854,24 @@ public interface ISelectQueryBuilder<
     /// <param name="predicate">The predicate to translate.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> OrWhere(Expression<Func<T, bool>> predicate);
+
+    /// <summary>Adds a caller-supplied SQL predicate using AND.</summary>
+    /// <param name="sql">The raw SQL predicate with zero-based placeholders.</param>
+    /// <param name="parameters">Values referenced by placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> WhereRaw(string sql, params object?[] parameters);
+
+    /// <summary>Adds a caller-supplied SQL predicate using AND.</summary>
+    /// <param name="sql">The raw SQL predicate with zero-based placeholders.</param>
+    /// <param name="parameters">Values referenced by placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> AndWhereRaw(string sql, params object?[] parameters);
+
+    /// <summary>Adds a caller-supplied SQL predicate using OR.</summary>
+    /// <param name="sql">The raw SQL predicate with zero-based placeholders.</param>
+    /// <param name="parameters">Values referenced by placeholders.</param>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> OrWhereRaw(string sql, params object?[] parameters);
 
     /// <summary>Adds a parameterized condition on a mapped property or supported expression using AND.</summary>
     /// <param name="property">An expression selecting a mapped property or supported expression.</param>
