@@ -105,7 +105,7 @@ public sealed partial class QueryAnalyzer
                     error = "Column arrays must not contain default null names or selectors";
                 }
 
-                if (!elements.IsDefault && elements.Length == 0 && invocation.TargetMethod.Name != "OnConflict")
+                if (elements is { IsDefault: false, Length: 0 } && invocation.TargetMethod.Name != "OnConflict")
                 {
                     error = "At least one column is required";
                 }
@@ -195,7 +195,7 @@ public sealed partial class QueryAnalyzer
         if (result is IPropertyReferenceOperation reference
             && IsModelPropertyOwner(reference.Instance, lambda.Symbol.Parameters.FirstOrDefault(), namedJoin)
             && reference.Property.GetMethod?.DeclaredAccessibility == Accessibility.Public
-            && !reference.Property.IsStatic && !reference.Property.IsIndexer)
+            && reference.Property is { IsStatic: false, IsIndexer: false })
         {
             property = reference.Property;
             return true;
@@ -240,7 +240,7 @@ public sealed partial class QueryAnalyzer
     }
 
     private static bool IsJoinedRow(INamedTypeSymbol type) =>
-        type.Name == "JoinedRow" && type.Arity == 2
+        type is { Name: "JoinedRow", Arity: 2 }
         && type.ContainingNamespace.ToDisplayString() == "SqlQueryBuilderAot.Models.Joins";
 
     private static bool TryColumnName(IOperation value, out string? name)

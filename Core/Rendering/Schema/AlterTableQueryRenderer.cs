@@ -39,7 +39,7 @@ internal static class AlterTableQueryRenderer
         if (state.Action is AlterTableAction.ColumnChange change)
         {
             dialect.GetColumnType(change.Column.Type, change.Column.Length, change.Column.Precision, change.Column.Scale);
-            if (!capabilities.SupportsAddNotNullWithoutDefault && change.Add && !change.Column.Nullable &&
+            if (!capabilities.SupportsAddNotNullWithoutDefault && change is { Add: true, Column.Nullable: false } &&
                 (!change.Column.HasDefault || change.Column.DefaultValue is null or DBNull))
             {
                 throw new InvalidOperationException(

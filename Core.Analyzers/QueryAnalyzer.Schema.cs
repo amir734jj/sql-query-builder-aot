@@ -82,7 +82,7 @@ public sealed partial class QueryAnalyzer
                 if ((owner is null || IsNull(owner) || Unwrap(owner.Value).ConstantValue.HasValue)
                     && (ownerType is null or INamedTypeSymbol || explicitSchema))
                 {
-                    foreach (var foreign in calls.Where(call => call.TargetMethod.Name == "ForeignKey" && call.TargetMethod.TypeArguments.Length == 1))
+                    foreach (var foreign in calls.Where(call => call.TargetMethod is { Name: "ForeignKey", TypeArguments.Length: 1 }))
                     {
                         if (MappedSchema(foreign.TargetMethod.TypeArguments[0]) is { } schema && !StringComparer.OrdinalIgnoreCase.Equals(schema, ownerSchema))
                         {
@@ -273,7 +273,7 @@ public sealed partial class QueryAnalyzer
         }
 
         if ((database is "SQLite" or "PostgreSQL"
-                && ((constant is string text && text.Contains('\0')) || (constant is char character && character == '\0')))
+                && ((constant is string text && text.Contains('\0')) || constant is char and '\0'))
             || (database is "SQLite" or "PostgreSQL" or "MySQL" or "MariaDB"
                 && ((constant is double number && (double.IsNaN(number) || double.IsInfinity(number)))
                     || (constant is float single && (float.IsNaN(single) || float.IsInfinity(single))))))

@@ -245,12 +245,12 @@ public sealed partial class QueryAnalyzer
             }
             else if (declaringType.ToDisplayString() == "System.MemoryExtensions"
                 && method.Parameters.Length is 2 or 3 && call.Instance is null
-                && (call.Arguments.Length == 2 || (call.Arguments.Length == 3
-                    && call.Arguments[2].Value.ConstantValue is { HasValue: true, Value: null })))
+                && (call.Arguments.Length == 2
+                    || (call.Arguments.Length == 3
+                        && call.Arguments[2].Value.ConstantValue is { HasValue: true, Value: null })))
             {
                 var source = call.Arguments[0].Value;
-                if (source is IConversionOperation { Operand.Type: IArrayTypeSymbol } conversion
-                    && conversion.Type is INamedTypeSymbol { MetadataName: "ReadOnlySpan`1", ContainingNamespace: { } ns }
+                if (source is IConversionOperation { Operand.Type: IArrayTypeSymbol, Type: INamedTypeSymbol { MetadataName: "ReadOnlySpan`1", ContainingNamespace: { } ns } } conversion
                     && ns.ToDisplayString() == "System")
                 {
                     collection = conversion.Operand;
@@ -315,9 +315,8 @@ public sealed partial class QueryAnalyzer
                     return this.IsColumn(property.Instance!);
                 }
 
-                return !property.Property.IsStatic && !property.Property.IsIndexer
-                    && property.Property.GetMethod?.DeclaredAccessibility == Accessibility.Public
-                    && IsModelPropertyOwner(property.Instance, input, namedJoin);
+                return property.Property is { IsStatic: false, IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public }
+                       && IsModelPropertyOwner(property.Instance, input, namedJoin);
             }
 
             return false;
@@ -343,12 +342,12 @@ public sealed partial class QueryAnalyzer
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.BitwiseNegation, OperatorMethod: null } unary
                     when IsSignedBitwiseType(unary.Type):
                     return this.Scalar(unary.Operand);
-                case IBinaryOperation bits when bits.OperatorMethod is null && IsSignedBitwiseType(bits.Type)
-                    && bits.OperatorKind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr:
+                case IBinaryOperation { OperatorMethod: null } bits when IsSignedBitwiseType(bits.Type)
+                                                                         && bits.OperatorKind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr:
                     return this.Scalar(bits.LeftOperand) ?? this.Scalar(bits.RightOperand);
-                case ICoalesceOperation coalesce when !coalesce.ValueConversion.IsUserDefined:
+                case ICoalesceOperation { ValueConversion.IsUserDefined: false } coalesce:
                     return this.Scalar(coalesce.Value) ?? this.Scalar(coalesce.WhenNull);
-                case IBinaryOperation binary when !binary.IsChecked && binary.Type is { } type && IsNumeric(type)
+                case IBinaryOperation { IsChecked: false, Type: { } type } binary when IsNumeric(type)
                     && (binary.OperatorMethod is null || binary.OperatorMethod.ContainingType.SpecialType == SpecialType.System_Decimal)
                     && binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide:
                     return this.Scalar(binary.LeftOperand) ?? this.Scalar(binary.RightOperand);

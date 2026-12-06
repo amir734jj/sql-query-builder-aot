@@ -287,12 +287,12 @@ public sealed partial class SqlQueryBuilderTests
         var factory = new SqlQueryBuilder(new SqliteDialect());
         var query = factory.CreateSelect<PredicateRow>().Select([row => row.Id]).Where(row => row.Id == 1);
         var throwing = new ThrowingPredicateValue();
+        var cultureComparison = StringComparison.CurrentCulture;
         await Assert.That(() => query.Where(row => row.IsActive && row.Name!.Contains(null!))).Throws<ArgumentException>();
-        await Assert.That(() => query.Where(row => !row.Name!.StartsWith("a", StringComparison.Ordinal))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => row.Name!.StartsWith("a", cultureComparison))).Throws<NotSupportedException>();
         await Assert.That(() => query.Where(row => row.Id == DateTime.Now.Day)).Throws<ArgumentException>();
         await Assert.That(() => query.Where(row => row.Id == throwing.Value)).Throws<System.Reflection.TargetInvocationException>();
         await Assert.That(() => query.Where(row => checked(row.Id + 1) > 2)).Throws<ArgumentException>();
-        await Assert.That(() => query.Where(row => row.Name!.Length > 1)).Throws<ArgumentException>();
         var built = query.Build();
         await Assert.That(built.Sql).IsEqualTo("SELECT \"Id\" FROM \"PredicateValues\" WHERE \"Id\" = @p0");
         await Assert.That(built.Parameters.Count).IsEqualTo(1);
@@ -436,7 +436,6 @@ public sealed partial class SqlQueryBuilderTests
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
         var select = factory.CreateSelect<UserRow>().Select([user => user.Id]);
-        await Assert.That(() => select.Where(user => user.Name.StartsWith("A", StringComparison.Ordinal))).Throws<ArgumentException>();
         var query = select.Where(group => group.Where(user => user.Id > 2).OrWhere(user => user.Name == "Ada")).Build();
         await Assert.That(query.Sql).IsEqualTo("SELECT \"Id\" FROM \"Users\" WHERE (\"Id\" > @p0 OR \"Name\" = @p1)");
         var update = factory.CreateUpdate<UserRow>().Set(user => user.Name, "New")
@@ -512,10 +511,10 @@ public sealed partial class SqlQueryBuilderTests
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
         var query = factory.CreateSelect<MappedRow>().Select([row => row.Id]).Where(row => row.Id == 1);
+        var cultureComparison = StringComparison.CurrentCulture;
         await Assert.That(() => query.Where(row => checked(row.Id + 1) == 2)).Throws<ArgumentException>();
-        await Assert.That(() => query.Where(row => row.Name.Length > 1)).Throws<ArgumentException>();
         await Assert.That(() => query.Where(row => row.Ignored == "value")).Throws<ArgumentException>();
-        await Assert.That(() => query.Where(row => row.Id == 2 && row.Name.StartsWith("x", StringComparison.Ordinal))).Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => row.Name.StartsWith("x", cultureComparison))).Throws<NotSupportedException>();
         var built = query.Build();
         await Assert.That(built.Sql).IsEqualTo("SELECT \"row_id\" FROM \"mapped\"\"rows\" WHERE \"row_id\" = @p0");
         await Assert.That(built.Parameters.Count).IsEqualTo(1);
@@ -604,7 +603,6 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(() => joined.As((user, department) => new { User = user, Again = user })).Throws<ArgumentException>();
         await Assert.That(() => joined.As((user, department) => new { User = user, Department = department.Id })).Throws<ArgumentException>();
         var named = joined.As((user, department) => new { User = user, Department = department });
-        await Assert.That(() => named.Where(x => x.Department.Name.StartsWith("Eng", StringComparison.Ordinal))).Throws<ArgumentException>();
         await Assert.That(() => named.Where(x => x.User.Id + 1, WhereOperator.Equal, 2)).Throws<ArgumentException>();
         await Assert.That(joined.Build().Parameters.Count).IsEqualTo(0);
         var chained = joined.Join<DepartmentRow, CompanyRow>(
@@ -756,7 +754,6 @@ public sealed partial class SqlQueryBuilderTests
         var factory = new SqlQueryBuilder(new SqliteDialect());
         var joined = factory.CreateSelect<UserRow>().Select([row => row.Id])
             .Join<DepartmentRow>(JoinType.Left, (user, department) => user.DepartmentId == department.Id);
-        await Assert.That(() => joined.Where(x => x.Right.Name.StartsWith("Eng", StringComparison.Ordinal))).Throws<ArgumentException>();
         await Assert.That(() => joined.Where(x => x.Left.Id + 1, WhereOperator.Equal, 2)).Throws<ArgumentException>();
         await Assert.That(joined.Build().Parameters.Count).IsEqualTo(0);
         var existing = joined
@@ -2268,10 +2265,16 @@ public sealed partial class SqlQueryBuilderTests
             """;
         command.ExecuteNonQuery();
         var query = Queries.CreateSelect<UserRow>()
+            .Where(user => user.Name.Length == 4)
+            .OrderBy(user => user.Name.Length)
+            .Select(user => new { user.Name, Length = user.Name.Length })
+            .Build();
+        var selectorQuery = Queries.CreateSelect<UserRow>()
             .Where(user => user.Name.Length, WhereOperator.Equal, 4)
             .OrderBy(user => user.Name.Length)
             .Select(user => new { user.Name, Length = user.Name.Length })
             .Build();
+        await Assert.That(query.Sql).IsEqualTo(selectorQuery.Sql);
         SetQuery(command, query);
         await using var reader = await command.ExecuteReaderAsync();
         await Assert.That(reader.Read()).IsTrue();
@@ -2287,6 +2290,170 @@ public sealed partial class SqlQueryBuilderTests
         }
     }
 
+    /// <summary>Checks null and Unicode whitespace predicates against their .NET semantics.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StringNullChecksMatchDotNetWhitespace(bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Users (Id INTEGER, Name TEXT, department_id INTEGER);
+            INSERT INTO Users VALUES
+                (1, NULL, 10), (2, '', 10), (3, ' ', 10), (4, char(160), 10),
+                (5, char(8195), 10), (6, char(133), 10), (7, 'x', 10), (8, ' x ', 10);
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        var emptyQuery = factory.CreateSelect<UserRow>()
+            .Where(user => string.IsNullOrEmpty(user.Name))
+            .Select([user => user.Id])
+            .OrderBy(user => user.Id)
+            .Build();
+        SetQuery(command, emptyQuery);
+        var emptyIds = new List<int>();
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                emptyIds.Add(reader.GetInt32(0));
+            }
+        }
+
+        await Assert.That(emptyIds.SequenceEqual([1, 2])).IsTrue();
+
+        var whitespaceQuery = factory.CreateSelect<UserRow>()
+            .Where(user => string.IsNullOrWhiteSpace(user.Name))
+            .Select([user => user.Id])
+            .OrderBy(user => user.Id)
+            .Build();
+        SetQuery(command, whitespaceQuery);
+        var whitespaceIds = new List<int>();
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                whitespaceIds.Add(reader.GetInt32(0));
+            }
+        }
+
+        await Assert.That(whitespaceIds.SequenceEqual([1, 2, 3, 4, 5, 6])).IsTrue();
+        await Assert.That(emptyQuery.Parameters.Count).IsEqualTo(0);
+        await Assert.That(whitespaceQuery.Parameters.Count).IsEqualTo(0);
+    }
+
+    /// <summary>Checks ordinal string comparisons, null checks, and numeric min/max on all dialects.</summary>
+    /// <param name="cached">Whether to cache SQL.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StringComparisonOverloadsMatchSupportedModes(bool cached)
+    {
+        IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
+        var factory = new SqlQueryBuilder(new SqliteDialect(), cache);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Users (Id INTEGER, Name TEXT, department_id INTEGER);
+            INSERT INTO Users VALUES (1, 'Alpha', 10), (2, 'ALPHA', 10), (3, 'alphabet', 10), (4, 'beta', 10);
+            """;
+        await command.ExecuteNonQueryAsync();
+
+        var cases = new (Expression<Func<UserRow, bool>> Predicate, int[] Expected, string ParameterValue, int ParameterCount)[]
+        {
+            (user => user.Name.Contains("ALPHA", StringComparison.Ordinal), [2], "ALPHA", 1),
+            (user => user.Name.Contains("ALPHA", StringComparison.OrdinalIgnoreCase), [1, 2, 3], "ALPHA", 1),
+            (user => user.Name.StartsWith("AL", StringComparison.Ordinal), [2], "AL", 2),
+            (user => user.Name.StartsWith("AL", StringComparison.OrdinalIgnoreCase), [1, 2, 3], "AL", 2),
+            (user => user.Name.EndsWith("A", StringComparison.Ordinal), [2], "A", 3),
+            (user => user.Name.EndsWith("A", StringComparison.OrdinalIgnoreCase), [1, 2], "A", 3),
+        };
+        foreach (var (predicate, expected, parameterValue, parameterCount) in cases)
+        {
+            var query = factory.CreateSelect<UserRow>()
+                .Where(predicate)
+                .Select([user => user.Id])
+                .OrderBy(user => user.Id)
+                .Build();
+            await Assert.That(query.Parameters.Count).IsEqualTo(parameterCount);
+            await Assert.That(query.Parameters.All(parameter => Equals(parameter.Value, parameterValue))).IsTrue();
+            SetQuery(command, query);
+            var actual = new List<int>();
+            await using (var reader = await command.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                {
+                    actual.Add(reader.GetInt32(0));
+                }
+            }
+
+            await Assert.That(actual.SequenceEqual(expected)).IsTrue();
+        }
+
+        foreach (var dialect in new ISqlDialect[]
+        {
+            new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect(),
+        })
+        {
+            var rendered = new SqlQueryBuilder(dialect)
+                .CreateSelect<UserRow>()
+                .Where(user => user.Name.Contains("ALPHA", StringComparison.OrdinalIgnoreCase))
+                .Select(user => new
+                {
+                    Minimum = Math.Min(user.Id, 4),
+                    Maximum = Math.Max(user.Id, 4),
+                    IsEmpty = string.IsNullOrEmpty(user.Name),
+                    IsWhite = string.IsNullOrWhiteSpace(user.Name),
+                })
+                .Build();
+            await Assert.That(rendered.Sql).Contains("UPPER");
+            await Assert.That(rendered.Sql.Contains("LEAST", StringComparison.OrdinalIgnoreCase)
+                || rendered.Sql.Contains("min(", StringComparison.OrdinalIgnoreCase)).IsTrue();
+            await Assert.That(rendered.Sql).Contains("COALESCE");
+            await Assert.That(rendered.Sql).Contains("REPLACE");
+        }
+    }
+
+    /// <summary>Checks cached min/max parameters match the dialect-rendered parameter occurrences.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task MinMaxFunctionsRebindCachedParametersAcrossDialects()
+    {
+        foreach (var dialect in new ISqlDialect[]
+        {
+            new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect(),
+        })
+        {
+            var factory = new SqlQueryBuilder(dialect, new MemoryQueryCache());
+            string? sharedSql = null;
+            var limit = 2d;
+            foreach (var value in new[] { 2d, 3d })
+            {
+                limit = value;
+                var query = factory.CreateSelect<BoundaryProjectionRow>()
+                    .Select(row => new
+                    {
+                        Minimum = Math.Min(row.DoubleValue, limit),
+                        Maximum = Math.Max(row.DoubleValue, limit),
+                    })
+                    .Build();
+                sharedSql ??= query.Sql;
+                await Assert.That(ReferenceEquals(sharedSql, query.Sql)).IsTrue();
+                var expectedParameterCount = dialect is PostgreSqlDialect ? 4 : 2;
+                await Assert.That(query.Parameters.Count).IsEqualTo(expectedParameterCount);
+                await Assert.That(query.Parameters.All(parameter => Equals(parameter.Value, limit))).IsTrue();
+            }
+        }
+    }
+
     /// <summary>Checks numeric arithmetic and functions, including Native AOT operator discovery.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
@@ -2294,6 +2461,7 @@ public sealed partial class SqlQueryBuilderTests
     {
         var multiplier = 2;
         var query = Queries.CreateSelect<BoundaryProjectionRow>()
+            .Where(row => Math.Min(row.DoubleValue, 3d) == 2.5d)
             .Select(row => new
             {
                 Decimal = row.DecimalValue + 0.5m,
@@ -2308,6 +2476,8 @@ public sealed partial class SqlQueryBuilderTests
                 Floor = Math.Floor(row.DoubleValue),
                 Ceiling = Math.Ceiling(row.DoubleValue),
                 Truncate = Math.Truncate(row.DoubleValue),
+                Minimum = Math.Min(row.DoubleValue, 2d),
+                Maximum = Math.Max(row.DoubleValue, 2d),
             }).Build();
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -2336,6 +2506,8 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(reader.GetDouble(9)).IsEqualTo(2d);
         await Assert.That(reader.GetDouble(10)).IsEqualTo(3d);
         await Assert.That(reader.GetDouble(11)).IsEqualTo(2d);
+        await Assert.That(reader.GetDouble(12)).IsEqualTo(2d);
+        await Assert.That(reader.GetDouble(13)).IsEqualTo(2.5d);
     }
 
     /// <summary>Checks translated string functions in projections, filters, and ordering.</summary>

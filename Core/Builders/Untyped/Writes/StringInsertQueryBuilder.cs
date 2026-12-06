@@ -170,8 +170,14 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     public IInsertConflictQueryBuilder OnConflict(params string[] columns)
     {
         this.ValidateConflictStart();
-        if (!this.context.IsPlanningOnly && this.context.Dialect is not IDialectCapabilities
-            { InsertConflictSyntax: InsertConflictSyntax.OnConflict })
+        if (this.context is
+            {
+                IsPlanningOnly: false,
+                Dialect: not IDialectCapabilities
+                {
+                    InsertConflictSyntax: InsertConflictSyntax.OnConflict,
+                },
+            })
         {
             throw new NotSupportedException("The SQL dialect does not support ON CONFLICT.");
         }
@@ -186,8 +192,14 @@ internal sealed class StringInsertQueryBuilder : IInsertQueryBuilder, IInsertTar
     public IUpsertSetQueryBuilder OnDuplicateKeyUpdate()
     {
         this.ValidateConflictStart();
-        if (!this.context.IsPlanningOnly && this.context.Dialect is not IDialectCapabilities
-            { InsertConflictSyntax: InsertConflictSyntax.OnDuplicateKey })
+        if (this.context is
+            {
+                IsPlanningOnly: false,
+                Dialect: not IDialectCapabilities
+                {
+                    InsertConflictSyntax: InsertConflictSyntax.OnDuplicateKey,
+                },
+            })
         {
             throw new NotSupportedException("The SQL dialect does not support ON DUPLICATE KEY UPDATE.");
         }

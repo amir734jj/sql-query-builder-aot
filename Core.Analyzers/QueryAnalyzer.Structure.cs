@@ -205,11 +205,10 @@ public sealed partial class QueryAnalyzer
                 error = "Join aliases must be unique";
             }
 
-            if (error is null && method.TypeArguments.Length == 1 && root.TargetMethod.Name == "CreateSelect"
-                && root.TargetMethod.TypeArguments.Length == 1
+            if (error is null && method.TypeArguments.Length == 1 && root.TargetMethod is { Name: "CreateSelect", TypeArguments.Length: 1 }
                 && (SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], root.TargetMethod.TypeArguments[0])
-                    || calls.Skip(1).Any(call => call.TargetMethod.Name == "Join" && call.TargetMethod.TypeArguments.Length == 1
-                        && SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], call.TargetMethod.TypeArguments[0]))))
+                    || calls.Skip(1).Any(call => call.TargetMethod is { Name: "Join", TypeArguments.Length: 1 }
+                                                 && SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], call.TargetMethod.TypeArguments[0]))))
             {
                 error = "Each model type can appear only once in a query; self-joins are not supported";
             }

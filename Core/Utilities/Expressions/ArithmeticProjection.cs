@@ -171,12 +171,6 @@ internal static class ArithmeticProjection<
             return new ArithmeticValue(constant.Value);
         }
 
-        if (body is MemberExpression length && length.Member.Name == nameof(string.Length)
-            && length.Expression?.Type == typeof(string))
-        {
-            return new ArithmeticFunction("STR_LENGTH", ParseSafe(length.Expression, parameter, cache, dialect));
-        }
-
         if (body is MemberExpression datePart && TryParseDatePart(datePart, parameter, cache, dialect, out var part))
         {
             return part;
@@ -203,7 +197,7 @@ internal static class ArithmeticProjection<
             && call.Method.Name == nameof(string.Concat))
         {
             var operands = call.Arguments.ToArray();
-            if (operands.Length == 1 && operands[0] is NewArrayExpression { NodeType: ExpressionType.NewArrayInit } array
+            if (operands is [NewArrayExpression { NodeType: ExpressionType.NewArrayInit } array]
                 && array.Type == typeof(string[]))
             {
                 operands = array.Expressions.ToArray();
@@ -237,6 +231,12 @@ internal static class ArithmeticProjection<
             return true;
         }
 
+        if (ScalarExpressionFeatures.TryParseStringPredicate(
+            call, expression => Parse(expression, parameter, cache, dialect), out result))
+        {
+            return true;
+        }
+
         if (call.Object is null || call.Object.Type != typeof(string) || call.Method.DeclaringType != typeof(string))
         {
             return false;
@@ -248,9 +248,6 @@ internal static class ArithmeticProjection<
             nameof(string.ToLower) when call.Arguments.Count == 0 => "STR_LOWER",
             nameof(string.Trim) when call.Arguments.Count == 0 => "STR_TRIM",
             nameof(string.Substring) when call.Arguments.Count is 1 or 2 => "STR_SUBSTRING",
-            nameof(string.Contains) when call.Arguments.Count == 1 && call.Arguments[0].Type == typeof(string) => "STR_CONTAINS",
-            nameof(string.StartsWith) when call.Arguments.Count == 1 && call.Arguments[0].Type == typeof(string) => "STR_STARTS_WITH",
-            nameof(string.EndsWith) when call.Arguments.Count == 1 && call.Arguments[0].Type == typeof(string) => "STR_ENDS_WITH",
             _ => null,
         };
         if (name is null)
@@ -426,7 +423,7 @@ internal static class ArithmeticProjection<
     private static int ReadNonNegativeInt(Expression expression)
     {
         var value = ReadCapturedValue(expression);
-        return value is int { } integer && integer >= 0
+        return value is int { } integer and >= 0
             ? integer
             : throw new ArgumentException("Substring indexes and lengths must be non-negative integer constants.", nameof(expression));
     }

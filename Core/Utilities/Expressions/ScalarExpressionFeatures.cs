@@ -45,8 +45,13 @@ internal static class ScalarExpressionFeatures
     /// <param name="expression">The expression to translate.</param>
     /// <param name="parse">The recursive scalar parser.</param>
     /// <param name="result">The translated expression.</param>
+    /// <param name="readCapturedValue">Optional reader for caller-approved captured values.</param>
     /// <returns>Whether the expression has a supported feature shape.</returns>
-    internal static bool TryParse(Expression expression, Func<Expression, ArithmeticExpression> parse, out ArithmeticExpression result)
+    internal static bool TryParse(
+        Expression expression,
+        Func<Expression, ArithmeticExpression> parse,
+        out ArithmeticExpression result,
+        Func<Expression, object?>? readCapturedValue = null)
     {
         result = null!;
         if (expression is MemberExpression { Expression: not null } member
@@ -80,6 +85,17 @@ internal static class ScalarExpressionFeatures
             return true;
         }
 
+        if (expression is MemberExpression
+            {
+                Member: PropertyInfo { Name: nameof(string.Length), DeclaringType: var declaringType },
+                Expression: { Type: var expressionType } instance,
+            }
+            && declaringType == typeof(string) && expressionType == typeof(string))
+        {
+            result = Function("STR_LENGTH", parse(instance));
+            return true;
+        }
+
         if (expression is BinaryExpression { NodeType: ExpressionType.And or ExpressionType.Or or ExpressionType.ExclusiveOr, Method: null } bits
             && IsSignedInteger(bits.Type))
         {
@@ -103,11 +119,24 @@ internal static class ScalarExpressionFeatures
         }
 
         if (expression.Type == typeof(bool)
-            && ((expression is BinaryExpression binaryBoolean
-                    && binaryBoolean.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse
-                        or ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
-                        or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual)
-                || expression is UnaryExpression { NodeType: ExpressionType.Not, Method: null }))
+            && expression is
+                (BinaryExpression
+                {
+                    NodeType: ExpressionType.AndAlso
+                        or ExpressionType.OrElse
+                        or ExpressionType.Equal
+                        or ExpressionType.NotEqual
+                        or ExpressionType.LessThan
+                        or ExpressionType.LessThanOrEqual
+                        or ExpressionType.GreaterThan
+                        or ExpressionType.GreaterThanOrEqual,
+                }
+
+                or UnaryExpression
+                {
+                    NodeType: ExpressionType.Not,
+                    Method: null,
+                }))
         {
             result = ParseBoolean(expression, parse);
             return true;
@@ -122,11 +151,41 @@ internal static class ScalarExpressionFeatures
                 return true;
             }
 
+            if (math.Method.Name is nameof(Math.Min) or nameof(Math.Max)
+                && math.Arguments.Count == 2
+                && ArithmeticTypes.IsNumeric(math.Type)
+                && math.Arguments.All(argument => ArithmeticTypes.IsNumeric(argument.Type)))
+            {
+                var name = math.Method.Name == nameof(Math.Min) ? "NUM_MIN" : "NUM_MAX";
+                result = new ArithmeticFunction(name, math.Arguments.Select(parse).ToArray());
+                return true;
+            }
+
             if (math.Method.Name == nameof(Math.Round))
             {
                 result = ParseRound(math, parse);
                 return true;
             }
+        }
+
+        if (expression is MethodCallExpression nullStringCheck
+            && nullStringCheck.Method.DeclaringType == typeof(string)
+            && nullStringCheck.Object is null
+            && nullStringCheck.Arguments is [{ Type: var argumentType }]
+            && argumentType == typeof(string)
+            && nullStringCheck.Method.Name is nameof(string.IsNullOrEmpty) or nameof(string.IsNullOrWhiteSpace))
+        {
+            var name = nullStringCheck.Method.Name == nameof(string.IsNullOrEmpty)
+                ? "STR_IS_NULL_OR_EMPTY"
+                : "STR_IS_NULL_OR_WHITESPACE";
+            result = new ArithmeticFunction(name, parse(nullStringCheck.Arguments[0]));
+            return true;
+        }
+
+        if (expression is MethodCallExpression stringPredicate
+            && TryParseStringPredicate(stringPredicate, parse, out result, readCapturedValue))
+        {
+            return true;
         }
 
         if (expression is MethodCallExpression replace
@@ -147,6 +206,62 @@ internal static class ScalarExpressionFeatures
         }
 
         return false;
+    }
+
+    /// <summary>Checks whether a string search call has a supported argument shape.</summary>
+    /// <param name="call">The method call.</param>
+    /// <returns>Whether the method is a string search predicate.</returns>
+    internal static bool IsStringPredicate(MethodCallExpression call) =>
+        call.Method.DeclaringType == typeof(string) && call.Object?.Type == typeof(string)
+        && call.Method.Name is nameof(string.Contains) or nameof(string.StartsWith) or nameof(string.EndsWith)
+        && ((call.Arguments is [{ Type: var argumentType }] && argumentType == typeof(string))
+            || (call.Arguments is [{ Type: var valueType }, { Type: var comparisonType }]
+                && valueType == typeof(string) && comparisonType == typeof(StringComparison)));
+
+    /// <summary>Translates supported string search overloads.</summary>
+    /// <param name="call">The string search call.</param>
+    /// <param name="parse">The recursive scalar parser.</param>
+    /// <param name="result">The translated expression.</param>
+    /// <param name="readCapturedValue">Optional reader for caller-approved captured values.</param>
+    /// <remarks>OrdinalIgnoreCase uses SQL uppercasing; Unicode mappings vary by dialect, and SQLite's built-in UPPER is ASCII-only.</remarks>
+    /// <returns>Whether the call was translated.</returns>
+    internal static bool TryParseStringPredicate(
+        MethodCallExpression call,
+        Func<Expression, ArithmeticExpression> parse,
+        out ArithmeticExpression result,
+        Func<Expression, object?>? readCapturedValue = null)
+    {
+        result = null!;
+        if (!IsStringPredicate(call))
+        {
+            return false;
+        }
+
+        var readValue = readCapturedValue ?? ReadValue;
+        var comparison = call.Arguments.Count == 1
+            ? StringComparison.Ordinal
+            : readValue(call.Arguments[1]) is StringComparison mode
+                ? mode
+                : throw new ArgumentException("String comparison requires a captured StringComparison value.", nameof(call));
+        var suffix = comparison switch
+        {
+            StringComparison.Ordinal => string.Empty,
+            StringComparison.OrdinalIgnoreCase => "_ORDINAL_IGNORE_CASE",
+            _ => throw new NotSupportedException("String search supports only Ordinal and OrdinalIgnoreCase comparisons."),
+        };
+        if (readValue(call.Arguments[0]) is not string value)
+        {
+            throw new ArgumentException("String predicates require a non-null string argument.", nameof(call));
+        }
+
+        var name = call.Method.Name switch
+        {
+            nameof(string.Contains) => "STR_CONTAINS",
+            nameof(string.StartsWith) => "STR_STARTS_WITH",
+            _ => "STR_ENDS_WITH",
+        };
+        result = new ArithmeticFunction(name + suffix, [parse(call.Object!), new ArithmeticValue(value)]);
+        return true;
     }
 
     /// <summary>Translates C# boolean tests, including lifted comparisons, without propagating SQL UNKNOWN.</summary>

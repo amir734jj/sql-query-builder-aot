@@ -29,4 +29,10 @@ internal sealed record ArithmeticFunction(string Name, ArithmeticExpression[] Ar
         "NUM_TRUNCATE" => ArithmeticFunctionKind.Truncate,
         _ => ArithmeticFunctionKind.Other,
     };
+
+    /// <summary>Gets a value indicating whether this function renders a boolean expression.</summary>
+    internal bool IsBoolean => this.Name is
+        "STR_CONTAINS" or "STR_STARTS_WITH" or "STR_ENDS_WITH"
+        or "STR_CONTAINS_ORDINAL_IGNORE_CASE" or "STR_STARTS_WITH_ORDINAL_IGNORE_CASE"
+        or "STR_ENDS_WITH_ORDINAL_IGNORE_CASE" or "STR_IS_NULL_OR_EMPTY" or "STR_IS_NULL_OR_WHITESPACE";
 }

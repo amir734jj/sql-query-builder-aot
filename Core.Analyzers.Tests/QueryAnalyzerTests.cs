@@ -819,7 +819,7 @@ public sealed class QueryAnalyzerTests
             "q.CreateSelect<User>().Select(\"*\").AndWhere(x => x.Name == \"amir\")"
             + ".Where(x => x.Name.EndsWith(\"amir\")).JoinAs<User, User>(JoinType.Left, \"t0\", \"other\", (x, y) => x.Id == y.Id).Build()");
         await Assert.That(diagnostics.Length).IsEqualTo(2);
-        await Assert.That(diagnostics.All(diagnostic => diagnostic.Id == "SQLAOT014" && diagnostic.Severity == DiagnosticSeverity.Warning)).IsTrue();
+        await Assert.That(diagnostics.All(diagnostic => diagnostic is { Id: "SQLAOT014", Severity: DiagnosticSeverity.Warning })).IsTrue();
         await Assert.That(string.Join(",", diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start).Select(diagnostic =>
             diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)))).IsEqualTo("AndWhere,Where");
     }

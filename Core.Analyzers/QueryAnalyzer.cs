@@ -283,8 +283,7 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     /// <param name="argument">The argument value.</param>
     /// <returns>The operation result.</returns>
     private static bool IsNull(IArgumentOperation? argument) =>
-        argument is null || (argument.ArgumentKind == ArgumentKind.DefaultValue
-            && argument.Parameter is { HasExplicitDefaultValue: true, ExplicitDefaultValue: null })
+        argument is null || argument is { ArgumentKind: ArgumentKind.DefaultValue, Parameter: { HasExplicitDefaultValue: true, ExplicitDefaultValue: null } }
         || IsNullValue(argument.Value);
 
     private static bool IsNullValue(IOperation value)

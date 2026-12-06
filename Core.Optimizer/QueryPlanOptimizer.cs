@@ -107,18 +107,10 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
 
     private static bool CanPrune(QueryState source)
     {
-        return !source.Distinct
-            && source.GroupBy.Length == 0
-            && source.Having.Length == 0
-            && source.OrderBy.Length == 0
-            && source.Unions is not { Length: > 0 }
-            && source.Columns.All(expression =>
-                expression.Column is not null
-                && !expression.IsWildcard
-                && expression.Aggregate is null
-                && expression.Arithmetic is null
-                && expression.JsonPath is null
-                && expression.Subquery is null);
+        return source is { Distinct: false, GroupBy.Length: 0, Having.Length: 0, OrderBy.Length: 0, Unions: not { Length: > 0 } }
+               && source.Columns.All(expression =>
+                   expression.Column is not null
+                   && expression is { IsWildcard: false, Aggregate: null, Arithmetic: null, JsonPath: null, Subquery: null });
     }
 
     private static string OutputName(SqlExpression expression)
@@ -317,18 +309,25 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
             (null, null) => true,
             (ArithmeticColumn first, ArithmeticColumn second) => first.Column == second.Column,
             (ArithmeticValue first, ArithmeticValue second) => EquivalentValue(first.Value, second.Value),
-            (ArithmeticBinary first, ArithmeticBinary second)
-                when first.Operator is "+" or "-" or "*" =>
+            (ArithmeticBinary { Operator: "+" or "-" or "*" } first, ArithmeticBinary second) =>
                 first.Operator == second.Operator
                 && EquivalentArithmetic(first.Left, second.Left)
                 && EquivalentArithmetic(first.Right, second.Right),
             (ArithmeticCoalesce first, ArithmeticCoalesce second) =>
                 EquivalentArithmetic(first.Left, second.Left)
                 && EquivalentArithmetic(first.Right, second.Right),
-            (ArithmeticFunction first, ArithmeticFunction second)
-                when first.Kind is ArithmeticFunctionKind.StringContains or ArithmeticFunctionKind.StringStartsWith
-                    or ArithmeticFunctionKind.StringEndsWith or ArithmeticFunctionKind.StringReplace or ArithmeticFunctionKind.Floor
-                    or ArithmeticFunctionKind.Ceiling or ArithmeticFunctionKind.Truncate =>
+            (ArithmeticFunction
+            {
+                Kind: ArithmeticFunctionKind.StringContains
+                    or ArithmeticFunctionKind.StringStartsWith
+                    or ArithmeticFunctionKind.StringEndsWith
+                    or ArithmeticFunctionKind.StringReplace
+                    or ArithmeticFunctionKind.Floor
+                    or ArithmeticFunctionKind.Ceiling
+                    or ArithmeticFunctionKind.Truncate,
+            }
+
+            first, ArithmeticFunction second) =>
                 first.Kind == second.Kind
                 && first.Arguments.Length == second.Arguments.Length
                 && first.Arguments.Select((argument, index) =>
@@ -383,10 +382,8 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                 return terms.Length == 1
                     ? terms[0].Predicate
                     : group with { Terms = terms };
-            case WhereExpressionComparison comparison
-                when comparison.Left is ArithmeticValue left
-                     && comparison.Right is ArithmeticValue right
-                     && TryCompare(left.Value, comparison.Keyword, right.Value, out var result):
+            case WhereExpressionComparison { Left: ArithmeticValue left, Right: ArithmeticValue right } comparison
+                when TryCompare(left.Value, comparison.Keyword, right.Value, out var result):
                 return new WhereBooleanPredicate(result);
             case WhereCondition { Operator: WhereOperator.In, Keyword: "IN" or "NOT IN" } membership:
                 var values = new List<object>(membership.Values.Length);
@@ -406,9 +403,8 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
                         Keyword = membership.Keyword == "IN" ? "=" : "<>",
                     }
                     : deduplicated;
-            case WhereCondition condition
-                when condition.Expression.Arithmetic is ArithmeticValue value
-                     && TryEvaluate(value.Value, condition.Operator, condition.Values, out var evaluated):
+            case WhereCondition { Expression.Arithmetic: ArithmeticValue value } condition
+                when TryEvaluate(value.Value, condition.Operator, condition.Values, out var evaluated):
                 return new WhereBooleanPredicate(evaluated);
             case WhereExistsPredicate exists:
                 return exists with { Query = Optimize(exists.Query) };

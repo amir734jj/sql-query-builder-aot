@@ -248,7 +248,7 @@ public sealed partial class QueryAnalyzer
         {
             var method = model.GetSymbolInfo(call, cancellationToken).Symbol as IMethodSymbol;
             if (method?.ContainingType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
-                && method.Name == "GetValueOrDefault" && method.Parameters.Length <= 1
+                && method is { Name: "GetValueOrDefault", Parameters.Length: <= 1 }
                 && IsNullableHelperType(method.ContainingType.TypeArguments[0])
                 && call.Expression is MemberAccessExpressionSyntax nullableMethod)
             {
@@ -399,7 +399,7 @@ public sealed partial class QueryAnalyzer
         }
 
         return !model.GetConstantValue(expression, token).HasValue
-            || (model.GetConstantValue(expression, token).Value is int value && value >= 0);
+            || model.GetConstantValue(expression, token).Value is int and >= 0;
     }
 
     private static bool IsCapturedValue(ExpressionSyntax expression, SemanticModel model, CancellationToken token)
@@ -457,7 +457,7 @@ public sealed partial class QueryAnalyzer
             var type = model.GetTypeInfo(argument.Expression, token).Type;
             if (value.HasValue && ((type?.SpecialType == SpecialType.System_Int32
                     && value.Value is int digits && (digits < 0 || digits > (method.ReturnType.SpecialType == SpecialType.System_Decimal ? 28 : 15)))
-                || (type?.ToDisplayString() == "System.MidpointRounding" && value.Value is int mode && mode is not (0 or 1))))
+                || (type?.ToDisplayString() == "System.MidpointRounding" && value.Value is int and not (0 or 1))))
             {
                 return false;
             }

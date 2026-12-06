@@ -266,8 +266,13 @@ public sealed partial class QueryAnalyzer
             error = ValidateCompleteShape(context, invocation, calls, root, database);
         }
 
-        if (error is null && complete && root.TargetMethod.Name == "CreateSelect" && root.TargetMethod.TypeArguments.Length == 1
-            && root.TargetMethod.TypeArguments[0] is INamedTypeSymbol source && family != "IProjectedSelectQueryBuilder"
+        INamedTypeSymbol? source = null;
+        if (root.TargetMethod is { Name: "CreateSelect" } rootMethod && rootMethod.TypeArguments.Length == 1)
+        {
+            source = rootMethod.TypeArguments[0] as INamedTypeSymbol;
+        }
+
+        if (error is null && complete && source is not null && family != "IProjectedSelectQueryBuilder"
             && name is "Build" or "Where" or "OrderBy" or "OrderByDescending")
         {
             foreach (var reference in name == "Build" ? calls : calls.Take(1))
@@ -275,14 +280,16 @@ public sealed partial class QueryAnalyzer
                 foreach (var parameter in reference.TargetMethod.Parameters.Where(parameter => parameter.Name is "property" or "properties"))
                 {
                     var selector = parameter.Type is IArrayTypeSymbol array ? array.ElementType : parameter.Type;
-                    if (selector is INamedTypeSymbol { Name: "Expression", TypeArguments.Length: 1 } expression
+                    if (selector is INamedTypeSymbol expression
+                        && expression.Name == "Expression"
+                        && expression.TypeArguments.Length == 1
                         && expression.TypeArguments[0] is INamedTypeSymbol { TypeArguments.Length: > 1 } function
                         && function.TypeArguments[0] is INamedTypeSymbol model
-                        && !IsJoinedRow(model)
-                        && !(reference.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder" && model.IsAnonymousType)
-                        && !SymbolEqualityComparer.Default.Equals(source, model)
-                        && !calls.Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery"
-                            && SymbolEqualityComparer.Default.Equals(model, call.TargetMethod.TypeArguments.LastOrDefault())))
+                                                                                                                                                      && !IsJoinedRow(model)
+                                                                                                                                                      && !(reference.TargetMethod.ContainingType.Name == "INamedJoinedSelectQueryBuilder" && model.IsAnonymousType)
+                                                                                                                                                      && !SymbolEqualityComparer.Default.Equals(source, model)
+                                                                                                                                                      && !calls.Any(call => call.TargetMethod.Name is "Join" or "JoinSubquery"
+                                                                                                                                                                            && SymbolEqualityComparer.Default.Equals(model, call.TargetMethod.TypeArguments.LastOrDefault())))
                     {
                         error = $"Model '{model.Name}' must be joined before it can be referenced";
                         break;
@@ -304,8 +311,8 @@ public sealed partial class QueryAnalyzer
             ? lambda.Body switch
             {
                 ExpressionSyntax body => body,
-                BlockSyntax body when body.Statements.Count == 1
-                    && body.Statements[0] is ReturnStatementSyntax { Expression: { } returned } => returned,
+                BlockSyntax block when block.Statements.Count == 1
+                    && block.Statements[0] is ReturnStatementSyntax { Expression: { } returned } => returned,
                 _ => null,
             }
             : null;

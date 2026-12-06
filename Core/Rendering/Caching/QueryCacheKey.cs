@@ -444,9 +444,13 @@ internal sealed class QueryCacheKey
                 this.Add(function.Name);
                 this.Add(function.Arguments.Length);
                 var argumentValueStarts = new int[function.Arguments.Length];
-                var argumentOrder = this.dialect is "mysql" or "mariadb" && function.Name == "STR_CONTAINS"
-                    ? new[] { 1, 0 }
-                    : Enumerable.Range(0, function.Arguments.Length);
+                IEnumerable<int> argumentOrder = Enumerable.Range(0, function.Arguments.Length);
+                if (this.dialect is "mysql" or "mariadb"
+                    && function.Name.StartsWith("STR_CONTAINS", StringComparison.Ordinal))
+                {
+                    argumentOrder = [1, 0];
+                }
+
                 foreach (var index in argumentOrder)
                 {
                     argumentValueStarts[index] = this.Values.Count;
@@ -462,13 +466,32 @@ internal sealed class QueryCacheKey
                         this.Values.AddRange(argumentValues);
                     }
                 }
-                else if (function.Name is "STR_STARTS_WITH" or "STR_ENDS_WITH")
+                else if (function.Name.StartsWith("STR_STARTS_WITH", StringComparison.Ordinal)
+                    || function.Name.StartsWith("STR_ENDS_WITH", StringComparison.Ordinal))
                 {
-                    var repeats = this.dialect == "sqlite" && function.Name == "STR_ENDS_WITH" ? 2 : 1;
+                    var repeats = 1;
+                    if (this.dialect == "sqlite"
+                        && function.Name.StartsWith("STR_ENDS_WITH", StringComparison.Ordinal))
+                    {
+                        repeats = 2;
+                    }
+
                     var argumentValues = this.Values.Skip(argumentValueStarts[1]).ToArray();
                     for (var index = 0; index < repeats; index++)
                     {
                         this.Values.AddRange(argumentValues);
+                    }
+                }
+                else if (this.dialect == "postgresql" && function.Name is "NUM_MIN" or "NUM_MAX")
+                {
+                    var originalValues = this.Values.ToArray();
+                    for (var index = 0; index < function.Arguments.Length; index++)
+                    {
+                        var end = index + 1 < function.Arguments.Length
+                            ? argumentValueStarts[index + 1]
+                            : originalValues.Length;
+                        this.Values.AddRange(originalValues.Skip(argumentValueStarts[index])
+                            .Take(end - argumentValueStarts[index]));
                     }
                 }
                 else if (this.dialect == "sqlite"
@@ -548,12 +571,8 @@ internal sealed class QueryCacheKey
 
                     this.Add((int)condition.Operator);
                     this.Add(condition.Keyword);
-                    if (condition.Expression.Arithmetic is ArithmeticFunction
-                        {
-                            Name: "STR_CONTAINS" or "STR_STARTS_WITH" or "STR_ENDS_WITH",
-                        }
-                        && condition.Operator == WhereOperator.Equal
-                        && condition.Values is [true])
+                    if (condition.Expression.Arithmetic is ArithmeticFunction { IsBoolean: true }
+                        && condition is { Operator: WhereOperator.Equal, Values: [true] })
                     {
                         this.Add(0);
                     }

@@ -60,7 +60,7 @@ internal static class QueryStateValidator
 
         foreach (var cte in ctes)
         {
-            if (cte.Recursive && cte.Query.Unions is not { Length: > 0 })
+            if (cte is { Recursive: true, Query.Unions: not { Length: > 0 } })
             {
                 throw new InvalidOperationException("A recursive CTE must contain an anchor query and a UNION recursive branch.");
             }

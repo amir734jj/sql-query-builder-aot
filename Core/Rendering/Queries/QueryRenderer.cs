@@ -447,12 +447,8 @@ internal static class QueryRenderer
     {
         if (condition.Expression.Arithmetic is { } arithmetic)
         {
-            if (arithmetic is ArithmeticFunction
-                {
-                    Name: "STR_CONTAINS" or "STR_STARTS_WITH" or "STR_ENDS_WITH",
-                }
-                && condition.Operator == WhereOperator.Equal
-                && condition.Values is [true])
+            if (arithmetic is ArithmeticFunction { IsBoolean: true }
+                && condition is { Operator: WhereOperator.Equal, Values: [true] })
             {
                 AppendArithmetic(sql, parameters, query, arithmetic, dialect);
                 return;
@@ -508,10 +504,7 @@ internal static class QueryRenderer
     private static void AppendComparisonOperand(
         StringBuilder sql, List<QueryParameter> parameters, QueryState query, ArithmeticExpression expression, ISqlDialect dialect)
     {
-        var booleanFunction = expression is ArithmeticFunction
-        {
-            Name: "STR_CONTAINS" or "STR_STARTS_WITH" or "STR_ENDS_WITH",
-        };
+        var booleanFunction = expression is ArithmeticFunction { IsBoolean: true };
         if (booleanFunction)
         {
             sql.Append('(');

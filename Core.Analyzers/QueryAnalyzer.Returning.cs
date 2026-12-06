@@ -51,7 +51,7 @@ public sealed partial class QueryAnalyzer
                     };
                     if (isCurrent
                         && (IsNullValue(value)
-                            || (!elements.IsDefault && elements.Length == 0)
+                            || elements is { IsDefault: false, Length: 0 }
                             || (value is IArrayCreationOperation { Initializer: null, DimensionSizes.Length: 1 } array
                                 && ConstantInt(array.DimensionSizes[0]) == 0)
                             || (value is IInvocationOperation { TargetMethod.Name: "Empty" } empty

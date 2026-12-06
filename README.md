@@ -306,7 +306,8 @@ Also supported with restricted operands:
 - **Negation and `Math.Abs`:** operands proven not to overflow, such as a widening
   cast or supported modulo expression.
 - **Numeric functions:** decimal/double `Math.Floor`, `Math.Ceiling`,
-  `Math.Truncate`, and `Math.Round(value[, digits][, mode])`.
+  `Math.Truncate`, `Math.Round(value[, digits][, mode])`, `Math.Min`, and
+  `Math.Max`.
   Rounding emulates .NET's default `MidpointRounding.ToEven`, or explicit
   `AwayFromZero`, rather than using the database's native midpoint rule.
   Digits must be 0..28 for decimal or 0..15 for double; other rounding modes
@@ -340,15 +341,20 @@ Also supported with restricted operands:
   - `ToLower()`
   - `Trim()`
   - `Length`
+  - `string.IsNullOrEmpty` and `string.IsNullOrWhiteSpace`
   - `Substring(start[, length])`
   - `Contains`
   - `StartsWith`
   - `EndsWith`
+  - `Contains`, `StartsWith`, and `EndsWith` overloads with
+    `StringComparison.Ordinal` or `StringComparison.OrdinalIgnoreCase`.
+    Culture-aware comparison modes are unsupported. Ignore-case matching uses
+    dialect SQL casing functions, so non-ASCII behavior can vary by database
+    (SQLite's built-in `UPPER` is ASCII-only).
   - Two-argument `Replace(string, string)` and `Replace(char, char)`, with
     constant or captured search/replacement fields. Matching is case-sensitive
     and literal, not a collation-sensitive comparison or a wildcard pattern.
     A null replacement removes matches; a null/empty search value is rejected.
-    `StringComparison` overloads are not supported.
 - **Date expressions:**
   - `DateTime`/`DateOnly` parts:
     - `Year`
@@ -803,10 +809,13 @@ var uniqueNames = queryBuilder.CreateSelect()
   String `Contains`, `StartsWith`, and `EndsWith` accept non-null constant or
   captured string arguments and use the existing dialect string functions,
   not `LIKE`: `%` and `_` remain literal characters. Matching follows the
-  dialect's existing string-function semantics, not .NET culture rules.
-  Comparer/culture overloads, checked arithmetic, numeric casts, arbitrary
-  method calls, indexers, and static member evaluation (except `string.Empty`)
-  are unsupported.
+  dialect's existing string-function semantics, not .NET culture rules. The
+  `StringComparison.Ordinal` and `OrdinalIgnoreCase` overloads are supported;
+  culture-aware comparison modes and custom comparers are unsupported.
+  `string.IsNullOrEmpty` and `string.IsNullOrWhiteSpace` are also supported.
+  `string.Length` can be used as a scalar expression, including in predicates.
+  Checked arithmetic, numeric casts, arbitrary method calls, indexers, and
+  static member evaluation (except `string.Empty`) are unsupported.
 
   Captured instance fields and public non-indexed properties can form chains
   rooted in captured objects. Their values are snapshotted when the filter is
@@ -1051,8 +1060,7 @@ queries, and projected queries are checked against the runtime predicate grammar
 ```csharp
 query.Where(x => CustomCheck(x.Name));       // SQLAOT013: external method call
 // No SQL generated: custom method calls are unsupported.
-query.Where(x => x.Name.Length > 3);         // SQLAOT013: unsupported predicate member
-// No SQL generated: Length is unsupported in boolean predicate expressions.
+query.Where(x => x.Name.Length > 3);         // Supported scalar predicate
 query.Where(x => x.Name!.Contains(text));    // Supported string predicate
 // PostgreSQL: WHERE strpos("Name", @p0) > 0
 //

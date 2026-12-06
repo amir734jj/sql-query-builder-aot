@@ -190,9 +190,7 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
         type == typeof(DateTime) || type == typeof(DateTimeOffset) || type.FullName == "System.DateOnly";
 
     private static bool IsStringPredicate(MethodCallExpression call) =>
-        call.Method.DeclaringType == typeof(string) && call.Object is not null
-        && call.Method.Name is nameof(string.Contains) or nameof(string.StartsWith) or nameof(string.EndsWith)
-        && call.Arguments is [{ Type: var type }] && type == typeof(string);
+        ScalarExpressionFeatures.IsStringPredicate(call);
 
     private static bool TryMembership(MethodCallExpression call, out Expression collection, out Expression item)
     {
@@ -209,11 +207,10 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
             item = call.Arguments[1];
         }
         else if (call.Method.DeclaringType == typeof(MemoryExtensions)
-            && (call.Arguments.Count == 2 || (call.Arguments.Count == 3 && call.Arguments[2] is ConstantExpression { Value: null }))
-            && call.Arguments[0] is MethodCallExpression { Method.Name: "op_Implicit", Arguments.Count: 1 } conversion
-            && conversion.Method.DeclaringType is { IsGenericType: true } spanType
-            && spanType.GetGenericTypeDefinition() == typeof(ReadOnlySpan<>)
-            && conversion.Arguments[0].Type.IsArray)
+                 && (call.Arguments.Count == 2 || call.Arguments is [_, _, ConstantExpression { Value: null }])
+                 && call.Arguments[0] is MethodCallExpression { Method: { Name: "op_Implicit", DeclaringType: { IsGenericType: true } spanType }, Arguments.Count: 1 } conversion
+                 && spanType.GetGenericTypeDefinition() == typeof(ReadOnlySpan<>)
+                 && conversion.Arguments[0].Type.IsArray)
         {
             collection = conversion.Arguments[0];
             item = call.Arguments[1];
@@ -318,7 +315,7 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
         }
 
         if (dialect is IArithmeticProjectionDialect
-            && ScalarExpressionFeatures.TryParse(expression, this.Scalar, out var feature))
+            && ScalarExpressionFeatures.TryParse(expression, this.Scalar, out var feature, Value))
         {
             return feature;
         }
@@ -348,20 +345,10 @@ internal sealed class PredicateParser(Func<Expression, ColumnReference?> column,
             return new ArithmeticBinary(op, this.Scalar(binary.Left), this.Scalar(binary.Right));
         }
 
-        if (expression is MethodCallExpression call && IsStringPredicate(call))
+        if (expression is MethodCallExpression call
+            && ScalarExpressionFeatures.TryParseStringPredicate(call, this.Scalar, out var stringPredicate, Value))
         {
-            if (Value(call.Arguments[0]) is not string text)
-            {
-                throw new ArgumentException("String predicates require a non-null string argument.");
-            }
-
-            var name = call.Method.Name switch
-            {
-                nameof(string.Contains) => "STR_CONTAINS",
-                nameof(string.StartsWith) => "STR_STARTS_WITH",
-                _ => "STR_ENDS_WITH",
-            };
-            return new ArithmeticFunction(name, [this.Scalar(call.Object!), new ArithmeticValue(text)]);
+            return stringPredicate;
         }
 
         throw Unsupported();

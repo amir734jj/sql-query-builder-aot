@@ -20,6 +20,35 @@ internal enum ArithmeticFunctionFamily
 /// <summary>Renders portable arithmetic functions for SQL dialect families.</summary>
 internal static class ArithmeticFunctionRenderer
 {
+    private static readonly int[] DotNetWhitespace =
+    [
+        9, // U+0009 CHARACTER TABULATION
+        10, // U+000A LINE FEED
+        11, // U+000B LINE TABULATION
+        12, // U+000C FORM FEED
+        13, // U+000D CARRIAGE RETURN
+        32, // U+0020 SPACE
+        133, // U+0085 NEXT LINE
+        160, // U+00A0 NO-BREAK SPACE
+        5760, // U+1680 OGHAM SPACE MARK
+        8192, // U+2000 EN QUAD
+        8193, // U+2001 EM QUAD
+        8194, // U+2002 EN SPACE
+        8195, // U+2003 EM SPACE
+        8196, // U+2004 THREE-PER-EM SPACE
+        8197, // U+2005 FOUR-PER-EM SPACE
+        8198, // U+2006 SIX-PER-EM SPACE
+        8199, // U+2007 FIGURE SPACE
+        8200, // U+2008 PUNCTUATION SPACE
+        8201, // U+2009 THIN SPACE
+        8202, // U+200A HAIR SPACE
+        8232, // U+2028 LINE SEPARATOR
+        8233, // U+2029 PARAGRAPH SEPARATOR
+        8239, // U+202F NARROW NO-BREAK SPACE
+        8287, // U+205F MEDIUM MATHEMATICAL SPACE
+        12288, // U+3000 IDEOGRAPHIC SPACE
+    ];
+
     /// <summary>Appends one portable arithmetic function.</summary>
     /// <param name="sql">The SQL destination.</param>
     /// <param name="function">The portable function name.</param>
@@ -77,6 +106,19 @@ internal static class ArithmeticFunctionRenderer
                 appendArguments[2]();
                 sql.Append(')');
                 break;
+            case "NUM_MIN":
+            case "NUM_MAX":
+                AppendMinMax(sql, function == "NUM_MIN", appendArguments, family);
+                break;
+            case "STR_IS_NULL_OR_EMPTY":
+                sql.Append("(COALESCE(")
+                    .Append(family == ArithmeticFunctionFamily.Sqlite ? "length(" : "char_length(");
+                appendArguments[0]();
+                sql.Append("), 0) = 0)");
+                break;
+            case "STR_IS_NULL_OR_WHITESPACE":
+                AppendIsNullOrWhitespace(sql, appendArguments, family);
+                break;
             case "BIT_AND_32":
             case "BIT_AND_64":
             case "BIT_OR_32":
@@ -119,11 +161,20 @@ internal static class ArithmeticFunctionRenderer
                 AppendSubstring(sql, appendArguments, family == ArithmeticFunctionFamily.PostgreSql);
                 break;
             case "STR_CONTAINS":
-                AppendContains(sql, appendArguments, family);
+            case "STR_CONTAINS_ORDINAL_IGNORE_CASE":
+                AppendContains(
+                    sql, appendArguments, family, function.EndsWith("_ORDINAL_IGNORE_CASE", StringComparison.Ordinal));
                 break;
             case "STR_STARTS_WITH":
             case "STR_ENDS_WITH":
-                AppendStartsOrEndsWith(sql, appendArguments, function == "STR_STARTS_WITH", family);
+            case "STR_STARTS_WITH_ORDINAL_IGNORE_CASE":
+            case "STR_ENDS_WITH_ORDINAL_IGNORE_CASE":
+                AppendStartsOrEndsWith(
+                    sql,
+                    appendArguments,
+                    function.StartsWith("STR_STARTS_WITH", StringComparison.Ordinal),
+                    family,
+                    function.EndsWith("_ORDINAL_IGNORE_CASE", StringComparison.Ordinal));
                 break;
             case "DATEPART_YEAR":
             case "DATEPART_MONTH":
@@ -317,28 +368,28 @@ internal static class ArithmeticFunctionRenderer
     }
 
     private static void AppendContains(
-        StringBuilder sql, IReadOnlyList<Action> appendArguments, ArithmeticFunctionFamily family)
+        StringBuilder sql, IReadOnlyList<Action> appendArguments, ArithmeticFunctionFamily family, bool ignoreCase)
     {
         if (family == ArithmeticFunctionFamily.PostgreSql)
         {
             sql.Append("strpos(");
-            appendArguments[0]();
+            AppendStringSearchOperand(sql, appendArguments[0], family, ignoreCase);
             sql.Append(", ");
-            appendArguments[1]();
+            AppendStringSearchOperand(sql, appendArguments[1], family, ignoreCase);
         }
         else if (family == ArithmeticFunctionFamily.MySql)
         {
-            sql.Append("LOCATE(BINARY ");
-            appendArguments[1]();
-            sql.Append(", BINARY ");
-            appendArguments[0]();
+            sql.Append("LOCATE(");
+            AppendStringSearchOperand(sql, appendArguments[1], family, ignoreCase);
+            sql.Append(", ");
+            AppendStringSearchOperand(sql, appendArguments[0], family, ignoreCase);
         }
         else
         {
             sql.Append("instr(");
-            appendArguments[0]();
+            AppendStringSearchOperand(sql, appendArguments[0], family, ignoreCase);
             sql.Append(", ");
-            appendArguments[1]();
+            AppendStringSearchOperand(sql, appendArguments[1], family, ignoreCase);
         }
 
         sql.Append(") > 0");
@@ -378,12 +429,13 @@ internal static class ArithmeticFunctionRenderer
         StringBuilder sql,
         IReadOnlyList<Action> appendArguments,
         bool startsWith,
-        ArithmeticFunctionFamily family)
+        ArithmeticFunctionFamily family,
+        bool ignoreCase)
     {
         if (family == ArithmeticFunctionFamily.Sqlite)
         {
             sql.Append("substr(");
-            appendArguments[0]();
+            AppendStringSearchOperand(sql, appendArguments[0], family, ignoreCase, forceBinary: false);
             sql.Append(", ");
             if (startsWith)
             {
@@ -392,12 +444,12 @@ internal static class ArithmeticFunctionRenderer
             else
             {
                 sql.Append("-length(");
-                appendArguments[1]();
+                AppendStringSearchOperand(sql, appendArguments[1], family, ignoreCase, forceBinary: false);
                 sql.Append(')');
             }
 
             sql.Append(", length(");
-            appendArguments[1]();
+            AppendStringSearchOperand(sql, appendArguments[1], family, ignoreCase, forceBinary: false);
             sql.Append("))");
         }
         else
@@ -408,19 +460,105 @@ internal static class ArithmeticFunctionRenderer
             }
 
             sql.Append(startsWith ? "left(" : "right(");
-            appendArguments[0]();
+            AppendStringSearchOperand(sql, appendArguments[0], family, ignoreCase, forceBinary: false);
             sql.Append(", char_length(");
-            appendArguments[1]();
+            AppendStringSearchOperand(sql, appendArguments[1], family, ignoreCase, forceBinary: false);
             sql.Append("))");
         }
 
         sql.Append(" = ");
-        if (family == ArithmeticFunctionFamily.MySql)
+        AppendStringSearchOperand(sql, appendArguments[1], family, ignoreCase);
+    }
+
+    private static void AppendStringSearchOperand(
+        StringBuilder sql,
+        Action appendArgument,
+        ArithmeticFunctionFamily family,
+        bool ignoreCase,
+        bool forceBinary = true)
+    {
+        if (forceBinary && family == ArithmeticFunctionFamily.MySql)
         {
             sql.Append("BINARY ");
         }
 
+        if (ignoreCase)
+        {
+            sql.Append("UPPER(");
+        }
+
+        appendArgument();
+        if (ignoreCase)
+        {
+            sql.Append(')');
+            if (family == ArithmeticFunctionFamily.PostgreSql)
+            {
+                sql.Append(" COLLATE \"C\"");
+            }
+            else if (family == ArithmeticFunctionFamily.Sqlite)
+            {
+                sql.Append(" COLLATE BINARY");
+            }
+        }
+    }
+
+    private static void AppendMinMax(
+        StringBuilder sql, bool minimum, IReadOnlyList<Action> appendArguments, ArithmeticFunctionFamily family)
+    {
+        if (family == ArithmeticFunctionFamily.PostgreSql)
+        {
+            sql.Append("(CASE WHEN ");
+            appendArguments[0]();
+            sql.Append(" IS NULL OR ");
+            appendArguments[1]();
+            sql.Append(" IS NULL THEN NULL ELSE ");
+            sql.Append(minimum ? "LEAST(" : "GREATEST(");
+            appendArguments[0]();
+            sql.Append(", ");
+            appendArguments[1]();
+            sql.Append(") END)");
+            return;
+        }
+
+        sql.Append(family == ArithmeticFunctionFamily.Sqlite
+            ? minimum ? "min(" : "max("
+            : minimum ? "LEAST(" : "GREATEST(");
+        appendArguments[0]();
+        sql.Append(", ");
         appendArguments[1]();
+        sql.Append(')');
+    }
+
+    private static void AppendIsNullOrWhitespace(
+        StringBuilder sql, IReadOnlyList<Action> appendArguments, ArithmeticFunctionFamily family)
+    {
+        sql.Append("(COALESCE(");
+        foreach (var _ in DotNetWhitespace)
+        {
+            sql.Append("REPLACE(");
+        }
+
+        appendArguments[0]();
+        foreach (var codePoint in DotNetWhitespace)
+        {
+            sql.Append(", ");
+            if (family == ArithmeticFunctionFamily.PostgreSql)
+            {
+                sql.Append("chr(").Append(codePoint);
+            }
+            else if (family == ArithmeticFunctionFamily.MySql)
+            {
+                sql.Append("CHAR(").Append(codePoint).Append(" USING utf8mb4");
+            }
+            else
+            {
+                sql.Append("char(").Append(codePoint);
+            }
+
+            sql.Append("), '')");
+        }
+
+        sql.Append(", '') = '')");
     }
 
     private static void AppendDatePart(
