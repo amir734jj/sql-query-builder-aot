@@ -109,6 +109,42 @@ public sealed class QueryAnalyzerTests
         await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
     }
 
+    /// <summary>Warns when an inline model expression traverses a related object rather than using an explicit join.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <param name="access">The nested access to highlight.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Whatever.Value])", "x.Whatever.Value")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Other.Value])", "x.Other.Value")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { x.Whatever.Value })", "x.Whatever.Value")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (x.Whatever).Value > 1)", "(x.Whatever).Value")]
+    [Arguments("q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").Where(x => x.Whatever.Value > 1)", "x.Whatever.Value")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Whatever.Value == y.Id)", "x.Whatever.Value")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => x.Left.Whatever.Value > 1)", "x.Left.Whatever.Value")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => x.User.Whatever.Value > 1)", "x.User.Whatever.Value")]
+    public async Task NestedModelAccessWarnsAboutExplicitJoins(string query, string access)
+    {
+        var warnings = (await Analyze(query)).Where(diagnostic => diagnostic.Id == "SQLAOT018").ToArray();
+        await Assert.That(warnings.Length).IsEqualTo(1);
+        await Assert.That(warnings[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(warnings[0].GetMessage()).Contains("join the related model explicitly");
+        await Assert.That(warnings[0].Location.SourceTree!.GetText().ToString(warnings[0].Location.SourceSpan)).IsEqualTo(access);
+    }
+
+    /// <summary>Does not confuse scalar members, captured objects, or explicit join sides with navigation.</summary>
+    /// <param name="query">The consumer query.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Select(x => new { x.Name.Length, x.CreatedAt.Year, Value = x.Optional.Value })")]
+    [Arguments("var options = new Result { Value = 2 }; q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > options.Value)")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).Where(x => x.Right.Id > 1)")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id).As((user, department) => new { User = user, Department = department }).Where(x => x.Department.Id > 1)")]
+    public async Task NestedModelWarningExcludesNonNavigationAccess(string query)
+    {
+        var warnings = (await Analyze(query)).Where(diagnostic => diagnostic.Id == "SQLAOT018").ToArray();
+        await Assert.That(warnings.Length).IsEqualTo(0);
+    }
+
     /// <summary>Checks membership expression predicates compile without unrelated analyzer diagnostics.</summary>
     /// <param name="query">The query expression.</param>
     /// <param name="parameter">The captured collection parameter.</param>
@@ -180,8 +216,9 @@ public sealed class QueryAnalyzerTests
     public async Task ReportsUnsupportedPredicateExpressions(string query, string unsupported)
     {
         var diagnostics = await Analyze(query);
-        await Assert.That(diagnostics.Length).IsEqualTo(1);
-        var diagnostic = diagnostics.Single();
+        var errors = diagnostics.Where(diagnostic => diagnostic.Id != "SQLAOT018").ToArray();
+        await Assert.That(errors.Length).IsEqualTo(1);
+        var diagnostic = errors.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("SQLAOT013");
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)).IsEqualTo(unsupported);
@@ -267,7 +304,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select([x => x.NullableName!]).GroupBy(x => x.NullableName!).Build()", "")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Optional! == (int?)y.Id).Build()", "")]
     [Arguments("q.CreateSelect<User>().Select(x => x.Whatever!)", "SQLAOT003")]
-    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Whatever!.Value }).Build()", "SQLAOT003")]
+    [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Whatever!.Value }).Build()", "SQLAOT018,SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => x.NullableName!.Substring((-1)!), \"Name\").Build()", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => !x.IsActive, \"Active\").Build()", "")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Hidden!, WhereOperator.Equal, 1)", "SQLAOT001")]
@@ -967,6 +1004,7 @@ public sealed class QueryAnalyzerTests
                 public DateTime CreatedAt { get; set; }
                 public DateTimeOffset Stamp { get; set; }
                 public Result Whatever { get; set; } = new Result();
+                public Result Other = new Result();
                 [NotMapped] public int Hidden { get; set; }
             }
             public sealed class Department { public int Id { get; set; } public Guid Key { get; set; } }

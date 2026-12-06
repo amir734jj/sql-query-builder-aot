@@ -1058,6 +1058,7 @@ potentially confusing query patterns as warnings:
 | `SQLAOT015` | Warning when an AND filter follows a top-level OR filter: SQL evaluates AND before OR. Use an explicit condition group when needed. |
 | `SQLAOT016` | Warning when an inline string predicate uses a constant `*` or `%` in a wildcard-like position. String methods match these characters literally. |
 | `SQLAOT017` | Warning for a nonzero LIMIT without ORDER BY when building a statically identifiable SELECT or creating a typed projection. |
+| `SQLAOT018` | Warning for inline nested model-member access; joins must be explicit. Other diagnostics may also reject unsupported selectors or predicates. |
 
 To temporarily downgrade a diagnostic:
 

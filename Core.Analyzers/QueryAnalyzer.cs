@@ -53,9 +53,12 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor UnorderedLimit = new(
         "SQLAOT017", "Limit without ordering", "{0}", "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor NestedMember = new(
+        "SQLAOT018", "Nested model member access", "{0}", "SqlQueryBuilderAot", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering, Input, Shape, Dialect, Schema, Predicate, FilterOrder, MixedFilterPrecedence, LiteralWildcard, UnorderedLimit);
+        ImmutableArray.Create(Unmapped, Condition, Projection, Subquery, Grouping, Join, Returning, Ordering, Input, Shape, Dialect, Schema, Predicate, FilterOrder, MixedFilterPrecedence, LiteralWildcard, UnorderedLimit, NestedMember);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -97,6 +100,7 @@ public sealed partial class QueryAnalyzer : DiagnosticAnalyzer
         }
 
         AnalyzeMapping(context, syntax, invocation.TargetMethod);
+        AnalyzeNestedMembers(context, syntax, invocation.TargetMethod);
         AnalyzeCondition(context, invocation);
         AnalyzeProjection(context, syntax, invocation.TargetMethod);
         AnalyzePredicates(context, invocation);
