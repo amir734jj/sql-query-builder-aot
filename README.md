@@ -214,7 +214,8 @@ Arithmetic deduplication handles matching `+`, `-`, `*`, `COALESCE`, string
 contains/starts-with/ends-with/replace, floor, ceiling, and truncate expressions;
 division and other functions are left unchanged. Projection pruning applies only
 to eligible derived queries without shape-sensitive features such as `DISTINCT`,
-grouping, ordering, or unions.
+grouping, ordering, or unions. References inside nested derived sources are
+retained, and a correlated wildcard prevents pruning of that source.
 
 - Examples reuse `queryBuilder` and `User`; C# factories use PostgreSQL unless another
   dialect is selected explicitly.

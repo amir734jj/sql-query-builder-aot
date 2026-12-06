@@ -769,6 +769,85 @@ public sealed class QueryPlanTests
         await Assert.That(await ReadIds(connection, query)).IsEqualTo("1,2");
     }
 
+    /// <summary>Retains outer derived columns referenced inside nested FROM and JOIN sources.</summary>
+    /// <param name="index">The nested source shape.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task OptimizeRetainsCorrelationsInsideNestedDerivedSources(int index)
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var optimizer = new QueryPlanOptimizer();
+        var plans = new[]
+        {
+            factory.CreateSelect().Select("Id")
+                .FromSubquery(inner => inner.Select("Id", "Name", "Unused").From("plan_rows"), "d")
+                .WhereExists(sub => sub
+                    .FromSubquery(inner => inner.SelectColumn("Name", "d", "n").From("plan_rows", "i"), "x")
+                    .Where("n", WhereOperator.Equal, "Ada"))
+                .OrderBy("Id").BuildPlan(),
+            factory.CreateSelect().SelectColumn("Id", "d").From("plan_rows", "r")
+                .JoinSubquery(JoinType.Cross, inner => inner.Select("Id", "Name", "Unused").From("plan_rows"), "d")
+                .Where("Id", WhereOperator.Equal, 1)
+                .WhereExists(sub => sub.SelectColumn("n", "x").From("plan_rows", "s")
+                    .JoinSubquery(
+                        JoinType.Cross,
+                        inner => inner.SelectColumn("Name", "d", "n").From("plan_rows", "i"),
+                        "x"))
+                .OrderBy("Id").BuildPlan(),
+        };
+        var expected = new[] { "1", "1,2,3" };
+        await using var connection = await CreatePlanDatabase();
+
+        var original = renderer.Render(plans[index]);
+        var query = renderer.Render(optimizer.Optimize(plans[index]));
+        var originalIds = (await ReadIds(connection, original)).Split(',').OrderBy(id => id, StringComparer.Ordinal);
+        var optimizedIds = (await ReadIds(connection, query)).Split(',').OrderBy(id => id, StringComparer.Ordinal);
+
+        await Assert.That(query.Sql.Contains("(SELECT \"Id\", \"Name\" FROM \"plan_rows\") AS \"d\"")).IsTrue();
+        await Assert.That(string.Join(",", originalIds)).IsEqualTo(expected[index]);
+        await Assert.That(string.Join(",", optimizedIds)).IsEqualTo(expected[index]);
+    }
+
+    /// <summary>Preserves all derived columns for a nested correlated wildcard.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizeRetainsColumnsForNestedCorrelatedWildcard()
+    {
+        var plan = new SqlQueryBuilder(new PostgreSqlDialect()).CreateSelect()
+            .Select("Id")
+            .FromSubquery(inner => inner.Select("Id", "Name", "Unused").From("plan_rows"), "d")
+            .WhereExists(sub => sub.SelectColumn("*", "d").From("plan_rows", "i"))
+            .BuildPlan();
+        var renderer = new SqlQueryRenderer(new PostgreSqlDialect());
+        var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+
+        await Assert.That(query.Sql).IsEqualTo(renderer.Render(plan).Sql);
+    }
+
+    /// <summary>Still prunes outer columns when a nested wildcard refers to a different source.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task OptimizePrunesOuterColumnsWithUnrelatedNestedWildcard()
+    {
+        var plan = new SqlQueryBuilder(new SqliteDialect()).CreateSelect()
+            .Select("Id")
+            .FromSubquery(inner => inner.Select("Id", "Name", "Unused").From("plan_rows"), "d")
+            .WhereExists(sub => sub.SelectColumn("*", "i").From("plan_rows", "i")
+                .WhereColumns("Name", WhereOperator.Equal, "Name", "i", "d"))
+            .OrderBy("Id").BuildPlan();
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var original = renderer.Render(plan);
+        var query = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+        await using var connection = await CreatePlanDatabase();
+
+        await Assert.That(query.Sql.Contains("(SELECT \"Id\", \"Name\" FROM \"plan_rows\") AS \"d\"")).IsTrue();
+        await Assert.That(await ReadIds(connection, original)).IsEqualTo("1,2,3");
+        await Assert.That(await ReadIds(connection, query)).IsEqualTo("1,2,3");
+    }
+
     /// <summary>Checks the pipeline composes plan creation, optimization, and rendering.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]

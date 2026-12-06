@@ -93,7 +93,14 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         }
 
         var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        CollectRequiredColumns(outer, alias, required);
+
+        // The source's own projections are not references to its output.
+        CollectRequiredColumns(outer, alias, required, source);
+        if (required.Contains("*"))
+        {
+            return source;
+        }
+
         var columns = source.Columns.Where(expression => required.Contains(OutputName(expression))).ToArray();
         return columns.Length == 0 ? source : source with { Columns = columns };
     }
@@ -471,11 +478,17 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
         return operation is "=" or "<>" or ">" or ">=" or "<" or "<=";
     }
 
-    private static void CollectRequiredColumns(QueryState query, string? sourceAlias, HashSet<string> required)
+    private static void CollectRequiredColumns(
+        QueryState query, string? sourceAlias, HashSet<string> required, QueryState? excludedSource = null)
     {
         if (sourceAlias is null)
         {
             return;
+        }
+
+        if (query.Source is { } source && !ReferenceEquals(source, excludedSource))
+        {
+            CollectRequiredColumns(source, sourceAlias, required);
         }
 
         var unqualified = query.Qualify && string.Equals(query.Alias, sourceAlias, StringComparison.OrdinalIgnoreCase);
@@ -506,6 +519,11 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
 
         foreach (var join in query.Joins)
         {
+            if (join.Source is { } joinedSource && !ReferenceEquals(joinedSource, excludedSource))
+            {
+                CollectRequiredColumns(joinedSource, sourceAlias, required);
+            }
+
             Collect(join.Left, sourceAlias, required, unqualified);
             Collect(join.Right, sourceAlias, required, unqualified);
             if (join.On is { } on)
