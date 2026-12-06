@@ -2374,7 +2374,7 @@ public sealed partial class SqlQueryBuilderTests
             (user => user.Name.StartsWith("AL", StringComparison.Ordinal), [2], "AL", 2),
             (user => user.Name.StartsWith("AL", StringComparison.OrdinalIgnoreCase), [1, 2, 3], "AL", 2),
             (user => user.Name.EndsWith("A", StringComparison.Ordinal), [2], "A", 3),
-            (user => user.Name.EndsWith("A", StringComparison.OrdinalIgnoreCase), [1, 2], "A", 3),
+            (user => user.Name.EndsWith("A", StringComparison.OrdinalIgnoreCase), [1, 2, 4], "A", 3),
         };
         foreach (var (predicate, expected, parameterValue, parameterCount) in cases)
         {
