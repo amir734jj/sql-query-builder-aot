@@ -175,6 +175,16 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id + 10 > (x.Optional ?? 2)).Build()")]
     [Arguments("var options = new { UserId = 2 }; q.CreateUpdate<User>().Set(x => x.Name, \"Ada\").Where(x => x.Id == options.UserId && !x.IsActive).Build()")]
     [Arguments("q.CreateDelete<User>().Where(x => x.Optional.HasValue && x.Optional.Value > 1).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Length > 1 && x.CreatedAt.Year == 2024).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => Math.Abs(x.Id - 3) == 1 && Math.Pow(x.Id, 2) > 4).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.ToLowerInvariant().Trim() == \"ada\" && x.Name.Substring(1, 2) == \"da\").Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => string.Equals(x.Name, \"Ada\", StringComparison.OrdinalIgnoreCase)).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.IsActive ? x.Id > 1 : x.Id < 2).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.StartsWith(\"A\", StringComparison.Ordinal)).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => EF.Functions.Like(x.Name, \"A%\", \"!\")).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => EF.Functions.Like(x.Name, \"A%\")).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (long)x.Id > 2L).Build()")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Equals(\"Ada\", StringComparison.Ordinal)).Build()")]
     public async Task ExpandedPredicatesAreAccepted(string query)
     {
         var diagnostics = await Analyze(query);
@@ -191,16 +201,22 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id > Other.Compute(1)).Build()", "Other.Compute(1)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Contains(Other.Text())).Build()", "Other.Text()")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.IsActive && (x.Id > 0 || Other.Check(x.Id))).Build()", "Other.Check(x.Id)")]
-    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Substring(-1, 2) == \"2\").Build()", "x.Name.Substring(-1, 2)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Substring(-1, 2) == \"2\").Build()", "-1")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Whatever.Value > 1).Build()", "x.Whatever.Value")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id % 2 == 0).Build()", "x.Id % 2")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => -x.Id > 1).Build()", "-x.Id")]
-    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.IsActive ? x.Id > 1 : x.Id < 2).Build()", "x.IsActive ? x.Id > 1 : x.Id < 2")]
-    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.StartsWith(\"A\", StringComparison.Ordinal)).Build()", "x.Name.StartsWith(\"A\", StringComparison.Ordinal)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.StartsWith(\"A\", StringComparison.CurrentCulture)).Build()", "x.Name.StartsWith(\"A\", StringComparison.CurrentCulture)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => string.Equals(x.Name, \"Ada\", StringComparison.CurrentCulture)).Build()", "string.Equals(x.Name, \"Ada\", StringComparison.CurrentCulture)")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => EF.Functions.Like(x.Name, \"A%\", \"!!\")).Build()", "EF.Functions.Like(x.Name, \"A%\", \"!!\")")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Substring(-1) == \"a\").Build()", "-1")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name.Substring(x.Id) == \"a\").Build()", "x.Id")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => (short)x.Id > 1).Build()", "(short)x.Id")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Name == \"a\" ? x.Id > 0 : x.Id < 0).Build()", "x.Name == \"a\"")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => Math.Abs(Other.Compute(x.Id)) > 1).Build()", "Other.Compute(x.Id)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => new[] { Other.Compute(1) }.Contains(x.Id)).Build()", "Other.Compute(1)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => new[] { 1, 2 }.Contains(x.Id + 1)).Build()", "x.Id + 1")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => Enumerable.Contains(new[] { 1, 2 }, x.Id, null)).Build()", "Enumerable.Contains(new[] { 1, 2 }, x.Id, null)")]
-    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id < DateTime.Now.Day).Build()", "DateTime.Now.Day")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Id < DateTime.Now.Day).Build()", "DateTime.Now")]
     [Arguments("var fake = new FakeCollection(); q.CreateSelect<User>().Select([x => x.Id]).Where(x => fake.Contains(x.Id)).Build()", "fake.Contains(x.Id)")]
     [Arguments("Func<int, bool> check = Other.Check; q.CreateSelect<User>().Select([x => x.Id]).Where(x => check(x.Id)).Build()", "check(x.Id)")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Where(x => x.Number > 1).Build()", "x.Number > 1")]
@@ -576,6 +592,8 @@ public sealed class QueryAnalyzerTests
     [Test]
     [Arguments("MySql", "Select(\"*\")")]
     [Arguments("PostgreSql", "Select(\"*\")")]
+    [Arguments("MySql", "SelectAll()")]
+    [Arguments("PostgreSql", "SelectAll()")]
     [Arguments("MySql", "SelectColumn(\"*\", \"u\")")]
     [Arguments("PostgreSql", "SelectColumn(\"*\", \"u\")")]
     public async Task WildcardDistinctOrderingIsAccepted(string database, string selection)
@@ -592,6 +610,9 @@ public sealed class QueryAnalyzerTests
     /// <returns>The asynchronous test.</returns>
     [Test]
     [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"gmail.com\")).Select(\"*\").Build()", "")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Name.EndsWith(\"gmail.com\")).SelectAll().Build()", "")]
+    [Arguments("new SqlQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateSelect<User>().SelectAll().Distinct().OrderBy(x => x.Name).Build()", "")]
+    [Arguments("q.CreateSelect<User>().SelectAll().Select(x => new { x.Id })", "SQLAOT010")]
     [Arguments("new SqlQueryBuilder(new PostgreSqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateSelect<User>().Select(\"*\").Distinct().OrderBy(x => x.Name).Build()", "")]
     [Arguments("q.CreateSelect<User>().Select(\"Name\")", "SQLAOT009")]
     [Arguments("q.CreateSelect<User>().Select((string)null)", "SQLAOT009")]
@@ -827,6 +848,12 @@ public sealed class QueryAnalyzerTests
     [Test]
     [Arguments("q.CreateSelect<User>().Select(\"*\").AndWhere(x => x.Id == 1)", "AndWhere")]
     [Arguments("q.CreateSelect<User>().OrWhere(x => x.Id == 1)", "OrWhere")]
+    [Arguments("q.CreateSelect<User>().AndWhereRaw(\"Id = 1\")", "AndWhereRaw")]
+    [Arguments("q.CreateSelect<User>().OrWhereRaw(\"Id = 1\")", "OrWhereRaw")]
+    [Arguments("q.CreateSelect<User>().WhereRaw(\"Id = 1\").WhereRaw(\"Id = 2\")", "WhereRaw")]
+    [Arguments("q.CreateSelect<User>().WhereRaw(\"Id = 1\").Where(x => x.Id == 2)", "Where")]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).WhereRaw(\"Id = 2\")", "WhereRaw")]
+    [Arguments("q.CreateSelect<User>().WhereRaw(\"Id = 1\").AndWhereRaw(\"Id = 2\")", "")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).Where(x => x.Name == \"Ada\")", "Where")]
     [Arguments("q.CreateSelect().From(\"Users\").WhereExists(s => s.From(\"Users\")).Where(\"Id\", WhereOperator.Equal, 1)", "Where")]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).Select(x => new { x.Id }).AndWhere(x => x.Id == 2)", "AndWhere")]
@@ -848,7 +875,7 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostic.Id).IsEqualTo("SQLAOT014");
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)).IsEqualTo(expected);
-        await Assert.That(diagnostic.GetMessage().Contains(expected == "Where" ? "another AND" : "no preceding filter")).IsTrue();
+        await Assert.That(diagnostic.GetMessage().Contains(expected is "Where" or "WhereRaw" ? "another AND" : "no preceding filter")).IsTrue();
     }
 
     /// <summary>Checks both warnings in a self-join chain with the filters reversed.</summary>
@@ -872,6 +899,9 @@ public sealed class QueryAnalyzerTests
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).OrWhere(x => x.Id == 2).AndWhere(x => x.Id > 0)", "SQLAOT015", true)]
+    [Arguments("q.CreateSelect<User>().WhereRaw(\"Id = 1\").OrWhereRaw(\"Id = 2\").AndWhereRaw(\"Id > 0\")", "SQLAOT015", true)]
+    [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).OrWhereRaw(\"Id = 2\").AndWhere(x => x.Id > 0)", "SQLAOT015", true)]
+    [Arguments("q.CreateSelect<User>().WhereRaw(\"Id = 1 OR Id = 2\").AndWhereRaw(\"Id > 0\")", "SQLAOT015", false)]
     [Arguments("q.CreateDelete<User>().Where(x => x.Id == 1).OrWhere(x => x.Id == 2).AndWhere(x => x.Id > 0)", "SQLAOT015", true)]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).WhereJsonText(x => x.Name, \"$.x\", WhereOperator.Equal, \"a\", or: true).AndWhere(x => x.Id > 0)", "SQLAOT015", true)]
     [Arguments("q.CreateSelect<User>().Where(x => x.Id == 1).OrWhere(x => x.Id == 2).WhereJsonText(x => x.Name, \"$.x\", WhereOperator.Equal, \"a\")", "SQLAOT015", true)]
@@ -975,6 +1005,7 @@ public sealed class QueryAnalyzerTests
             using System;
             using System.Linq;
             using System.ComponentModel.DataAnnotations.Schema;
+            using Microsoft.EntityFrameworkCore;
             using SqlQueryBuilderAot;
             using SqlQueryBuilderAot.Caching.Metadata;
             using SqlQueryBuilderAot.Caching.Query;
@@ -1033,6 +1064,16 @@ public sealed class QueryAnalyzerTests
             public sealed class Example
             {
                 public void Run(SqlQueryBuilder q{{extra}}) { {{query}}; }
+            }
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public sealed class DbFunctions { }
+                public static class EF { public static DbFunctions Functions { get; } = new DbFunctions(); }
+                public static class DbFunctionsExtensions
+                {
+                    public static bool Like(this DbFunctions functions, string value, string pattern) => throw new NotSupportedException();
+                    public static bool Like(this DbFunctions functions, string value, string pattern, string escape) => throw new NotSupportedException();
+                }
             }
             """;
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));

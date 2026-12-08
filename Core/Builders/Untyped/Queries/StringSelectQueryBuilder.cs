@@ -97,6 +97,9 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder SelectAll() => this.Select("*");
+
+    /// <inheritdoc />
     public ISelectQueryBuilder SelectRaw(string sql, string? alias = null, params object?[] parameters)
     {
         if (alias is not null)

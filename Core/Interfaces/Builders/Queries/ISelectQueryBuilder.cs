@@ -23,6 +23,10 @@ public interface ISelectQueryBuilder : IQueryPlanBuilder
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder Select(params string[] columns);
 
+    /// <summary>Adds all source columns to the SELECT list, equivalent to <c>Select("*")</c>.</summary>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder SelectAll();
+
     /// <summary>
     /// Adds a caller-supplied SQL expression to the SELECT list. Use <c>{0}</c>, <c>{1}</c>, and so on
     /// for values; they are bound as parameters. SQL structure remains the caller's responsibility.
@@ -700,6 +704,10 @@ public interface ISelectQueryBuilder<
     /// <param name="wildcard">Must be <c>*</c>. With joins, selects columns from every source.</param>
     /// <returns>The current query builder.</returns>
     ISelectQueryBuilder<T> Select(string wildcard);
+
+    /// <summary>Adds all source columns, including joined sources, equivalent to <c>Select("*")</c>.</summary>
+    /// <returns>The current query builder.</returns>
+    ISelectQueryBuilder<T> SelectAll();
 
     /// <summary>
     /// Adds a caller-supplied SQL expression to the SELECT list. Use zero-based placeholders for bound values.

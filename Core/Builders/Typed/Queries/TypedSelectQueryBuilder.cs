@@ -176,6 +176,9 @@ internal partial class TypedSelectQueryBuilder<
     }
 
     /// <inheritdoc />
+    public ISelectQueryBuilder<T> SelectAll() => this.Select("*");
+
+    /// <inheritdoc />
     public ISelectQueryBuilder<T> SelectRaw(string sql, string? alias = null, params object?[] parameters)
     {
         this.builder.SelectRaw(sql, alias, parameters);

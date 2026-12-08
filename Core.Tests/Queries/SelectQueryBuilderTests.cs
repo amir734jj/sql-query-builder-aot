@@ -221,9 +221,12 @@ public sealed partial class SqlQueryBuilderTests
     }
 
     /// <summary>Checks wildcard projections execute and preserve source qualification.</summary>
+    /// <param name="useAlias">Whether to use the SelectAll alias.</param>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task WildcardSelectionsExecute()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task WildcardSelectionsExecute(bool useAlias)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -231,7 +234,8 @@ public sealed partial class SqlQueryBuilderTests
         command.CommandText = "CREATE TABLE Users (Id INTEGER, Name TEXT); INSERT INTO Users VALUES (1, 'Ada');";
         command.ExecuteNonQuery();
 
-        var all = Queries.CreateSelect().Select("*").From("Users", "u")
+        var builder = Queries.CreateSelect();
+        var all = (useAlias ? builder.SelectAll() : builder.Select("*")).From("Users", "u")
             .Where("Id", WhereOperator.Equal, 1).Build();
         await Assert.That(all.Sql).IsEqualTo("SELECT * FROM \"Users\" AS \"u\" WHERE \"u\".\"Id\" = @p0");
         SetQuery(command, all);
@@ -253,9 +257,12 @@ public sealed partial class SqlQueryBuilderTests
     }
 
     /// <summary>Checks typed wildcard selection with expression filters and diagnostic previews.</summary>
+    /// <param name="useAlias">Whether to use the SelectAll alias.</param>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task TypedWildcardSelectionExecutes()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TypedWildcardSelectionExecutes(bool useAlias)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -266,9 +273,9 @@ public sealed partial class SqlQueryBuilderTests
             """;
         command.ExecuteNonQuery();
 
-        var query = Queries.CreateSelect<UserRow>()
-            .Where(user => user.Name.EndsWith("*gmail.com"))
-            .Select("*").Build();
+        var builder = Queries.CreateSelect<UserRow>()
+            .Where(user => user.Name.EndsWith("*gmail.com"));
+        var query = (useAlias ? builder.SelectAll() : builder.Select("*")).Build();
         await Assert.That(query.Sql.StartsWith("SELECT * FROM \"Users\" WHERE ", StringComparison.Ordinal)).IsTrue();
         var preview = query.ToString(formatted: true, inlineParameters: true);
         await Assert.That(preview.Contains("'*gmail.com'", StringComparison.Ordinal)).IsTrue();

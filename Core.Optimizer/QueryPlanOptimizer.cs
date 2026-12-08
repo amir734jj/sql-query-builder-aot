@@ -549,6 +549,10 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
     {
         switch (predicate)
         {
+            case WhereRawPredicate:
+                // Raw SQL can reference any column, including correlated outer columns.
+                required.Add("*");
+                break;
             case WherePredicateGroup group:
                 foreach (var term in group.Terms)
                 {
@@ -583,6 +587,11 @@ public sealed class QueryPlanOptimizer : IQueryPlanOptimizer
     private static void Collect(
         SqlExpression expression, string alias, HashSet<string> required, bool unqualified)
     {
+        if (expression.RawSql is not null)
+        {
+            required.Add("*");
+        }
+
         Collect(expression.Column, alias, required, unqualified);
         if (expression.Arithmetic is { } arithmetic)
         {

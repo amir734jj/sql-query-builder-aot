@@ -11,13 +11,14 @@ public sealed partial class QueryAnalyzer
 {
     private static bool IsFilter(IInvocationOperation call) => call.TargetMethod.Name is
         "Where" or "AndWhere" or "OrWhere" or "WhereJsonText" or "WhereColumns"
+        or "WhereRaw" or "AndWhereRaw" or "OrWhereRaw"
         or "WhereExists" or "WhereNotExists" or "OrWhereExists" or "OrWhereNotExists"
         or "WhereSubquery" or "WhereInSubquery";
 
     private static void AnalyzeFilterOrder(SyntaxNodeAnalysisContext context, IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
-        if (method.Name is not ("Where" or "AndWhere" or "OrWhere")
+        if (method.Name is not ("Where" or "AndWhere" or "OrWhere" or "WhereRaw" or "AndWhereRaw" or "OrWhereRaw")
             || method.ContainingType.Name is not ("ISelectQueryBuilder" or "IJoinedSelectQueryBuilder"
                 or "INamedJoinedSelectQueryBuilder" or "IProjectedSelectQueryBuilder"))
         {
@@ -37,8 +38,9 @@ public sealed partial class QueryAnalyzer
         var hasFilter = previous.Any(IsFilter);
         var message = method.Name switch
         {
-            "Where" when hasFilter => "Where adds another AND condition; use AndWhere to make this explicit",
-            "AndWhere" or "OrWhere" when !hasFilter => $"{method.Name} has no preceding filter; use Where for the first condition",
+            "Where" or "WhereRaw" when hasFilter => $"{method.Name} adds another AND condition; use {(method.Name == "WhereRaw" ? "AndWhereRaw" : "AndWhere")} to make this explicit",
+            "AndWhere" or "OrWhere" or "AndWhereRaw" or "OrWhereRaw" when !hasFilter =>
+                $"{method.Name} has no preceding filter; use {(method.Name.EndsWith("Raw", StringComparison.Ordinal) ? "WhereRaw" : "Where")} for the first condition",
             _ => null,
         };
         if (message is not null)
@@ -77,7 +79,7 @@ public sealed partial class QueryAnalyzer
 
     private static bool? FilterUsesOr(IInvocationOperation call)
     {
-        if (call.TargetMethod.Name is "OrWhere" or "OrWhereExists" or "OrWhereNotExists")
+        if (call.TargetMethod.Name is "OrWhere" or "OrWhereRaw" or "OrWhereExists" or "OrWhereNotExists")
         {
             return true;
         }
@@ -171,7 +173,7 @@ public sealed partial class QueryAnalyzer
             error = "A default can only be specified once per column";
         }
         else if (name == "Select" && Argument(invocation, "projection") is not null
-            && calls.Skip(1).Any(call => call.TargetMethod.Name is "Select" or "SelectColumn" or "SelectSubquery" or "SelectJsonText"))
+            && calls.Skip(1).Any(call => call.TargetMethod.Name is "Select" or "SelectAll" or "SelectColumn" or "SelectSubquery" or "SelectJsonText"))
         {
             error = "A typed projection must be the first selection";
         }
@@ -402,7 +404,7 @@ public sealed partial class QueryAnalyzer
                 return "OFFSET requires LIMIT";
             }
 
-            var selections = calls.Where(call => call.TargetMethod.Name is "Select" or "SelectAs" or "SelectColumn" or "SelectSubquery" or "SelectJsonText").ToArray();
+            var selections = calls.Where(call => call.TargetMethod.Name is "Select" or "SelectAll" or "SelectAs" or "SelectColumn" or "SelectSubquery" or "SelectJsonText").ToArray();
             if (selections.Length == 0)
             {
                 return "SELECT requires at least one column";
@@ -414,7 +416,8 @@ public sealed partial class QueryAnalyzer
                 var names = new List<string>();
                 foreach (var selection in selections)
                 {
-                    if (Argument(selection, "projection") is not null || Argument(selection, "expression") is not null)
+                    if (selection.TargetMethod.Name == "SelectAll"
+                        || Argument(selection, "projection") is not null || Argument(selection, "expression") is not null)
                     {
                         return null;
                     }

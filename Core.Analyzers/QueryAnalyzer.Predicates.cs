@@ -158,6 +158,8 @@ public sealed partial class QueryAnalyzer
                     return this.Scalar(property.Instance!);
                 case IPropertyReferenceOperation { Type.SpecialType: SpecialType.System_Boolean } property:
                     return this.Scalar(property);
+                case IConditionalOperation conditional when conditional.Type?.SpecialType == SpecialType.System_Boolean:
+                    return this.Scalar(conditional);
                 case IInvocationOperation call:
                     if (TryCollectionContains(call, out var collection, out var item))
                     {
@@ -170,7 +172,12 @@ public sealed partial class QueryAnalyzer
                         return this.Scalar(call);
                     }
 
-                    return IsStringPredicate(call) ? this.StringPredicate(call) : call;
+                    if (IsLike(call))
+                    {
+                        return this.Like(call);
+                    }
+
+                    return this.Scalar(call);
                 default:
                     return value;
             }
@@ -189,8 +196,20 @@ public sealed partial class QueryAnalyzer
             call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String
             && !call.TargetMethod.IsStatic && call.Instance is not null
             && call.TargetMethod.Name is "Contains" or "StartsWith" or "EndsWith"
-            && call.Arguments.Length == 1
-            && call.TargetMethod.Parameters[0].Type.SpecialType == SpecialType.System_String;
+            && call.Arguments.Length is 1 or 2
+            && call.TargetMethod.Parameters[0].Type.SpecialType == SpecialType.System_String
+            && (call.Arguments.Length == 1 || call.TargetMethod.Parameters[1].Type.ToDisplayString() == "System.StringComparison");
+
+        private static bool IsLike(IInvocationOperation call)
+        {
+            var method = call.TargetMethod.ReducedFrom ?? call.TargetMethod;
+            return method is { Name: "Like", IsStatic: true, Parameters.Length: 3 or 4 }
+                && method.ContainingType.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbFunctionsExtensions"
+                && method.Parameters[0].Type.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbFunctions"
+                && method.Parameters[1].Type.SpecialType == SpecialType.System_String
+                && method.Parameters[2].Type.SpecialType == SpecialType.System_String
+                && (method.Parameters.Length == 3 || method.Parameters[3].Type.SpecialType == SpecialType.System_String);
+        }
 
         private static bool IsBooleanPredicate(IOperation value) => Normalize(value) switch
         {
@@ -278,6 +297,56 @@ public sealed partial class QueryAnalyzer
             return true;
         }
 
+        private static bool IsAdditionalMath(IInvocationOperation call)
+        {
+            if (call.TargetMethod.ContainingType.ToDisplayString() != "System.Math")
+            {
+                return false;
+            }
+
+            var count = call.Arguments.Length;
+            var supported = call.TargetMethod.Name switch
+            {
+                "Abs" or "Sqrt" or "Sign" or "Exp" or "Log10" or "Sin" or "Cos" or "Tan" or "Asin" or "Acos" or "Atan" => count == 1,
+                "Pow" or "Atan2" or "Min" or "Max" => count == 2,
+                "Log" => count is 1 or 2,
+                _ => false,
+            };
+            return supported && call.Arguments.All(argument => argument.Value.Type is { } type && IsNumeric(type));
+        }
+
+        private static bool IsWideningPredicateConversion(ITypeSymbol source, ITypeSymbol target)
+        {
+            if (IsSafeCapturedConversion(source, target))
+            {
+                return true;
+            }
+
+            return target.SpecialType switch
+            {
+                SpecialType.System_Int32 => source.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte
+                    or SpecialType.System_Int16 or SpecialType.System_UInt16,
+                SpecialType.System_Int64 => source.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte
+                    or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32,
+                _ => false,
+            };
+        }
+
+        private static bool IsStringEquals(IInvocationOperation call)
+        {
+            if (call.TargetMethod.ContainingType.SpecialType != SpecialType.System_String
+                || call.TargetMethod.Name != "Equals")
+            {
+                return false;
+            }
+
+            var scalarCount = call.TargetMethod.IsStatic ? 2 : 1;
+            return call.Arguments.Length >= scalarCount && call.Arguments.Length <= scalarCount + 1
+                && call.TargetMethod.Parameters.Take(scalarCount).All(parameter => parameter.Type.SpecialType == SpecialType.System_String)
+                && (call.Arguments.Length == scalarCount
+                    || call.TargetMethod.Parameters[scalarCount].Type.ToDisplayString() == "System.StringComparison");
+        }
+
         private static bool IsDateArithmetic(IInvocationOperation call) =>
             call.Instance is not null
             && call.Arguments.Length == 1
@@ -336,14 +405,21 @@ public sealed partial class QueryAnalyzer
                     return this.Scalar(property.Instance!);
                 case IPropertyReferenceOperation property when IsNullableProperty(property, "HasValue"):
                     return this.Scalar(property.Instance!);
-                case IPropertyReferenceOperation property
-                    when property.Property.Name == "Length"
-                        && property.Property.ContainingType.SpecialType == SpecialType.System_String
-                        && property.Instance is not null:
+                case IPropertyReferenceOperation { Instance: not null } property
+                    when (property.Property.ContainingType.SpecialType == SpecialType.System_String && property.Property.Name == "Length")
+                        || (IsDateType(property.Property.ContainingType)
+                            && property.Property.Name is "Year" or "Month" or "Day" or "Hour" or "Minute" or "Second"):
                     return this.Scalar(property.Instance);
                 case IConditionalOperation conditional:
-                    return (conditional.Condition.ConstantValue.HasValue ? null : this.Check(conditional.Condition))
+                    return this.ScalarBoolean(conditional.Condition)
                         ?? this.Scalar(conditional.WhenTrue) ?? (conditional.WhenFalse is { } otherwise ? this.Scalar(otherwise) : conditional);
+                case IBinaryOperation binary when binary.Type?.SpecialType == SpecialType.System_Boolean:
+                    return this.ScalarBoolean(binary);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean } unary:
+                    return this.ScalarBoolean(unary);
+                case IConversionOperation { OperatorMethod: null, Operand.Type: { } source, Type: { } target } conversion
+                    when IsWideningPredicateConversion(source, target):
+                    return this.Scalar(conversion.Operand);
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.BitwiseNegation, OperatorMethod: null } unary
                     when IsSignedBitwiseType(unary.Type):
                     return this.Scalar(unary.Operand);
@@ -368,13 +444,31 @@ public sealed partial class QueryAnalyzer
                     return call.Syntax is InvocationExpressionSyntax mathSyntax && SupportedMathCall(call.TargetMethod, mathSyntax, model, token)
                         ? this.Scalar(call.Arguments[0].Value)
                         : call;
+                case IInvocationOperation call when IsAdditionalMath(call):
+                    return call.Arguments.Select(argument => this.Scalar(argument.Value)).FirstOrDefault(error => error is not null);
+                case IInvocationOperation call when IsStringEquals(call):
+                    return this.StringEquals(call);
+                case IInvocationOperation call when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String
+                    && call.TargetMethod.IsStatic && call.TargetMethod.Name is "IsNullOrEmpty" or "IsNullOrWhiteSpace"
+                    && call.Arguments.Length == 1:
+                    return this.Scalar(call.Arguments[0].Value);
+                case IInvocationOperation { Instance: not null } call
+                    when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String
+                        && call.TargetMethod.Name is "ToLower" or "ToLowerInvariant" or "ToUpper" or "ToUpperInvariant" or "Trim"
+                        && call.Arguments.Length == 0:
+                    return this.Scalar(call.Instance);
+                case IInvocationOperation { Instance: not null } call
+                    when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String
+                        && call.TargetMethod.Name == "Substring" && call.Arguments.Length is 1 or 2:
+                    return this.Scalar(call.Instance) ?? call.Arguments.Select(argument =>
+                        this.IsNonNegativeCapturedInt(argument.Value) ? null : argument.Value).FirstOrDefault(error => error is not null);
+                case IInvocationOperation call when IsStringPredicate(call):
+                    return this.StringPredicate(call);
                 case IInvocationOperation { Instance: not null } call
                     when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String:
                     return call.Syntax is InvocationExpressionSyntax stringSyntax && IsSupportedStringMethod(call.TargetMethod, stringSyntax, model, token)
                         ? this.Scalar(call.Instance)
                         : call;
-                case IInvocationOperation call when IsStringPredicate(call):
-                    return this.StringPredicate(call);
                 default:
                     return value;
             }
@@ -384,7 +478,91 @@ public sealed partial class QueryAnalyzer
         {
             var argument = call.Arguments[0].Value;
             return this.Scalar(call.Instance!)
-                ?? (this.IsCaptured(argument) && argument.ConstantValue is not { HasValue: true, Value: null } ? null : argument);
+                ?? (this.IsCaptured(argument) && argument.ConstantValue is not { HasValue: true, Value: null } ? null : argument)
+                ?? (call.Arguments.Length == 2 && !this.IsComparisonMode(call.Arguments[1].Value) ? call : null);
+        }
+
+        private IOperation? ScalarBoolean(IOperation value)
+        {
+            value = Normalize(value);
+            if (value is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null } unary)
+            {
+                return this.ScalarBoolean(unary.Operand);
+            }
+
+            if (value is IBinaryOperation binary)
+            {
+                if (binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr
+                    && binary.OperatorMethod is null)
+                {
+                    return this.ScalarBoolean(binary.LeftOperand) ?? this.ScalarBoolean(binary.RightOperand);
+                }
+
+                if (binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
+                    or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
+                    or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
+                    && IsBuiltInOperator(binary.OperatorMethod)
+                    && binary.LeftOperand.Type?.SpecialType != SpecialType.System_String
+                    && binary.RightOperand.Type?.SpecialType != SpecialType.System_String)
+                {
+                    return this.Scalar(binary.LeftOperand) ?? this.Scalar(binary.RightOperand);
+                }
+
+                return binary;
+            }
+
+            return this.Scalar(value);
+        }
+
+        private IOperation? StringEquals(IInvocationOperation call)
+        {
+            var scalarCount = call.TargetMethod.IsStatic ? 2 : 1;
+            if (call.Instance is not null && this.Scalar(call.Instance) is { } instanceError)
+            {
+                return instanceError;
+            }
+
+            for (var index = 0; index < scalarCount; index++)
+            {
+                if (this.Scalar(call.Arguments[index].Value) is { } error)
+                {
+                    return error;
+                }
+            }
+
+            return call.Arguments.Length > scalarCount && !this.IsComparisonMode(call.Arguments[scalarCount].Value) ? call : null;
+        }
+
+        private bool IsComparisonMode(IOperation value) =>
+            this.IsCaptured(value)
+            && (value.ConstantValue is not { HasValue: true } constant || constant.Value is 4 or 5);
+
+        private bool IsNonNegativeCapturedInt(IOperation value) =>
+            value.Type?.SpecialType == SpecialType.System_Int32 && this.IsCaptured(value)
+            && (value.ConstantValue is not { HasValue: true } constant || constant.Value is int and >= 0);
+
+        private IOperation? Like(IInvocationOperation call)
+        {
+            var start = call.Instance is null ? 1 : 0;
+            if (call.Arguments.Length < start + 2)
+            {
+                return call;
+            }
+
+            var error = this.Scalar(call.Arguments[start].Value) ?? this.Scalar(call.Arguments[start + 1].Value);
+            if (error is not null || call.Arguments.Length == start + 2)
+            {
+                return error;
+            }
+
+            var escape = call.Arguments[start + 2].Value;
+            if (this.IsCaptured(escape) && (escape.ConstantValue is not { HasValue: true } constant
+                || constant.Value is string { Length: 1 }))
+            {
+                return null;
+            }
+
+            return call;
         }
 
         private IOperation? Collection(IOperation value)

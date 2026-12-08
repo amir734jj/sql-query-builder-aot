@@ -123,6 +123,52 @@ public sealed class QueryPlanTests
             "SELECT \"projection\".\"Id\" FROM (SELECT \"Id\" AS \"Id\" FROM \"plan_rows\") AS \"projection\"");
     }
 
+    /// <summary>Preserves all potentially referenced derived columns when raw SQL is present.</summary>
+    /// <param name="shape">The raw SQL location.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task OptimizeKeepsDerivedColumnsReferencedByRawSql(int shape)
+    {
+        var factory = new SqlQueryBuilder(new SqliteDialect());
+        var builder = factory.CreateSelect();
+        if (shape == 3)
+        {
+            builder.SelectColumn("Id", "d").From("plan_rows", "r")
+                .JoinSubquery(JoinType.Cross, sub => sub.Select("Id", "Name", "Unused").From("plan_rows"), "d")
+                .WhereRaw("\"d\".\"Name\" = {0}", "Ada");
+        }
+        else
+        {
+            builder.SelectColumn("Id", "d")
+                .FromSubquery(sub => sub.Select("Id", "Name", "Unused").From("plan_rows"), "d");
+            if (shape == 0)
+            {
+                builder.WhereRaw("\"d\".\"Name\" = {0}", "Ada");
+            }
+            else if (shape == 1)
+            {
+                builder.SelectRaw("length(\"d\".\"Name\")", "NameLength");
+            }
+            else
+            {
+                builder.WhereExists(sub => sub.From("joined_rows", "j")
+                    .WhereRaw("\"d\".\"Name\" = {0}", "Ada"));
+            }
+        }
+
+        var renderer = new SqlQueryRenderer(new SqliteDialect());
+        var plan = builder.BuildPlan();
+        var original = renderer.Render(plan);
+        var optimized = renderer.Render(new QueryPlanOptimizer().Optimize(plan));
+        await Assert.That(optimized.Sql).Contains("(SELECT \"Id\", \"Name\", \"Unused\" FROM \"plan_rows\") AS \"d\"");
+        await using var connection = await CreatePlanDatabase();
+        await Assert.That(await ReadIds(connection, optimized)).IsEqualTo(await ReadIds(connection, original));
+    }
+
     /// <summary>Removes repeated AND terms and OR branches without changing operator precedence.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]

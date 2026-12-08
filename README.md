@@ -215,7 +215,9 @@ contains/starts-with/ends-with/replace, floor, ceiling, and truncate expressions
 division and other functions are left unchanged. Projection pruning applies only
 to eligible derived queries without shape-sensitive features such as `DISTINCT`,
 grouping, ordering, or unions. References inside nested derived sources are
-retained, and a correlated wildcard prevents pruning of that source.
+retained, and a correlated wildcard prevents pruning of that source. Raw SQL
+in an outer or nested query conservatively prevents pruning of potentially
+referenced derived sources.
 
 - Examples reuse `queryBuilder` and `User`; C# factories use PostgreSQL unless another
   dialect is selected explicitly.
@@ -244,7 +246,8 @@ var byName = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
 // @p0 = 7
 ```
 
-Use `.Select("*")` for `SELECT *`, or `.SelectColumn("*", "u")` for
+Use `.SelectAll()` (an alias for `.Select("*")`) on typed or name-based builders
+for `SELECT *`, or `.SelectColumn("*", "u")` for
 `SELECT "u".*` from a source with alias `u`. Wildcards have an unknown output
 shape and cannot be used where a single column or uniquely named derived-table
 columns are required. For a literal column named `*`, use
@@ -1054,8 +1057,8 @@ potentially confusing query patterns as warnings:
 | `SQLAOT011` | Known dialect mismatches for upserts, schema operations, partial indexes, and LIMIT inside MySQL/MariaDB membership subqueries. |
 | `SQLAOT012` | Invalid column type options, defaults, local constraint references, foreign-key arity, and auto-increment definitions. |
 | `SQLAOT013` | Unsupported inline boolean predicate operations, including external/delegate calls, custom operators and conversions, unsupported method overloads, and nested model properties. |
-| `SQLAOT014` | Warning when an inline SELECT chain starts with `AndWhere`/`OrWhere`, or uses `Where` after an existing filter. `Where` and `AndWhere` both add AND conditions. |
-| `SQLAOT015` | Warning when an AND filter follows a top-level OR filter: SQL evaluates AND before OR. Use an explicit condition group when needed. |
+| `SQLAOT014` | Warning when an inline SELECT chain starts with `AndWhere`/`OrWhere` (including raw variants), or uses `Where`/`WhereRaw` after an existing filter. These add AND conditions. |
+| `SQLAOT015` | Warning when an AND filter follows a top-level OR filter, including raw filters: SQL evaluates AND before OR. Use an explicit condition group when needed. |
 | `SQLAOT016` | Warning when an inline string predicate uses a constant `*` or `%` in a wildcard-like position. String methods match these characters literally. |
 | `SQLAOT017` | Warning for a nonzero LIMIT without ORDER BY when building a statically identifiable SELECT or creating a typed projection. |
 | `SQLAOT018` | Warning for inline nested model-member access; joins must be explicit. Other diagnostics may also reject unsupported selectors or predicates. |

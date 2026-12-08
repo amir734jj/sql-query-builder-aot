@@ -58,7 +58,7 @@ public sealed partial class QueryAnalyzer
 
                 count += selected;
             }
-            else if (method.Name is "SelectColumn" or "SelectSubquery" or "SelectJsonText")
+            else if (method.Name is "SelectAll" or "SelectColumn" or "SelectSubquery" or "SelectJsonText")
             {
                 count++;
             }
@@ -392,6 +392,10 @@ public sealed partial class QueryAnalyzer
                     (method.Name is "OrderBy" or "OrderByDescending") && method.Parameters.Any(parameter => parameter.Name == "column") ? ordered : selected))
             {
                 return;
+            }
+            else if (method.Name == "SelectAll")
+            {
+                selected.Add(("*", call.GetLocation()));
             }
             else if (method.Name == "Select")
             {
