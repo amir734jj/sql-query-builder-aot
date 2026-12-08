@@ -233,8 +233,6 @@ public sealed partial class QueryAnalyzer
             }
 
             if (body is not BinaryExpressionSyntax binary || !binary.IsKind(SyntaxKind.EqualsExpression)
-                                                          || (context.SemanticModel.GetOperation(binary, context.CancellationToken) is IBinaryOperation
-                                                              { OperatorMethod: { } op } && op.ContainingType.SpecialType != SpecialType.System_String)
                                                           || !CorrelationProperty(binary.Left, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
                                                           || !CorrelationProperty(binary.Right, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
                                                           || SameCorrelationOwner(binary, context))

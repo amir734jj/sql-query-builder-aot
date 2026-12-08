@@ -323,6 +323,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).OrderBy(x => x.NullableName!).Build()", "")]
     [Arguments("q.CreateSelect<User>().Select([x => x.NullableName!]).GroupBy(x => x.NullableName!).Build()", "")]
     [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Optional! == (int?)y.Id).Build()", "")]
+    [Arguments("q.CreateSelect<User>().Select([x => x.Id]).Join<Department>(JoinType.Left, (x, y) => x.Key == y.Key).Build()", "")]
     [Arguments("q.CreateSelect<User>().Select(x => x.Whatever!)", "SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => new { Value = x.Whatever!.Value }).Build()", "SQLAOT018,SQLAOT003")]
     [Arguments("q.CreateSelect<User>().Select(x => x.NullableName!.Substring((-1)!), \"Name\").Build()", "SQLAOT003")]
