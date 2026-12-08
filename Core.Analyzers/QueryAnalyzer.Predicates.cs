@@ -336,6 +336,11 @@ public sealed partial class QueryAnalyzer
                     return this.Scalar(property.Instance!);
                 case IPropertyReferenceOperation property when IsNullableProperty(property, "HasValue"):
                     return this.Scalar(property.Instance!);
+                case IPropertyReferenceOperation property
+                    when property.Property.Name == "Length"
+                        && property.Property.ContainingType.SpecialType == SpecialType.System_String
+                        && property.Instance is not null:
+                    return this.Scalar(property.Instance);
                 case IConditionalOperation conditional:
                     return (conditional.Condition.ConstantValue.HasValue ? null : this.Check(conditional.Condition))
                         ?? this.Scalar(conditional.WhenTrue) ?? (conditional.WhenFalse is { } otherwise ? this.Scalar(otherwise) : conditional);
@@ -364,7 +369,7 @@ public sealed partial class QueryAnalyzer
                         ? this.Scalar(call.Arguments[0].Value)
                         : call;
                 case IInvocationOperation { Instance: not null } call
-                    when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String && call.TargetMethod.Name == "Replace":
+                    when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String:
                     return call.Syntax is InvocationExpressionSyntax stringSyntax && IsSupportedStringMethod(call.TargetMethod, stringSyntax, model, token)
                         ? this.Scalar(call.Instance)
                         : call;
