@@ -695,7 +695,8 @@ internal partial class TypedSelectQueryBuilder<
         return this.GetAlias(typeof(TSource));
     }
 
-    private SqlExpression ParseExpression<TSource, TValue>(
+    private SqlExpression ParseExpression<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TSource, TValue>(
         Expression<Func<TSource, TValue>> expression, string alias)
     {
         Guard.NotNull(expression);
