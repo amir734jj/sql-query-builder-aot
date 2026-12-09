@@ -2,6 +2,7 @@
 
 namespace Core.Tests.Queries;
 
+using System.Diagnostics.CodeAnalysis;
 using Core.Tests.Models;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching.Query;
@@ -117,6 +118,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks typed and projected SELECT builders expose UNION.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task TypedAndProjectedSelectBuildersSupportUnion()
     {
         var typed = Queries.CreateSelect<PlainRow>()

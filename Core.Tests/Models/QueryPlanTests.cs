@@ -2,6 +2,7 @@
 
 namespace Core.Tests.Models;
 
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
@@ -107,6 +108,7 @@ public sealed class QueryPlanTests
     /// <summary>Checks unused derived-table projections are pruned without changing the outer query.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task OptimizePrunesUnusedDerivedProjection()
     {
         var plan = new SqlQueryBuilder(new PostgreSqlDialect())
@@ -427,6 +429,7 @@ public sealed class QueryPlanTests
     /// <summary>Checks predicate rewrites preserve UNKNOWN for nullable database values.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Nullable int array initializers are inspected for SQL IN values; the expression trees are never compiled.")]
     public async Task OptimizePredicatesPreservesSqlNullSemantics()
     {
         var cases = new (Expression<Func<PlanRow, bool>> Predicate, string Operator, string Expected)[]
@@ -586,6 +589,7 @@ public sealed class QueryPlanTests
     /// <summary>Removes repeated membership values without conflating parameter representations.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The nullable int array initializer is inspected for SQL IN values; the expression tree is never compiled.")]
     public async Task OptimizeDeduplicatesMembershipValues()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());

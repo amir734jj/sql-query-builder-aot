@@ -2,6 +2,7 @@
 
 namespace Core.Tests.Dialects;
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Core.Tests.Models;
@@ -463,6 +464,7 @@ public sealed class SqlDialectTests
     /// <summary>Gets or sets the MySqlSupportsJoinedAndProjectedQueries value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task MySqlSupportsJoinedAndProjectedQueries()
     {
         var factory = new SqlQueryBuilder(new MySqlDialect());

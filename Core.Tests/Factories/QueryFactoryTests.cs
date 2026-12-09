@@ -5,6 +5,7 @@ namespace Core.Tests.Factories;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
 using SqlQueryBuilderAot.Caching.Metadata;
@@ -276,6 +277,7 @@ public sealed class QueryFactoryTests
     /// <summary>Gets or sets the AllQueryBuildersCacheRenderedSql value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task AllQueryBuildersCacheRenderedSql()
     {
         var cache = new RecordingQueryCache();
@@ -387,6 +389,7 @@ public sealed class QueryFactoryTests
     /// <summary>Tests parameter ordering through cached projections and nested queries.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task CachedProjectionBindsFreshParametersInRenderOrder()
     {
         var cache = new RecordingQueryCache();

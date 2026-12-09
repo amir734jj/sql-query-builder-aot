@@ -3,6 +3,7 @@
 namespace Core.Tests.Queries;
 
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Core.Tests.Models;
 using Microsoft.Data.Sqlite;
@@ -21,6 +22,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Executes raw SQL selection and predicates while keeping values parameterized and cacheable.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task RawSqlSelectionAndPredicatesBindParametersAndReuseCache()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect(), new MemoryQueryCache());
@@ -276,6 +278,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks expanded predicates share mapped column resolution across builder shapes.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task ExpandedPredicatesSupportGroupsWritesProjectionsAndJoins()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
@@ -390,6 +393,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Executes scalar math/date predicates and translates top-level boolean conditionals.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task ExpressionPredicatesTranslateMathDatePartsConditionalsAndConversions()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
@@ -630,6 +634,8 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks collection membership uses mapped columns in groups, writes, projections, and joins.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The int array initializer is inspected for SQL IN values; the expression tree is never compiled.")]
     public async Task CollectionContainsPredicatesSupportCollectionAndBuilderShapes()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
@@ -742,6 +748,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks nullable, mapped, projected and joined expression filters.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task TypedExpressionFiltersResolveNullableMappedProjectedAndJoinedColumns()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
@@ -830,6 +837,7 @@ public sealed partial class SqlQueryBuilderTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated shape accessors are statically referenced; the tree is only inspected.")]
     public async Task NamedJoinFiltersResolveBothSides(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
@@ -859,6 +867,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks invalid shapes and filters do not mutate the existing query.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated shape accessors are statically referenced; the tree is only inspected.")]
     public async Task NamedJoinRejectsInvalidShapesAndFilters()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
@@ -883,6 +892,7 @@ public sealed partial class SqlQueryBuilderTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated shape accessors are statically referenced; the tree is only inspected.")]
     public async Task NamedJoinsCanBeChainedAndExecuted(bool cached)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -933,6 +943,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks named selector and predicate overloads combine filters on the intended sides.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated shape accessors are statically referenced; the tree is only inspected.")]
     public async Task NamedJoinFilterOverloadsPreserveOperatorsAndParameters()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
@@ -959,6 +970,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks naming a join leaves its projection intact and invalid shapes leave existing filters intact.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated shape accessors are statically referenced; the tree is only inspected.")]
     public async Task NamedJoinDoesNotChangeProjectionOrMutateOnFailure()
     {
         var factory = new SqlQueryBuilder(new SqliteDialect());
@@ -1036,6 +1048,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks joined filters against actual SQLite outer-join results.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated shape accessors are statically referenced; the tree is only inspected.")]
     public async Task JoinedFiltersExecuteOuterJoinNullChecks()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -1279,6 +1292,7 @@ public sealed partial class SqlQueryBuilderTests
     [Arguments(10, 20, "21,22,23,24,25,26,27,28,29,30")]
     [Arguments(0, 0, "")]
     [Arguments(10, 40, "")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task PaginationExecutesAcrossSelectBuilders(int limit, int offset, string expected)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -1340,6 +1354,7 @@ public sealed partial class SqlQueryBuilderTests
     [Arguments(true, 0)]
     [Arguments(false, 5)]
     [Arguments(true, 5)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task PaginationRejectsRepeatedCounts(bool cached, int count)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
@@ -1374,6 +1389,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks source and projected queries have independent pagination.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task PaginationBeforeAndAfterProjectionIsIndependent()
     {
         var query = Queries.CreateSelect<UserRow>().Limit(10).Offset(5)
@@ -1387,6 +1403,7 @@ public sealed partial class SqlQueryBuilderTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Compiler-generated projection accessors are statically referenced; the tree is only inspected.")]
     public async Task PaginationRejectsNegativeCountsAndOffsetWithoutLimit(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
@@ -2124,6 +2141,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the AnonymousProjectionSupportsSelectingFilteringAndOrderingAliases value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task AnonymousProjectionSupportsSelectingFilteringAndOrderingAliases()
     {
         var projected = Queries.CreateSelect<UserRow>()
@@ -2161,6 +2179,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the SafeProjectionExpressionsExecuteWithCSharpResults value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task SafeProjectionExpressionsExecuteWithCSharpResults()
     {
         var query = Queries.CreateSelect<SafeProjectionRow>()
@@ -2220,6 +2239,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the SafeProjectionBoundariesAndConditionalComparisonsMatchCSharp value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task SafeProjectionBoundariesAndConditionalComparisonsMatchCSharp()
     {
         var query = Queries.CreateSelect<BoundaryProjectionRow>()
@@ -2278,6 +2298,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the SafeProjectionExpressionsRenderForSupportedDialectsAndRespectGrouping value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by these compiler-generated projections.")]
     public async Task SafeProjectionExpressionsRenderForSupportedDialectsAndRespectGrouping()
     {
         foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect() })
@@ -2307,6 +2328,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the UnsafeProjectionExpressionsAreRejectedWithoutMutatingTheBuilder value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by these compiler-generated projections.")]
     public async Task UnsafeProjectionExpressionsAreRejectedWithoutMutatingTheBuilder()
     {
         var source = Queries.CreateSelect<SafeProjectionRow>();
@@ -2337,6 +2359,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the DtoProjectionValidatesAssignedMembersAndKeepsSourceSnapshot value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the DTO public properties, including the accessors used by Expression.Bind.")]
     public async Task DtoProjectionValidatesAssignedMembersAndKeepsSourceSnapshot()
     {
         var source = Queries.CreateSelect<UserRow>().Where(user => user.Id, WhereOperator.Equal, 1);
@@ -2359,6 +2382,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the InvalidTypedProjectionDoesNotMutateSource value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task InvalidTypedProjectionDoesNotMutateSource()
     {
         var source = Queries.CreateSelect<UserRow>().GroupBy(user => user.Name);
@@ -2371,6 +2395,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the ProjectedQueriesWorkWithPostgresAndRejectUnsupportedMembers value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by these compiler-generated projections.")]
     public async Task ProjectedQueriesWorkWithPostgresAndRejectUnsupportedMembers()
     {
         var factory = new SqlQueryBuilder(new PostgreSqlDialect());
@@ -2391,6 +2416,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the ProjectedConditionsCombineAndOrAndPreserveSnapshots value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task ProjectedConditionsCombineAndOrAndPreserveSnapshots()
     {
         var projected = Queries.CreateSelect<UserRow>()
@@ -2419,6 +2445,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Gets or sets the TypedProjectionRejectsDuplicateAliasesAndEarlierSelections value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by these compiler-generated projections.")]
     public async Task TypedProjectionRejectsDuplicateAliasesAndEarlierSelections()
     {
         var source = Queries.CreateSelect<UserRow>();
@@ -2518,6 +2545,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks that projected and filtered string lengths match .NET UTF-16 units.</summary>
     /// <returns>The operation result.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by these compiler-generated projections.")]
     public async Task StringLengthUsesUtf16CodeUnitsAcrossExpressions()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -2618,6 +2646,7 @@ public sealed partial class SqlQueryBuilderTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task StringComparisonOverloadsMatchSupportedModes(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
@@ -2689,6 +2718,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks cached min/max parameters match the dialect-rendered parameter occurrences.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task MinMaxFunctionsRebindCachedParametersAcrossDialects()
     {
         foreach (var dialect in new ISqlDialect[]
@@ -2721,6 +2751,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks numeric arithmetic and functions, including Native AOT operator discovery.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task AdditionSupportsFloatingPointDecimalAndUnsignedProperties()
     {
         var multiplier = 2;
@@ -2780,6 +2811,7 @@ public sealed partial class SqlQueryBuilderTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
     public async Task StringFunctionsTranslateAndExecute(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
@@ -2849,6 +2881,8 @@ public sealed partial class SqlQueryBuilderTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by this compiler-generated projection.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "String array initializers are inspected for SQL concatenation; the expression tree is never compiled.")]
     public async Task ConcatenationAndNestedAdditionExecute(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
@@ -2921,6 +2955,7 @@ public sealed partial class SqlQueryBuilderTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by these compiler-generated projections.")]
     public async Task DateTimeOffsetExpressionsUseUtc(bool cached)
     {
         IQueryCache cache = cached ? new MemoryQueryCache() : new NoCacheQueryCache();
@@ -3006,6 +3041,7 @@ public sealed partial class SqlQueryBuilderTests
     /// <summary>Checks date parts and month-end-safe arithmetic across SQL dialects.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Select<TResult> preserves the public properties referenced by these compiler-generated projections.")]
     public async Task DateFunctionsTranslateAndExecuteAcrossDialects()
     {
         foreach (var dialect in new ISqlDialect[] { new SqliteDialect(), new PostgreSqlDialect(), new MySqlDialect(), new MariaDbDialect() })

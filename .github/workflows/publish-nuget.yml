@@ -39,7 +39,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
 
       - name: Publish AOT tests
-        run: dotnet publish Core.Tests/Core.Tests.csproj --configuration Release --runtime linux-x64 --output artifacts/aot-tests
+        run: >-
+          dotnet publish Core.Tests/Core.Tests.csproj --configuration Release --runtime linux-x64 --output artifacts/aot-tests
+          -p:IlcTreatWarningsAsErrors=true -p:ILLinkTreatWarningsAsErrors=true
 
       - name: Run AOT tests
         run: ./artifacts/aot-tests/Core.Tests
