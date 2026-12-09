@@ -12,6 +12,7 @@ using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
 using SqlQueryBuilderAot.Interfaces.Caching;
 using SqlQueryBuilderAot.Interfaces.Output;
+using SqlQueryBuilderAot.Rendering.Plans;
 
 /// <summary>Gets or sets the SqlQueryBuilderTests value.</summary>
 public sealed partial class SqlQueryBuilderTests
@@ -66,6 +67,93 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"row_id\" FROM \"guid_rows\" WHERE \"parent_id\" IS NULL");
         await Assert.That(query.Parameters.Count).IsEqualTo(0);
+    }
+
+    /// <summary>Executes the GUID-based role lookup through the pipeline with cached parameter changes.</summary>
+    /// <param name="postgres">Whether to render PostgreSQL rather than SQLite SQL.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task GuidRoleLookupExecutesThroughPipeline(bool postgres)
+    {
+        var pipeline = new SqlQueryPipeline(postgres ? new PostgreSqlDialect() : new SqliteDialect());
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE user_roles (user_id TEXT, role_name TEXT);
+            INSERT INTO user_roles VALUES ('11111111-1111-1111-1111-111111111111', 'ADMIN');
+            """;
+        await command.ExecuteNonQueryAsync();
+        foreach (var (userId, roleName, expected) in new[]
+        {
+            (id, "ADMIN", true),
+            (id, "USER", false),
+            (Guid.Empty, "ADMIN", false),
+        })
+        {
+            var query = pipeline.Build(builder => builder.CreateSelect<UserRoleRow>()
+                .Select([row => row.UserId])
+                .Where(row => row.UserId, WhereOperator.Equal, userId)
+                .AndWhere(row => row.RoleName, WhereOperator.Equal, roleName)
+                .Limit(1));
+            await Assert.That(query.Sql).Contains("\"user_id\" = @p0 AND \"role_name\" = @p1");
+            await Assert.That(query.Parameters[0].Value).IsEqualTo(userId);
+            await Assert.That(query.Parameters[1].Value).IsEqualTo(roleName);
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            await Assert.That(await reader.ReadAsync()).IsEqualTo(expected);
+            if (expected)
+            {
+                await Assert.That(reader.GetGuid(0)).IsEqualTo(id);
+            }
+
+            await Assert.That(await reader.ReadAsync()).IsFalse();
+        }
+    }
+
+    /// <summary>Checks pipeline column selectors do not depend on the arithmetic scalar whitelist.</summary>
+    /// <param name="postgres">Whether to render PostgreSQL rather than SQLite SQL.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task MappedScalarColumnsSupportPipelineFiltersAndOrdering(bool postgres)
+    {
+        var pipeline = new SqlQueryPipeline(postgres ? new PostgreSqlDialect() : new SqliteDialect());
+        var duration = TimeSpan.FromMinutes(5);
+        var payload = new byte[] { 1, 2, 3 };
+        var query = pipeline.Build(builder => builder.CreateSelect<ScalarFilterRow>()
+            .Select([row => row.Day])
+            .Where(row => row.Day, WhereOperator.Equal, DayOfWeek.Monday)
+            .AndWhere(row => row.Duration, WhereOperator.Equal, duration)
+            .AndWhere(row => row.Payload, WhereOperator.Equal, payload)
+            .OrWhere(row => row.OptionalDay, WhereOperator.Equal, null)
+            .OrderBy(row => (object)row.Duration)
+            .OrderByDescending(row => row.Day));
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"day_value\" FROM \"scalar_rows\" WHERE \"day_value\" = @p0 AND \"duration_value\" = @p1 AND \"payload_value\" = @p2 OR \"optional_day\" IS NULL ORDER BY \"duration_value\" ASC, \"day_value\" DESC");
+        await Assert.That(query.Parameters.Count).IsEqualTo(3);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(DayOfWeek.Monday);
+        await Assert.That(query.Parameters[1].Value).IsEqualTo(duration);
+        await Assert.That(query.Parameters[2].Value).IsEqualTo(payload);
+    }
+
+    /// <summary>Checks mapped column resolution still rejects ignored properties and unsupported computations.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task MappedScalarColumnsRejectInvalidSelectors()
+    {
+        var query = Queries.CreateSelect<ScalarFilterRow>().Select([row => row.Day]);
+        await Assert.That(() => query.Where(row => row.Ignored, WhereOperator.Equal, TimeSpan.Zero))
+            .Throws<ArgumentException>();
+        await Assert.That(() => query.Where(row => row.Duration.TotalSeconds, WhereOperator.Equal, 0))
+            .Throws<ArgumentException>();
+        await Assert.That(() => query.OrderBy(row => row.Duration.ToString()))
+            .Throws<ArgumentException>();
     }
 
     /// <summary>Gets or sets the AttributeMappingsAndValuesExecuteCorrectly value.</summary>
@@ -1026,5 +1114,34 @@ public sealed partial class SqlQueryBuilderTests
 
         [Column("parent_id")]
         public Guid? ParentId { get; set; }
+    }
+
+    [Table("user_roles")]
+    private sealed class UserRoleRow
+    {
+        [Column("user_id")]
+        public Guid UserId { get; set; }
+
+        [Column("role_name")]
+        public string RoleName { get; set; } = string.Empty;
+    }
+
+    [Table("scalar_rows")]
+    private sealed class ScalarFilterRow
+    {
+        [Column("day_value")]
+        public DayOfWeek Day { get; set; }
+
+        [Column("optional_day")]
+        public DayOfWeek? OptionalDay { get; set; }
+
+        [Column("duration_value")]
+        public TimeSpan Duration { get; set; }
+
+        [Column("payload_value")]
+        public byte[] Payload { get; set; } = [];
+
+        [NotMapped]
+        public TimeSpan Ignored { get; set; }
     }
 }

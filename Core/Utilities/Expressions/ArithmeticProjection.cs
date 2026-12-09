@@ -17,7 +17,7 @@ internal static class ArithmeticProjection<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     /// <summary>
-    /// Parses supported numeric operations, constants, and model properties into an arithmetic expression.
+    /// Parses mapped model properties and supported scalar operations into an arithmetic expression.
     /// </summary>
     /// <returns>The operation result.</returns>
     /// <param name="body">The body value.</param>
@@ -66,11 +66,7 @@ internal static class ArithmeticProjection<
             return new ArithmeticValue(ScalarExpressionFeatures.ReadValue(body));
         }
 
-        if ((body is MemberExpression { Expression: var memberExpression } && memberExpression == parameter
-                && (IsSupportedScalar(body.Type) || ArithmeticTypes.IsNumeric(body.Type)
-                    || (Nullable.GetUnderlyingType(body.Type) ?? body.Type) == typeof(Guid)))
-            || (ArithmeticTypes.IsNumeric(body.Type) && body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } nullable
-                && Nullable.GetUnderlyingType(nullable.Type) == nullable.Operand.Type))
+        if (body is MemberExpression { Expression: var memberExpression } && memberExpression == parameter)
         {
             var name = ModelMetadata<T>.GetColumnName(body, parameter, cache);
             return new ArithmeticColumn(new ColumnReference(name, ProjectionSource: typeof(T)));
