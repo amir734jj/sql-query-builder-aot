@@ -29,23 +29,39 @@ internal static class ModelCorrelation
     {
         Guard.NotNull(on);
         if (on.Body is not BinaryExpression { NodeType: ExpressionType.Equal } equality
-            || (equality.Method is not null && equality.Method.DeclaringType != typeof(string)))
+            || (equality.Method is not null
+                && equality.Method.DeclaringType != typeof(string)
+                && equality.Method.DeclaringType != typeof(Guid)))
         {
             throw new ArgumentException("Compare two direct model properties for equality.", nameof(on));
         }
 
-        var left = equality.Left;
-        var right = equality.Right;
-        var leftMember = left is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
-            ? conversion.Operand
-            : left;
-        if (leftMember is MemberExpression { Expression: var owner } && owner == on.Parameters[1])
+        var left = PredicateParser.Unwrap(equality.Left);
+        var right = PredicateParser.Unwrap(equality.Right);
+        var leftIsLeftParameter = IsPropertyOf(left, on.Parameters[0]);
+        var leftIsRightParameter = IsPropertyOf(left, on.Parameters[1]);
+        var rightIsLeftParameter = IsPropertyOf(right, on.Parameters[0]);
+        var rightIsRightParameter = IsPropertyOf(right, on.Parameters[1]);
+
+        if (leftIsRightParameter && rightIsLeftParameter)
         {
             (left, right) = (right, left);
+        }
+        else if (!leftIsLeftParameter || !rightIsRightParameter)
+        {
+            throw new ArgumentException("Compare two direct model properties for equality.", nameof(on));
         }
 
         return (
             new ColumnReference(ModelMetadata<TLeft>.GetColumnName(left, on.Parameters[0], cache), leftAlias),
             new ColumnReference(ModelMetadata<TRight>.GetColumnName(right, on.Parameters[1], cache), rightAlias));
     }
+
+    private static bool IsPropertyOf(Expression expression, ParameterExpression parameter) =>
+        expression is MemberExpression
+        {
+            Expression: ParameterExpression owner,
+            Member: System.Reflection.PropertyInfo,
+        }
+        && owner == parameter;
 }

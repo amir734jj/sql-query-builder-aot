@@ -3,6 +3,7 @@
 namespace Core.Tests.Queries;
 
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq.Expressions;
 using Core.Tests.Models;
 using Microsoft.Data.Sqlite;
 using SqlQueryBuilderAot;
@@ -52,6 +53,92 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(await reader.ReadAsync()).IsTrue();
         await Assert.That(reader.GetGuid(0)).IsEqualTo(id);
         await Assert.That(await reader.ReadAsync()).IsFalse();
+    }
+
+    /// <summary>Checks GUID equality operators can correlate typed subqueries.</summary>
+    /// <param name="reversed">Whether the joined property appears first.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task GuidColumnsSupportJoinSubqueryCorrelation(bool reversed)
+    {
+        Expression<Func<GuidFilterRow, UserRoleRow, bool>> on = reversed
+            ? (row, joined) => joined.UserId == row.Id
+            : (row, joined) => row.Id == joined.UserId;
+        var query = Queries.CreateSelect<GuidFilterRow>()
+            .Select([row => row.Id])
+            .JoinSubquery<UserRoleRow, UserRoleRow>(
+                JoinType.Left,
+                subquery => subquery.Select([row => row.UserId]),
+                on)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"row_id\" FROM \"guid_rows\" AS \"t0\" LEFT JOIN (SELECT \"user_id\" FROM \"user_roles\") AS \"t1\" ON \"t0\".\"row_id\" = \"t1\".\"user_id\"");
+    }
+
+    /// <summary>Checks GUID correlations execute with either operand order and nullable keys.</summary>
+    /// <param name="reversed">Whether the inner property appears first.</param>
+    /// <param name="nullable">Whether to correlate the nullable outer key.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task GuidColumnsSupportExistsCorrelation(bool reversed, bool nullable)
+    {
+        Expression<Func<GuidFilterRow, UserRoleRow, bool>> on = nullable
+            ? reversed ? (row, inner) => inner.UserId == row.ParentId : (row, inner) => row.ParentId == inner.UserId
+            : reversed ? (row, inner) => inner.UserId == row.Id : (row, inner) => row.Id == inner.UserId;
+        var query = Queries.CreateSelect<GuidFilterRow>()
+            .Select([row => row.Id])
+            .WhereExists<UserRoleRow>(subquery => { }, on)
+            .Build();
+        var column = nullable ? "parent_id" : "row_id";
+        await Assert.That(query.Sql).IsEqualTo(
+            $"SELECT \"t0\".\"row_id\" FROM \"guid_rows\" AS \"t0\" WHERE EXISTS (SELECT 1 FROM \"user_roles\" AS \"t0e0\" WHERE \"t0\".\"{column}\" = \"t0e0\".\"user_id\")");
+        await Assert.That(query.Parameters.Count).IsEqualTo(0);
+
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE guid_rows (row_id TEXT, parent_id TEXT);
+            CREATE TABLE user_roles (user_id TEXT, role_name TEXT);
+            INSERT INTO guid_rows VALUES
+                ('11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111'),
+                ('22222222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222'),
+                ('33333333-3333-3333-3333-333333333333', NULL);
+            INSERT INTO user_roles VALUES ('11111111-1111-1111-1111-111111111111', 'ADMIN');
+            """;
+        await command.ExecuteNonQueryAsync();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(await reader.ReadAsync()).IsTrue();
+        await Assert.That(reader.GetGuid(0)).IsEqualTo(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+        await Assert.That(await reader.ReadAsync()).IsFalse();
+    }
+
+    /// <summary>Checks correlations do not silently discard numeric casts.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task CorrelationsRejectUnsupportedConversions()
+    {
+        Expression<Func<UserRow, DepartmentRow, bool>> converted = (row, inner) => (float)row.Id == inner.Id;
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select([row => row.Id])
+            .WhereExists<DepartmentRow>(subquery => { }, converted)).Throws<ArgumentException>();
+    }
+
+    /// <summary>Checks correlations do not silently discard custom equality semantics.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task CorrelationsRejectCustomEqualityOperators()
+    {
+        Expression<Func<CustomCorrelationRow, CustomCorrelationRow, bool>> custom = (row, inner) => row.Id == inner.Id;
+        await Assert.That(() => Queries.CreateSelect<CustomCorrelationRow>().Select([row => row.Id])
+            .WhereExists<CustomCorrelationRow>(subquery => { }, custom)).Throws<ArgumentException>();
     }
 
     /// <summary>Checks nullable GUID filters preserve SQL null semantics.</summary>
@@ -1106,6 +1193,21 @@ public sealed partial class SqlQueryBuilderTests
         }
     }
 
+    private readonly struct CustomCorrelationKey
+    {
+        public int Value { get; init; }
+
+        public static bool operator ==(CustomCorrelationKey left, CustomCorrelationKey right) =>
+            throw new InvalidOperationException("Custom equality must not be evaluated.");
+
+        public static bool operator !=(CustomCorrelationKey left, CustomCorrelationKey right) =>
+            throw new InvalidOperationException("Custom equality must not be evaluated.");
+
+        public override bool Equals(object? obj) => obj is CustomCorrelationKey other && this.Value == other.Value;
+
+        public override int GetHashCode() => this.Value.GetHashCode();
+    }
+
     [Table("guid_rows")]
     private sealed class GuidFilterRow
     {
@@ -1114,6 +1216,11 @@ public sealed partial class SqlQueryBuilderTests
 
         [Column("parent_id")]
         public Guid? ParentId { get; set; }
+    }
+
+    private sealed class CustomCorrelationRow
+    {
+        public CustomCorrelationKey Id { get; set; }
     }
 
     [Table("user_roles")]
