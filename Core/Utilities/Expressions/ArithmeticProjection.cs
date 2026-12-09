@@ -67,7 +67,8 @@ internal static class ArithmeticProjection<
         }
 
         if ((body is MemberExpression { Expression: var memberExpression } && memberExpression == parameter
-                && (IsSupportedScalar(body.Type) || ArithmeticTypes.IsNumeric(body.Type)))
+                && (IsSupportedScalar(body.Type) || ArithmeticTypes.IsNumeric(body.Type)
+                    || (Nullable.GetUnderlyingType(body.Type) ?? body.Type) == typeof(Guid)))
             || (ArithmeticTypes.IsNumeric(body.Type) && body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } nullable
                 && Nullable.GetUnderlyingType(nullable.Type) == nullable.Operand.Type))
         {

@@ -19,6 +19,55 @@ public sealed partial class SqlQueryBuilderTests
     private static readonly SqlQueryBuilder Queries =
         new(new SqliteDialect());
 
+    /// <summary>Checks mapped GUID filters and ordering use the mapped columns and parameter values.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task GuidColumnsSupportTypedFiltersAndOrdering()
+    {
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var parentId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var query = Queries.CreateSelect<GuidFilterRow>()
+            .Select([row => row.Id])
+            .Where(row => row.Id, WhereOperator.Equal, id)
+            .AndWhere(row => row.ParentId, WhereOperator.Equal, parentId)
+            .OrderBy(row => row.Id)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"row_id\" FROM \"guid_rows\" WHERE \"row_id\" = @p0 AND \"parent_id\" = @p1 ORDER BY \"row_id\" ASC");
+        await Assert.That(query.Parameters[0].Value).IsEqualTo(id);
+        await Assert.That(query.Parameters[1].Value).IsEqualTo(parentId);
+
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE guid_rows (row_id TEXT, parent_id TEXT);
+            INSERT INTO guid_rows VALUES ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222');
+            """;
+        await command.ExecuteNonQueryAsync();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        await Assert.That(await reader.ReadAsync()).IsTrue();
+        await Assert.That(reader.GetGuid(0)).IsEqualTo(id);
+        await Assert.That(await reader.ReadAsync()).IsFalse();
+    }
+
+    /// <summary>Checks nullable GUID filters preserve SQL null semantics.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task NullableGuidColumnsSupportNullFilters()
+    {
+        var query = Queries.CreateSelect<GuidFilterRow>()
+            .Select([row => row.Id])
+            .Where(row => row.ParentId, WhereOperator.Equal, null)
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"row_id\" FROM \"guid_rows\" WHERE \"parent_id\" IS NULL");
+        await Assert.That(query.Parameters.Count).IsEqualTo(0);
+    }
+
     /// <summary>Gets or sets the AttributeMappingsAndValuesExecuteCorrectly value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
@@ -967,5 +1016,15 @@ public sealed partial class SqlQueryBuilderTests
             connection.Dispose();
             throw;
         }
+    }
+
+    [Table("guid_rows")]
+    private sealed class GuidFilterRow
+    {
+        [Column("row_id")]
+        public Guid Id { get; set; }
+
+        [Column("parent_id")]
+        public Guid? ParentId { get; set; }
     }
 }
