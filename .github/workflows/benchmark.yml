@@ -1,9 +1,6 @@
 name: Update benchmark results
 
 on:
-  push:
-    branches-ignore:
-      - main
   workflow_call:
 
 env:

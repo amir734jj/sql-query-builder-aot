@@ -93,7 +93,9 @@ internal static class ModelCorrelation
         }
         && owner == parameter;
 
-    private static void AppendEqualities<TLeft, TRight>(
+    private static void AppendEqualities<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TLeft,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TRight>(
         Expression expression,
         ParameterExpression leftParameter,
         ParameterExpression rightParameter,

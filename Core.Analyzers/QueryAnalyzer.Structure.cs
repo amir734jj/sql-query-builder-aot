@@ -232,14 +232,47 @@ public sealed partial class QueryAnalyzer
                 continue;
             }
 
-            if (body is not BinaryExpressionSyntax binary || !binary.IsKind(SyntaxKind.EqualsExpression)
-                                                          || !CorrelationProperty(binary.Left, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
-                                                          || !CorrelationProperty(binary.Right, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], context)
-                                                          || SameCorrelationOwner(binary, context))
+            var allowComposite = method.Name is "Join" or "JoinSubquery"
+                && ConstantInt(Argument(invocation, "inclusivity")?.Value) != 1;
+            if (!ValidCorrelation(body, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], allowComposite, context))
             {
-                Report(context, Join, body.GetLocation(), "Correlation requires equality between direct properties of the two models");
+                var message = allowComposite
+                    ? "Join conditions require equalities between direct properties of the two models, optionally combined with AND"
+                    : "Correlation requires equality between direct properties of the two models";
+                Report(context, Join, body.GetLocation(), message);
             }
         }
+    }
+
+    /// <summary>Checks direct-property equalities and, for inclusive joins, their conjunctions.</summary>
+    /// <param name="expression">The correlation expression.</param>
+    /// <param name="first">The first model parameter.</param>
+    /// <param name="second">The second model parameter.</param>
+    /// <param name="allowComposite">Whether AND combinations are supported.</param>
+    /// <param name="context">The analysis context.</param>
+    /// <returns>Whether the expression has a supported correlation shape.</returns>
+    private static bool ValidCorrelation(
+        ExpressionSyntax expression,
+        IParameterSymbol first,
+        IParameterSymbol second,
+        bool allowComposite,
+        SyntaxNodeAnalysisContext context)
+    {
+        if (StripExpressionAnnotations(expression) is not BinaryExpressionSyntax binary)
+        {
+            return false;
+        }
+
+        if (allowComposite && binary.IsKind(SyntaxKind.LogicalAndExpression))
+        {
+            return ValidCorrelation(binary.Left, first, second, allowComposite, context)
+                && ValidCorrelation(binary.Right, first, second, allowComposite, context);
+        }
+
+        return binary.IsKind(SyntaxKind.EqualsExpression)
+            && CorrelationProperty(binary.Left, first, second, context)
+            && CorrelationProperty(binary.Right, first, second, context)
+            && !SameCorrelationOwner(binary, context);
     }
 
     /// <summary>Gets or sets the CorrelationProperty value.</summary>

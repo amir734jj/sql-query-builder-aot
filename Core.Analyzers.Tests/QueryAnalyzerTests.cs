@@ -436,7 +436,6 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Cross, (x, y) => x.Id == y.Id)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id > y.Id)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == x.Id)", "SQLAOT006")]
-    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Key == y.Key)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Inner, (x, y) => x.Id == y.Id, JoinInclusivity.Exclusive)", "SQLAOT006")]
     [Arguments("new SqlQueryBuilder(new MySqlDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateSelect<User>().Join<Department>(JoinType.Full, (x, y) => x.Id == y.Id)", "SQLAOT006")]
     [Arguments("new SqlQueryBuilder(new MariaDbDialect(), new NoCacheQueryCache(), new NoCacheMetadataCache()).CreateSelect<User>().Join<Department>(JoinType.Full, (x, y) => x.Id == y.Id)", "SQLAOT006")]
@@ -445,6 +444,26 @@ public sealed class QueryAnalyzerTests
         var diagnostics = await Analyze(query);
         await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
         await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
+    }
+
+    /// <summary>Validates composite joins without broadening single-key correlations or exclusive joins.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="expectedId">The expected diagnostic identifier.</param>
+    /// <returns>The asynchronous test result.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Key == b.Key)", "")]
+    [Arguments("q.CreateSelect<User>().Join<User, Department>(JoinType.Inner, (a, b) => (a.Id == b.Id && b.Key == a.Key) && a.Optional == (int?)b.Id)", "")]
+    [Arguments("q.CreateSelect<User>().JoinSubquery<Department, Department>(JoinType.Left, s => s.Select([x => x.Id, x => x.Key]), (a, b) => a.Id == b.Id && a.Key == b.Key)", "")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id || a.Key == b.Key)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Key == a.Key)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Id > b.Id)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Id == 1)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Key == b.Key, JoinInclusivity.Exclusive)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().WhereExists<Department>(s => s.Where(x => x.Id, WhereOperator.Equal, 1), (a, b) => a.Id == b.Id && a.Key == b.Key)", "SQLAOT006")]
+    public async Task CompositeJoinPredicatesMatchRuntimeValidation(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
     }
 
     /// <summary>Rejects invalid inputs and fluent shapes across data and schema statements.</summary>
@@ -708,6 +727,7 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().GroupBy(x => x.Name).Having(x => x.Name, WhereOperator.Equal, \"Ada\").Select([x => x.Name]).Build()")]
     [Arguments("q.CreateSelect().From(\"Users\").Select(\"DISPLAY_NAME\").Select(AggregateFunction.Count).GroupBy(\"display_name\").Build()")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Id == y.Id)")]
+    [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Key == y.Key)")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (x, y) => x.Optional == (int?)y.Id)")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Cross)")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Full, (x, y) => x.Id == y.Id)")]

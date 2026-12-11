@@ -1,0 +1,49 @@
+name: Tests and benchmarks
+
+on:
+  push:
+    branches-ignore:
+      - main
+  pull_request:
+  workflow_call:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install Native AOT prerequisites
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish AOT tests
+        run: >-
+          dotnet publish Core.Tests/Core.Tests.csproj --configuration Release --runtime linux-x64 --output artifacts/aot-tests
+          -p:IlcTreatWarningsAsErrors=true -p:ILLinkTreatWarningsAsErrors=true
+
+      - name: Run AOT tests
+        run: ./artifacts/aot-tests/Core.Tests
+
+      - name: Run analyzer unit tests
+        run: dotnet test --project Core.Analyzers.Tests/Core.Analyzers.Tests.csproj --configuration Release
+
+  benchmark:
+    needs: unit-tests
+    uses: ./.github/workflows/benchmark.yml
+    permissions:
+      contents: write
+
+  integration:
+    needs: unit-tests
+    uses: ./.github/workflows/database-integration.yml
+    permissions:
+      contents: read

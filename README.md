@@ -1,7 +1,7 @@
 # Sql-Query-Builder-AOT
 
 [![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml)
-[![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/benchmark.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/benchmark.yml)
+[![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/ci.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/ci.yml)
 [![NuGet Status](https://img.shields.io/nuget/v/SqlQueryBuilderAot.svg)](https://www.nuget.org/packages/SqlQueryBuilderAot/)
 
 
@@ -3185,6 +3185,11 @@ Custom dialect rules:
 </details>
 
 ## Database integration tests
+
+CI first publishes and runs the Native AOT unit tests with trimming warnings
+treated as errors, then runs the analyzer unit tests. Database integration tests
+and eligible benchmarks run only after all unit tests succeed. NuGet publishing
+waits for the entire CI workflow to succeed.
 
 The integration suite executes generated SQL against SQLite, PostgreSQL, and
 MariaDB. It covers schema operations, parameterized CRUD, inner/left joins,

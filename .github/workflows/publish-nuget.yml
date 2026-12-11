@@ -9,18 +9,13 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
 
 jobs:
-  benchmark:
-    uses: ./.github/workflows/benchmark.yml
+  checks:
+    uses: ./.github/workflows/ci.yml
     permissions:
       contents: write
 
-  integration:
-    uses: ./.github/workflows/database-integration.yml
-    permissions:
-      contents: read
-
   publish:
-    needs: [benchmark, integration]
+    needs: checks
     runs-on: ubuntu-latest
     environment: NUGET_API_KEY
     permissions:
@@ -34,17 +29,6 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-
-      - name: Install Native AOT prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
-
-      - name: Publish AOT tests
-        run: >-
-          dotnet publish Core.Tests/Core.Tests.csproj --configuration Release --runtime linux-x64 --output artifacts/aot-tests
-          -p:IlcTreatWarningsAsErrors=true -p:ILLinkTreatWarningsAsErrors=true
-
-      - name: Run AOT tests
-        run: ./artifacts/aot-tests/Core.Tests
 
       - name: Pack Core
         run: dotnet pack Core/Core.csproj --configuration Release --output artifacts
