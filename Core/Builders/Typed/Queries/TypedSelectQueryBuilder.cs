@@ -435,6 +435,7 @@ internal partial class TypedSelectQueryBuilder<
         }
 
         var joinedAlias = this.NextAlias();
+        WherePredicate? predicate = null;
         ColumnReference? left = null;
         ColumnReference? right = null;
         WherePredicate? exclusion = null;
@@ -448,17 +449,35 @@ internal partial class TypedSelectQueryBuilder<
         else
         {
             Guard.NotNull(on);
-            var (sourceColumn, joinedColumn) = ModelCorrelation.Parse(on, sourceAlias, joinedAlias, this.context.Cache);
-            left = sourceColumn;
-            right = joinedColumn;
+            if (on.Body is BinaryExpression { NodeType: ExpressionType.AndAlso })
+            {
+                predicate = ModelCorrelation.ParsePredicate(
+                    on, sourceAlias, joinedAlias, this.context.Cache);
+            }
+            else
+            {
+                var (sourceColumn, joinedColumn) = ModelCorrelation.Parse(
+                    on, sourceAlias, joinedAlias, this.context.Cache);
+                left = sourceColumn;
+                right = joinedColumn;
+            }
+
             if (inclusivity == JoinInclusivity.Exclusive)
             {
-                exclusion = CreateExclusion(joinType, sourceColumn, joinedColumn);
+                if (left is null || right is null)
+                {
+                    throw new ArgumentException(
+                        "Exclusive joins require an equality between two mapped columns.",
+                        nameof(on));
+                }
+
+                exclusion = CreateExclusion(joinType, left, right);
             }
         }
 
         var table = ModelMetadata<TJoined>.GetTableName(this.context.Cache);
-        this.builder.AddJoin(new JoinClause(keyword, table, joinedAlias, left, right, exclusion));
+        this.builder.AddJoin(new JoinClause(
+            keyword, table, joinedAlias, left, right, exclusion, On: predicate));
         this.aliases.Add(typeof(TJoined), joinedAlias);
         this.aliasTypes.Add(joinedAlias, typeof(TJoined));
         return new JoinedSelectQueryBuilder<T, TSource, TJoined>(this, sourceAlias, joinedAlias);

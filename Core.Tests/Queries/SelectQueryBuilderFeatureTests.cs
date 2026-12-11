@@ -3277,6 +3277,27 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(havingString.Sql).IsEqualTo(havingTyped.Sql);
     }
 
+    /// <summary>Renders composite typed join predicates.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task JoinsSupportCompositeColumnPredicates()
+    {
+        var query = Queries.CreateSelect<UserRow>()
+            .Join<DepartmentRow>(
+                JoinType.Left,
+                (user, department) =>
+                    user.DepartmentId == department.Id
+                    && user.Name == department.Name)
+            .Select([user => user.Id])
+            .Build();
+
+        await Assert.That(query.Sql).IsEqualTo(
+            "SELECT \"t0\".\"Id\" FROM \"Users\" AS \"t0\" " +
+            "LEFT JOIN \"Departments\" AS \"t1\" " +
+            "ON (\"t0\".\"department_id\" = \"t1\".\"department_key\" " +
+            "AND \"t0\".\"Name\" = \"t1\".\"label\")");
+    }
+
     /// <summary>Gets or sets the GroupByCallsAppendKeysAndSupportJoinedModels value.</summary>
     /// <returns>The operation result.</returns>
     [Test]
