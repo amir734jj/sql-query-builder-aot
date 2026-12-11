@@ -224,7 +224,7 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(query.Sql).IsEqualTo(
             "SELECT \"day_value\" FROM \"scalar_rows\" WHERE \"day_value\" = @p0 AND \"duration_value\" = @p1 AND \"payload_value\" = @p2 OR \"optional_day\" IS NULL ORDER BY \"duration_value\" ASC, \"day_value\" DESC");
         await Assert.That(query.Parameters.Count).IsEqualTo(3);
-        await Assert.That(query.Parameters[0].Value).IsEqualTo(DayOfWeek.Monday);
+        await Assert.That(query.Parameters[0].Value).IsEqualTo((object)1);
         await Assert.That(query.Parameters[1].Value).IsEqualTo(duration);
         await Assert.That(query.Parameters[2].Value).IsEqualTo(payload);
     }

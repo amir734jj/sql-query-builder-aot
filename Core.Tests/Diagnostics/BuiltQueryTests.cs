@@ -154,6 +154,8 @@ public sealed class BuiltQueryTests
                 AND "Binary" = X'00FF'
                 AND "DbNull" IS NULL
             """.ReplaceLineEndings(Environment.NewLine));
+        await Assert.That(query.Parameters.Single(parameter => parameter.Name == "@p5").Value)
+            .IsEqualTo((object)1);
     }
 
     /// <summary>
