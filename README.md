@@ -205,6 +205,8 @@ dictionary-backed implementations unless replaced.
 
 </details>
 
+### Optimization rules and limitations
+
 | Optimization | Before (values inlined) | After (values inlined) |
 | --- | --- | --- |
 | Constant predicates | `WHERE 1 = 1 AND "Id" = 7` | `WHERE "Id" = 7` |
@@ -246,15 +248,25 @@ Unless noted otherwise, they use PostgreSQL.
 
 ### Reading the examples
 
+<details>
+<summary>SQL comments, dialect differences, and parameter conventions</summary>
+
 - SQL comments show the generated statement and its parameter values.
 - When dialects differ only in identifier quoting, the example shows PostgreSQL
   SQL once. Other syntax differences are labeled by dialect.
 - Unsupported operations are marked as generating no SQL. Parameter values are
   shared unless a dialect needs a different parameter layout.
 
+</details>
+
 ### Model mappings
 
 - Names default to class/property names; `[Table]` and `[Column]` override them.
+- Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
+
+<details>
+<summary>Schema-qualified names and SQLite mapping rules</summary>
+
 - `[Table("Users", Schema = "sales")]` explicitly targets `"sales"."Users"` (or
   `` `sales`.`Users` `` for MySQL/MariaDB). Each part is quoted separately.
   The mapping applies to typed SELECTs, joins, subqueries, writes, CREATE TABLE,
@@ -262,7 +274,8 @@ Unless noted otherwise, they use PostgreSQL.
   In SQLite, `Schema` names `main`, `temp`, or an attached database; foreign keys
   must stay within the same database. Name-based APIs still treat dotted strings
   as literal identifiers, not schema-qualified names.
-- Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
+
+</details>
 
 ### String-based queries
 
@@ -538,6 +551,9 @@ var projected = queryBuilder.CreateSelect<User>()
 
 Reuse the factory and caches, but create a new mutable builder for each query.
 
+<details>
+<summary>Default caches and factory configuration</summary>
+
 Both cache arguments are optional. Omitted or `null` arguments create a
 `DictionaryQueryCache` and `DictionaryMetadataCache`, respectively, for that factory.
 These dictionary caches have no expiration or size limits. Pass either cache
@@ -549,6 +565,8 @@ var customQueries = new SqlQueryBuilder(new PostgreSqlDialect(), queryCache: new
 var customMetadata = new SqlQueryBuilder(new PostgreSqlDialect(), metadataCache: new NoCacheMetadataCache());
 // No SQL generated: these statements configure factories only.
 ```
+
+</details>
 
 <details>
 <summary>Reusing query and metadata caches</summary>
@@ -729,6 +747,9 @@ below. The same builder validation rules apply across statement types.
 
 ### Shared builder rules
 
+<details>
+<summary>Single-use settings, repeatable calls, and validation</summary>
+
 Settings that define a source, target, or column default can be specified only once:
 
 - A query's explicit source (`From` or `FromSubquery`) and a statement's target
@@ -745,6 +766,8 @@ Settings that define a source, target, or column default can be specified only o
 - Accumulating calls (`Select`, `Where`, `OrderBy`, `Join`, and assignments to
   different columns) and idempotent flags (`Distinct`, `IfExists`, `IfNotExists`)
   remain repeatable. Each nested query has independent settings.
+
+</details>
 
 ### SELECT examples
 
@@ -2661,6 +2684,9 @@ Columns are nullable by default unless they are primary keys.
 
 Define columns explicitly, with optional uniqueness and sort directions:
 
+<details>
+<summary>Index examples, partial indexes, and dialect restrictions</summary>
+
 ```csharp
 var index = queryBuilder.CreateIndex<User>("ix_users_name")
     .Column(user => user.Name, SortDirection.Descending)
@@ -2692,7 +2718,12 @@ are supported for SQLite and PostgreSQL only. MySQL does not support `IfNotExist
 unsupported combinations throw `NotSupportedException`. Custom dialects are not
 supported for CREATE INDEX.
 
+</details>
+
 ## DROP TABLE and DROP INDEX
+
+<details>
+<summary>Drop examples, existence guards, and dialect restrictions</summary>
 
 ```csharp
 var dropIndex = queryBuilder.CreateDropIndex<User>("ix_users_name").IfExists().Build();
@@ -2727,6 +2758,8 @@ not support `IfExists()` for indexes. SQLite and PostgreSQL use the supplied
 table only to select its schema; they do not check index ownership. Indexes
 backing constraints may need to be removed through `ALTER TABLE` instead.
 The builders do not add `CASCADE`; dependency handling follows the database.
+
+</details>
 
 ## ALTER TABLE
 
@@ -2767,6 +2800,9 @@ var renameTable = queryBuilder.CreateAlterTable<User>()
 
 </details>
 
+<details>
+<summary>Supported ALTER TABLE operations by dialect</summary>
+
 - `AddColumn`
 - `DropColumn` (SQLite 3.35.0+)
 - `RenameColumn` (SQLite 3.25.0+)
@@ -2778,6 +2814,8 @@ var renameTable = queryBuilder.CreateAlterTable<User>()
 
 `AddConstraint` adds a single-column CHECK constraint; use `AddPrimaryKey`,
 `AddUnique`, or `AddForeignKey` for other constraint kinds.
+
+</details>
 
 <details>
 <summary>Column changes, constraints, and dialect limitations</summary>
@@ -3100,6 +3138,11 @@ postgres.CreateAlterTable<User>()
 
 ## Dialects
 
+Use Npgsql for PostgreSQL or MySqlConnector for MySQL/MariaDB; both work directly or through Dapper.
+
+<details>
+<summary>SQL types, syntax differences, and dialect capability checks</summary>
+
 | SQL detail | SQLite | PostgreSQL | MySQL 8.0.13+ | MariaDB 13.0+ |
 | --- | --- | --- | --- | --- |
 | Generated keys | INTEGER PRIMARY KEY AUTOINCREMENT | GENERATED BY DEFAULT AS IDENTITY | AUTO_INCREMENT | AUTO_INCREMENT |
@@ -3109,12 +3152,12 @@ postgres.CreateAlterTable<User>()
 | JSON text extraction | `json_type` / `json_extract` | `#>>` | `JSON_EXTRACT` / `JSON_UNQUOTE` | `JSON_EXTRACT` / `JSON_UNQUOTE` |
 | JSON writes / path updates | `json` / `json_set` | JSONB cast / `jsonb_set` | JSON cast / `JSON_SET` | `JSON_EXTRACT` / `JSON_SET` |
 
-Use Npgsql for PostgreSQL or MySqlConnector for MySQL/MariaDB; both work directly or through Dapper.
-
 Built-in dialects and analyzer feature checks share capability definitions in
 [Core.Common](Core.Common/Dialects/BuiltInDialectCapabilities.cs). `RETURNING` diagnostics
 inspect the dialect's implemented returning interfaces. Unknown or dynamically
 selected dialects remain subject to runtime validation.
+
+</details>
 
 <details>
 <summary>MySQL compatibility and limits</summary>
@@ -3245,6 +3288,9 @@ Custom dialect rules:
 
 ## Database integration tests
 
+<details>
+<summary>CI behavior and running integration tests</summary>
+
 CI first publishes and runs the Native AOT unit tests with trimming warnings
 treated as errors, then runs the analyzer unit tests. Database integration tests
 and eligible benchmarks run only after all unit tests succeed. NuGet publishing
@@ -3273,6 +3319,8 @@ To run only the SQLite scenarios without Docker:
 ```bash
 dotnet test --project Core.IntegrationTests/Core.IntegrationTests.csproj --treenode-filter '/*/*/DatabaseIntegrationTests/*[Category=sqlite]'
 ```
+
+</details>
 
 ## Debugging and limitations
 
