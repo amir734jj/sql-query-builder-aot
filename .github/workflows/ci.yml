@@ -6,11 +6,30 @@ on:
       - main
   pull_request:
   workflow_call:
+    outputs:
+      production-changed:
+        description: Whether production code or shared build configuration changed.
+        value: ${{ jobs.changes.outputs.changed }}
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.production-changes.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check for production changes
+        id: production-changes
+        uses: ./.github/actions/production-changes
+
   unit-tests:
     runs-on: ubuntu-latest
     permissions:
@@ -37,7 +56,8 @@ jobs:
         run: dotnet test --project Core.Analyzers.Tests/Core.Analyzers.Tests.csproj --configuration Release
 
   benchmark:
-    needs: unit-tests
+    needs: [unit-tests, changes]
+    if: needs.changes.outputs.changed == 'true'
     uses: ./.github/workflows/benchmark.yml
     permissions:
       contents: write

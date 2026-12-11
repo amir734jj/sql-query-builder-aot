@@ -18,8 +18,9 @@ runs:
         AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
         PRODUCTION_PATHS: |
           Core/
-          Common/
+          Core.Common/
           Core.Analyzers/
+          Core.Optimizer/
           Directory.Build.props
           global.json
           sql-query-builder-aot.slnx

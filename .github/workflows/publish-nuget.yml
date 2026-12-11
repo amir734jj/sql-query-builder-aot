@@ -16,6 +16,7 @@ jobs:
 
   publish:
     needs: checks
+    if: needs.checks.outputs.production-changed == 'true'
     runs-on: ubuntu-latest
     environment: NUGET_API_KEY
     permissions:

@@ -1,13 +1,13 @@
 # Sql-Query-Builder-AOT
 
-[![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml)
-[![Build status](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/ci.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/ci.yml)
+[![NuGet publishing](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/publish-nuget.yml)
+[![Tests and benchmarks](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/ci.yml/badge.svg)](https://github.com/amir734jj/sql-query-builder-aot/actions/workflows/ci.yml)
 [![NuGet Status](https://img.shields.io/nuget/v/SqlQueryBuilderAot.svg)](https://www.nuget.org/packages/SqlQueryBuilderAot/)
 
-
-A .NET Standard 2.1 SQL builder with Native AOT support. Builds SQL and parameters;
-execute them with [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database
-provider. Supports .NET Core 3.0+ and .NET 5+, not legacy .NET Framework.
+A .NET Standard 2.1 SQL query builder with Native AOT support. It generates SQL
+and parameters; it does not open connections or execute queries. Execute the
+results with [Dapper.AOT](https://github.com/DapperLib/DapperAOT) or your database
+provider. Supports .NET Core 3.0+ and .NET 5+, but not legacy .NET Framework.
 
 ## Supported functionality
 
@@ -16,10 +16,11 @@ provider. Supports .NET Core 3.0+ and .NET 5+, not legacy .NET Framework.
 - **[SELECT and filtering](#filtering-and-select-features):** comparisons, boolean
   expression predicates, grouped AND/OR conditions, IN/NOT IN collections, LIKE,
   BETWEEN, null checks, DISTINCT, and ORDER BY.
-- **[Pagination and projections](#quick-start):** LIMIT/OFFSET, anonymous and
+- **[Pagination](#pagination) and [projections](#projections-and-expressions):** LIMIT/OFFSET, anonymous and
   result-model projections, arithmetic, string functions, date expressions, and coalescing.
 - **[Joins, CTEs, and subqueries](#filtering-and-select-features):** INNER/LEFT/RIGHT/FULL/CROSS
-  joins where supported, self/repeated joins with aliases, ordinary and recursive CTEs,
+  joins where supported, composite join keys, self/repeated joins with aliases,
+  ordinary and recursive CTEs,
   named join filters, EXISTS/NOT EXISTS, IN and scalar subqueries, nested correlations,
   and FROM/JOIN derived tables.
 - **[UNION and UNION ALL](#filtering-and-select-features):** combine compatible
@@ -43,15 +44,30 @@ provider. Supports .NET Core 3.0+ and .NET 5+, not legacy .NET Framework.
   with existence guards where supported.
 - **[Caching](#factory-and-caching):** reusable factories, separate query-plan and
   metadata caches, configurable memory caching, and uncached operation.
+- **[Query plans and optimization](#query-plans-and-optimization):** build and render
+  plans separately, with optional optimizations and configurable pipelines.
 - **[Dialects](#dialects):** SQLite, PostgreSQL, MySQL 8.0.13+, MariaDB 13.0+,
   and custom dialect contracts.
-- **Compile-time diagnostics:** bundled analyzer checks for invalid selectors,
-  predicates, projections, writes, schema definitions, and dialect combinations;
+- **[Compile-time diagnostics](#compile-time-diagnostics):** bundled analyzer checks
+  for invalid selectors, predicates, projections, writes, schema definitions, and dialect combinations;
   examples appear under [SELECT features](#filtering-and-select-features).
 - **[Debug previews](#debugging-and-limitations):** formatted SQL and optional
   parameter substitution for inspection.
 - **Native AOT:** expression inspection without expression compilation or runtime
   code generation.
+
+## Guide
+
+- **Getting started:** [Quick start](#quick-start) and [query examples and model mappings](#query-examples-and-model-mappings).
+- **Building queries:** [Projections and expressions](#projections-and-expressions),
+  [SELECT and filtering](#filtering-and-select-features), and [INSERT, UPDATE, and DELETE](#insert-update-and-delete).
+- **Schema changes:** [CREATE TABLE](#create-table), [CREATE INDEX](#create-index),
+  [ALTER TABLE](#alter-table), and [DROP TABLE / INDEX](#drop-table-and-drop-index).
+- **Configuration:** [Query plans and optimization](#query-plans-and-optimization)
+  and [factory and caching](#factory-and-caching).
+- **Reference:** [Dialects](#dialects), [compile-time diagnostics](#compile-time-diagnostics),
+  and [debugging and limitations](#debugging-and-limitations).
+- **Development:** [Benchmarks](#benchmarks) and [database integration tests](#database-integration-tests).
 
 ## Quick start
 
@@ -111,16 +127,20 @@ public class User
 
 </details>
 
-- `Build()` returns `IBuiltQuery` with `Sql` and `Parameters`. Pass both to your
-  database provider.
-- Completed fluent builders also expose `BuildPlan()` for a resolved,
-  dialect-neutral `QueryPlan`. Optimization is optional: the
-  `SqlQueryBuilderAot` package includes `QueryPlanOptimizer`, a
-  semantics-preserving optimizer for SELECT, UPDATE, and DELETE plans. It removes equivalent
-  predicates within AND branches, including repeated scalar expressions,
-  without inferring string matches from equality.
-  Use the expandable examples below if you need direct plan control or a configured
-  pipeline.
+`Build()` returns an `IBuiltQuery` containing `Sql` and `Parameters`. Pass both
+to your database provider. You do not need to configure a query plan or optimizer
+to use the builder.
+
+## Query plans and optimization
+
+Use `BuildPlan()` when you want to inspect or optimize a query before rendering
+it. This returns a resolved, dialect-neutral `QueryPlan`.
+
+The package includes `QueryPlanOptimizer`, an optional optimizer for SELECT,
+UPDATE, and DELETE plans. It removes equivalent predicates within AND branches,
+including repeated scalar expressions, while preserving query semantics. It does
+not infer string matches from equality. The examples below show how to render a
+plan directly, optimize it, or configure a pipeline.
 
 <details>
 <summary>Build a plan and render it directly</summary>
@@ -219,13 +239,21 @@ retained, and a correlated wildcard prevents pruning of that source. Raw SQL
 in an outer or nested query conservatively prevents pruning of potentially
 referenced derived sources.
 
-- Examples reuse `queryBuilder` and `User`; C# factories use PostgreSQL unless another
-  dialect is selected explicitly.
-- SQL comments compare PostgreSQL, SQLite, and MariaDB with the corresponding
-  factory dialect. Equivalent SQL, ignoring identifier-quoting differences, is shown
-  once using PostgreSQL quoting; different syntax is labeled by dialect.
-  Unsupported operations are marked as generating no SQL. Parameter values are
+## Query examples and model mappings
+
+Examples reuse `queryBuilder` and `User` from the [quick start](#quick-start).
+Unless noted otherwise, they use PostgreSQL.
+
+### Reading the examples
+
+- SQL comments show the generated statement and its parameter values.
+- When dialects differ only in identifier quoting, the example shows PostgreSQL
+  SQL once. Other syntax differences are labeled by dialect.
+- Unsupported operations are marked as generating no SQL. Parameter values are
   shared unless a dialect needs a different parameter layout.
+
+### Model mappings
+
 - Names default to class/property names; `[Table]` and `[Column]` override them.
 - `[Table("Users", Schema = "sales")]` explicitly targets `"sales"."Users"` (or
   `` `sales`.`Users` `` for MySQL/MariaDB). Each part is quoted separately.
@@ -236,8 +264,10 @@ referenced derived sources.
   as literal identifiers, not schema-qualified names.
 - Most selectors must be direct public instance properties, not nested or `[NotMapped]`.
 
+### String-based queries
+
 <details>
-<summary>String-based query example</summary>
+<summary>Select columns by name</summary>
 
 ```csharp
 var byName = queryBuilder.CreateSelect().Select("Id", "Name").From("Users")
@@ -255,8 +285,10 @@ columns are required. For a literal column named `*`, use
 
 </details>
 
+### Pagination
+
 <details>
-<summary>Pagination scenario</summary>
+<summary>Return an ordered page of results</summary>
 
 Use `Limit` and `Offset` on string-based, typed, or projected SELECT builders:
 
@@ -282,8 +314,13 @@ var page = queryBuilder.CreateSelect<User>()
 
 </details>
 
+## Projections and expressions
+
+Select calculated values or project rows into an anonymous object or result model.
+Supported expressions are translated to SQL, not executed as C# code.
+
 <details>
-<summary>Arithmetic and typed projections</summary>
+<summary>Supported expressions and typed projection examples</summary>
 
 ```csharp
 var nextIds = queryBuilder.CreateSelect<User>()
@@ -499,7 +536,7 @@ var projected = queryBuilder.CreateSelect<User>()
 
 ## Factory and caching
 
-Reuse the factory and cache, but create a new mutable builder for each query:
+Reuse the factory and caches, but create a new mutable builder for each query.
 
 Both cache arguments are optional. Omitted or `null` arguments create a
 `DictionaryQueryCache` and `DictionaryMetadataCache`, respectively, for that factory.
@@ -687,7 +724,12 @@ xychart-beta vertical
 
 ## Filtering and SELECT features
 
-Single-use settings reject accidental replacement:
+Build filters, combine result sets, and work with related data using the examples
+below. The same builder validation rules apply across statement types.
+
+### Shared builder rules
+
+Settings that define a source, target, or column default can be specified only once:
 
 - A query's explicit source (`From` or `FromSubquery`) and a statement's target
   table can each be specified only once. A typed SELECT may replace its implicit
@@ -704,7 +746,9 @@ Single-use settings reject accidental replacement:
   different columns) and idempotent flags (`Distinct`, `IfExists`, `IfNotExists`)
   remain repeatable. Each nested query has independent settings.
 
-Supported SELECT features:
+### SELECT examples
+
+Expand an example to see the builder calls and generated SQL:
 
 - WHERE comparisons and grouped AND/OR conditions
 - IN collections
@@ -1036,8 +1080,13 @@ var filtered = postgres.CreateSelect().Select("Id")
 
 </details>
 
+### Compile-time diagnostics
+
+The package includes a Roslyn analyzer that catches invalid queries before they
+run. Expand the reference below for diagnostic IDs, examples, and configuration.
+
 <details>
-<summary>Compile-time query diagnostics</summary>
+<summary>Diagnostic reference and examples</summary>
 
 The bundled analyzer reports provably invalid queries as compiler errors and
 potentially confusing query patterns as warnings:
@@ -1063,7 +1112,7 @@ potentially confusing query patterns as warnings:
 | `SQLAOT017` | Warning for a nonzero LIMIT without ORDER BY when building a statically identifiable SELECT or creating a typed projection. |
 | `SQLAOT018` | Warning for inline nested model-member access; joins must be explicit. Other diagnostics may also reject unsupported selectors or predicates. |
 
-To temporarily downgrade a diagnostic:
+To change a diagnostic's severity, add a setting to your `.editorconfig`:
 
 ```ini
 dotnet_diagnostic.SQLAOT003.severity = warning
@@ -1297,6 +1346,9 @@ queryBuilder.CreateSelect<User>()
 ```
 
 `Join<TJoined>` conditions must compare a direct property from each model with `==`.
+Inclusive joins, including typed `JoinSubquery`, support composite keys by combining
+these equalities with `&&`. This works with SQLite, PostgreSQL, and MariaDB.
+Exclusive joins still require a single equality.
 Use `JoinAs<TSource, TJoined>` for repeated model types or supported non-equality typed
 predicates. Correlated subquery conditions still compare a direct property from each
 model with `==`. `CROSS JOIN` cannot have ON columns/expression, non-cross joins require
@@ -1445,6 +1497,8 @@ Only directly visible expressions and fluent chains are checked; runtime validat
 
 </details>
 
+### Grouping, CTEs, joins, and subqueries
+
 <details>
 <summary>Grouped conditions</summary>
 
@@ -1521,8 +1575,10 @@ Supported JOIN types:
 - `Full`
 - `Cross`
 
-- Non-cross `Join` calls require direct-property equality; `JoinAs` accepts
-  supported typed predicates, including non-equality comparisons and date expressions.
+- Non-cross `Join` calls compare direct properties with `==`. Inclusive typed
+  joins can combine multiple equalities with `&&` for composite keys.
+- `JoinAs` accepts supported typed predicates, including non-equality comparisons
+  and date expressions.
 - Join a model before filtering or grouping its columns.
 
 The following examples use these models:
@@ -1631,7 +1687,8 @@ var joined = queryBuilder.CreateSelect<User>().Select([user => user.Id])
       .Build();
   ```
 
-- `Join` and the name-based `Join` use equality between mapped/named columns.
+- Typed `Join` uses equality between mapped properties; name-based `Join` compares
+  a pair of named columns.
   `JoinAs` accepts the supported typed predicate expressions. Join aliases must be
   unique, and the source alias must already belong to the query.
 - `JoinInclusivity.Inclusive` is the default.
@@ -1790,6 +1847,7 @@ var joined = queryBuilder.CreateSelect<User>()
 Supported aggregate functions:
 
 - `Count`
+- `CountDistinct`
 - `Sum`
 - `Average`
 - `Min`
@@ -1807,7 +1865,8 @@ var totals = queryBuilder.CreateSelect<User>()
 ```
 
 - Omit the column selector for `COUNT(*)`.
-- Counting a column excludes nulls.
+- Counting a column excludes nulls. `CountDistinct` counts unique non-null values
+  and requires a column selector.
 - Non-aggregate selected/ordered columns must appear in GROUP BY.
 - String-based `OrderBy` can reference selected output aliases, including aggregate
   aliases such as `Total`; output aliases are not qualified with the source table.
@@ -1820,8 +1879,8 @@ var totals = queryBuilder.CreateSelect<User>()
 
 ## INSERT, UPDATE, and DELETE
 
-**UPDATE/DELETE require WHERE**, unless explicitly opted into `AllowAllRows()`.
-UPDATE requires at least one `Set` before the filter.
+**UPDATE and DELETE require a filter.** To allow an unfiltered write, explicitly
+call `AllowAllRows()`. UPDATE also requires at least one `Set` before the filter.
 
 <details>
 <summary>INSERT, UPDATE, and DELETE examples</summary>
@@ -3190,6 +3249,11 @@ CI first publishes and runs the Native AOT unit tests with trimming warnings
 treated as errors, then runs the analyzer unit tests. Database integration tests
 and eligible benchmarks run only after all unit tests succeed. NuGet publishing
 waits for the entire CI workflow to succeed.
+Benchmarks and NuGet publishing also require changes under `Core`, `Core.Common`,
+`Core.Analyzers`, or `Core.Optimizer`, or to the shared build settings
+(`Directory.Build.props`, `global.json`, or `sql-query-builder-aot.slnx`).
+Documentation-only and test-only changes still run unit tests, but do not run
+benchmarks or publish packages.
 
 The integration suite executes generated SQL against SQLite, PostgreSQL, and
 MariaDB. It covers schema operations, parameterized CRUD, inner/left joins,
@@ -3242,7 +3306,10 @@ Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
 
 </details>
 
-Unsupported features:
+### Limitations
 
-- Arbitrary SQL expressions
-- OUTPUT
+- Expression trees support only the documented C# operators and methods, not
+  arbitrary C# code. Use `SelectRaw` or the raw WHERE methods for SQL fragments
+  that the typed expression APIs cannot express; you are responsible for their
+  syntax and safety.
+- SQL Server's `OUTPUT` clause is not supported.
