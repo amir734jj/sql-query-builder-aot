@@ -3233,6 +3233,50 @@ public sealed partial class SqlQueryBuilderTests
         }
     }
 
+    /// <summary>Counts distinct column values in typed and name-based queries.</summary>
+    /// <returns>The operation result.</returns>
+    [Test]
+    public async Task CountDistinctExecutesForTypedAndNameBasedQueries()
+    {
+        var typed = Queries.CreateSelect<UserRow>()
+            .Select(AggregateFunction.CountDistinct, user => user.DepartmentId, "departments")
+            .Build();
+        var stringQuery = Queries.CreateSelect()
+            .From("Users")
+            .Select(AggregateFunction.CountDistinct, "department_id", "departments")
+            .Build();
+        await Assert.That(typed.Sql)
+            .IsEqualTo("SELECT COUNT(DISTINCT \"department_id\") AS \"departments\" FROM \"Users\"");
+        await Assert.That(stringQuery.Sql).IsEqualTo(typed.Sql);
+        await using var connection = CreateAggregateDatabase();
+        await using var command = connection.CreateCommand();
+        foreach (var query in new[] { typed, stringQuery })
+        {
+            SetQuery(command, query);
+            await using var reader = await command.ExecuteReaderAsync();
+            await Assert.That(reader.Read()).IsTrue();
+            await Assert.That(reader.GetInt32(0)).IsEqualTo(2);
+        }
+
+        var havingTyped = Queries.CreateSelect<UserRow>()
+            .Select([user => user.Id])
+            .Select(AggregateFunction.CountDistinct, user => user.DepartmentId)
+            .GroupBy(user => user.Id)
+            .Having(AggregateFunction.CountDistinct, user => user.DepartmentId, WhereOperator.Equal, 1)
+            .Build();
+        var havingString = Queries.CreateSelect()
+            .From("Users")
+            .Select("Id")
+            .Select(AggregateFunction.CountDistinct, "department_id")
+            .GroupBy("Id")
+            .Having(AggregateFunction.CountDistinct, WhereOperator.Equal, 1, "department_id")
+            .Build();
+        await Assert.That(havingTyped.Sql).IsEqualTo(
+            "SELECT \"Id\", COUNT(DISTINCT \"department_id\") FROM \"Users\" GROUP BY \"Id\" " +
+            "HAVING COUNT(DISTINCT \"department_id\") = @p0");
+        await Assert.That(havingString.Sql).IsEqualTo(havingTyped.Sql);
+    }
+
     /// <summary>Gets or sets the GroupByCallsAppendKeysAndSupportJoinedModels value.</summary>
     /// <returns>The operation result.</returns>
     [Test]

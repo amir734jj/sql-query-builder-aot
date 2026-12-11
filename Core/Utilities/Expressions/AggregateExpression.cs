@@ -47,12 +47,22 @@ internal static class AggregateExpression
     {
         return function switch
         {
-            AggregateFunction.Count => "COUNT",
+            AggregateFunction.Count or AggregateFunction.CountDistinct => "COUNT",
             AggregateFunction.Sum => "SUM",
             AggregateFunction.Average => "AVG",
             AggregateFunction.Min => "MIN",
             AggregateFunction.Max => "MAX",
             _ => throw new ArgumentOutOfRangeException(nameof(function), function, "Unknown aggregate function."),
         };
+    }
+
+    /// <summary>Formats an aggregate and its rendered argument as SQL.</summary>
+    /// <param name="function">The aggregate function.</param>
+    /// <param name="column">The rendered aggregate argument.</param>
+    /// <returns>The formatted SQL aggregate expression.</returns>
+    internal static string Format(AggregateFunction function, string column)
+    {
+        var argument = function == AggregateFunction.CountDistinct ? $"DISTINCT {column}" : column;
+        return $"{Keyword(function)}({argument})";
     }
 }

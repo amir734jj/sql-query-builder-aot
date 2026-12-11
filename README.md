@@ -25,7 +25,7 @@ provider. Supports .NET Core 3.0+ and .NET 5+, not legacy .NET Framework.
 - **[UNION and UNION ALL](#filtering-and-select-features):** combine compatible
   SELECT results, with or without duplicate removal.
 - **[Grouping and aggregates](#filtering-and-select-features):** GROUP BY, HAVING,
-  COUNT, SUM, AVG, MIN, and MAX.
+  COUNT, SUM, AVG, MIN, and MAX, including `COUNT(DISTINCT column)`.
 - **[INSERT, UPDATE, and DELETE](#insert-update-and-delete):** single-row and batch
   inserts, filtered writes, explicit all-row writes, and RETURNING where supported.
 - **[Upserts](#insert-update-and-delete):** conflict targets, DO NOTHING,

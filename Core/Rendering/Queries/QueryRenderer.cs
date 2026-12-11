@@ -548,7 +548,9 @@ internal static class QueryRenderer
             return jsonDialect.FormatJsonText(column, path);
         }
 
-        return expression.Aggregate is { } aggregate ? $"{AggregateExpression.Keyword(aggregate)}({column})" : column;
+        return expression.Aggregate is { } aggregate
+            ? AggregateExpression.Format(aggregate, column)
+            : column;
     }
 
     /// <summary>

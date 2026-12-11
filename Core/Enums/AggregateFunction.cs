@@ -29,4 +29,9 @@ public enum AggregateFunction
     /// Finds the maximum using <c>MAX</c>.
     /// </summary>
     Max,
+
+    /// <summary>
+    /// Counts distinct non-null values using <c>COUNT(DISTINCT column)</c>.
+    /// </summary>
+    CountDistinct,
 }
