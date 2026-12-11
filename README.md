@@ -1373,8 +1373,8 @@ Inclusive joins, including typed `JoinSubquery`, support composite keys by combi
 these equalities with `&&`. This works with SQLite, PostgreSQL, and MariaDB.
 Exclusive joins still require a single equality.
 Use `JoinAs<TSource, TJoined>` for repeated model types or supported non-equality typed
-predicates. Correlated subquery conditions still compare a direct property from each
-model with `==`. `CROSS JOIN` cannot have ON columns/expression, non-cross joins require
+predicates. Correlated subquery conditions can also combine direct-property
+equalities with `&&`. `CROSS JOIN` cannot have ON columns/expression, non-cross joins require
 them, and exclusive joins require `LEFT`, `RIGHT`, or `FULL`.
 
 Also bad when MySQL/MariaDB is visible inline:
@@ -1780,6 +1780,9 @@ var exists = queryBuilder.CreateSelect<User>().Select([user => user.Id])
 ```
 
 Omit the equality callback for an uncorrelated subquery.
+For composite correlations, combine direct-property equalities with `&&`.
+This also applies to scalar and IN subqueries; OR filters configured inside the
+subquery remain grouped separately from the correlation.
 
 </details>
 

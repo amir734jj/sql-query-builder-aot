@@ -446,7 +446,7 @@ public sealed class QueryAnalyzerTests
         await Assert.That(diagnostics.All(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsTrue();
     }
 
-    /// <summary>Validates composite joins without broadening single-key correlations or exclusive joins.</summary>
+    /// <summary>Validates composite joins without broadening exclusive joins.</summary>
     /// <param name="query">The query expression.</param>
     /// <param name="expectedId">The expected diagnostic identifier.</param>
     /// <returns>The asynchronous test result.</returns>
@@ -459,8 +459,26 @@ public sealed class QueryAnalyzerTests
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Id > b.Id)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Id == 1)", "SQLAOT006")]
     [Arguments("q.CreateSelect<User>().Join<Department>(JoinType.Left, (a, b) => a.Id == b.Id && a.Key == b.Key, JoinInclusivity.Exclusive)", "SQLAOT006")]
-    [Arguments("q.CreateSelect<User>().WhereExists<Department>(s => s.Where(x => x.Id, WhereOperator.Equal, 1), (a, b) => a.Id == b.Id && a.Key == b.Key)", "SQLAOT006")]
     public async Task CompositeJoinPredicatesMatchRuntimeValidation(string query, string expectedId)
+    {
+        var diagnostics = await Analyze(query);
+        await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);
+    }
+
+    /// <summary>Validates composite correlations consistently with the runtime parser.</summary>
+    /// <param name="query">The query expression.</param>
+    /// <param name="expectedId">The expected diagnostic identifier.</param>
+    /// <returns>The asynchronous test result.</returns>
+    [Test]
+    [Arguments("q.CreateSelect<User>().SelectSubquery<Department>(s => s.Select(AggregateFunction.Count), \"Matches\", (a, b) => (a.Id == b.Id && b.Key == a.Key) && a.Optional == (int?)b.Id)", "")]
+    [Arguments("q.CreateSelect<User>().WhereSubquery<Department>(x => x.Id, WhereOperator.Equal, s => s.Select([x => x.Id]), (a, b) => a.Id == b.Id && a.Key == b.Key)", "")]
+    [Arguments("q.CreateSelect<User>().WhereInSubquery<Department>(x => x.Id, s => s.Select([x => x.Id]), (a, b) => a.Id == b.Id && a.Key == b.Key)", "")]
+    [Arguments("q.CreateSelect<User>().WhereExists<Department>(s => s.Where(x => x.Id, WhereOperator.Equal, 1), (a, b) => a.Id == b.Id && a.Key == b.Key)", "")]
+    [Arguments("q.CreateSelect<User>().WhereNotExists<Department>(s => s.Where(x => x.Id, WhereOperator.Equal, 1), (a, b) => a.Id == b.Id && a.Key == b.Key)", "")]
+    [Arguments("q.CreateSelect<User>().SelectSubquery<Department>(s => s.Select(AggregateFunction.Count), \"Matches\", (a, b) => a.Id == b.Id || a.Key == b.Key)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().WhereExists<Department>(s => s.Where(x => x.Id, WhereOperator.Equal, 1), (a, b) => a.Id == b.Id && a.Key == a.Key)", "SQLAOT006")]
+    [Arguments("q.CreateSelect<User>().WhereExists<Department>(s => s.Where(x => x.Id, WhereOperator.Equal, 1), (a, b) => a.Id == b.Id && a.Id > b.Id)", "SQLAOT006")]
+    public async Task CompositeCorrelationsMatchRuntimeValidation(string query, string expectedId)
     {
         var diagnostics = await Analyze(query);
         await Assert.That(string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))).IsEqualTo(expectedId);

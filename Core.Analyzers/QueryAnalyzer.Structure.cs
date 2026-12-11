@@ -232,19 +232,19 @@ public sealed partial class QueryAnalyzer
                 continue;
             }
 
-            var allowComposite = method.Name is "Join" or "JoinSubquery"
-                && ConstantInt(Argument(invocation, "inclusivity")?.Value) != 1;
+            var allowComposite = method.Name is not ("Join" or "JoinSubquery")
+                || ConstantInt(Argument(invocation, "inclusivity")?.Value) != 1;
             if (!ValidCorrelation(body, lambdaSymbol.Parameters[0], lambdaSymbol.Parameters[1], allowComposite, context))
             {
                 var message = allowComposite
-                    ? "Join conditions require equalities between direct properties of the two models, optionally combined with AND"
+                    ? "Join or correlation conditions require equalities between direct properties of the two models, optionally combined with AND"
                     : "Correlation requires equality between direct properties of the two models";
                 Report(context, Join, body.GetLocation(), message);
             }
         }
     }
 
-    /// <summary>Checks direct-property equalities and, for inclusive joins, their conjunctions.</summary>
+    /// <summary>Checks direct-property equalities and, for inclusive joins and correlations, their conjunctions.</summary>
     /// <param name="expression">The correlation expression.</param>
     /// <param name="first">The first model parameter.</param>
     /// <param name="second">The second model parameter.</param>

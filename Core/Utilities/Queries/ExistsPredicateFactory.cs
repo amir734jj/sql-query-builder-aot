@@ -58,8 +58,7 @@ internal static class ExistsPredicateFactory
         var builder = new TypedSelectQueryBuilder<TInner>(context, innerAlias);
         if (on is not null)
         {
-            var (left, right) = ModelCorrelation.Parse(on, outerAlias, innerAlias, context.Cache);
-            builder.AddCorrelation(left, right);
+            builder.AddCorrelation(ModelCorrelation.ParsePredicate(on, outerAlias, innerAlias, context.Cache));
         }
 
         configure(builder);

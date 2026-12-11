@@ -4,9 +4,8 @@ namespace SqlQueryBuilderAot.Builders.Typed.Queries;
 
 using System.Linq.Expressions;
 using SqlQueryBuilderAot.Compatibility;
-using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Queries;
-using SqlQueryBuilderAot.Models.Schema;
+using SqlQueryBuilderAot.Models.Predicates;
 using SqlQueryBuilderAot.States.Queries;
 using SqlQueryBuilderAot.Utilities.Queries;
 
@@ -48,11 +47,10 @@ internal partial class TypedSelectQueryBuilder<T>
     /// <summary>
     /// Adds a correlation between the outer and inner queries.
     /// </summary>
-    /// <param name="left">The left value.</param>
-    /// <param name="right">The right value.</param>
-    internal void AddCorrelation(ColumnReference left, ColumnReference right)
+    /// <param name="predicate">The predicate relating the outer and inner queries.</param>
+    internal void AddCorrelation(WherePredicate predicate)
     {
-        this.builder.SetCorrelation(ExistsPredicateFactory.Compare(left, WhereOperator.Equal, right));
+        this.builder.SetCorrelation(predicate);
     }
 
     /// <summary>

@@ -49,7 +49,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
 
     private bool distinct;
 
-    private WhereColumnsPredicate? correlation;
+    private WherePredicate? correlation;
 
     private QueryState? source;
 
@@ -858,7 +858,7 @@ internal sealed class StringSelectQueryBuilder : ISelectQueryBuilder
     /// Sets the outer-column correlation for an EXISTS subquery.
     /// </summary>
     /// <param name="correlation">The predicate comparing the outer and inner columns.</param>
-    internal void SetCorrelation(WhereColumnsPredicate correlation)
+    internal void SetCorrelation(WherePredicate correlation)
     {
         this.correlation = correlation;
         this.forceAlias = true;

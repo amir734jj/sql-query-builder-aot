@@ -11,6 +11,7 @@ using SqlQueryBuilderAot.Caching.Query;
 using SqlQueryBuilderAot.Dialects;
 using SqlQueryBuilderAot.Enums;
 using SqlQueryBuilderAot.Interfaces.Builders.Predicates;
+using SqlQueryBuilderAot.Interfaces.Builders.Queries;
 using SqlQueryBuilderAot.Interfaces.Caching;
 using SqlQueryBuilderAot.Interfaces.Output;
 using SqlQueryBuilderAot.Rendering.Plans;
@@ -119,6 +120,119 @@ public sealed partial class SqlQueryBuilderTests
         await Assert.That(await reader.ReadAsync()).IsTrue();
         await Assert.That(reader.GetGuid(0)).IsEqualTo(Guid.Parse("11111111-1111-1111-1111-111111111111"));
         await Assert.That(await reader.ReadAsync()).IsFalse();
+    }
+
+    /// <summary>Checks composite correlations retain every key and isolate OR filters.</summary>
+    /// <param name="operation">The correlated subquery operation.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments("SelectSubquery")]
+    [Arguments("WhereSubquery")]
+    [Arguments("WhereInSubquery")]
+    [Arguments("WhereExists")]
+    [Arguments("WhereNotExists")]
+    public async Task CompositeCorrelationsExecute(string operation)
+    {
+        Expression<Func<UserRow, DepartmentRow, bool>> on = (user, department) =>
+            (user.Id == department.CompanyId && department.Id == user.DepartmentId)
+            && user.Name == department.Name;
+        Action<ISelectQueryBuilder<DepartmentRow>> configure = departments => departments
+            .Where(department => department.Name, WhereOperator.Equal, "Ada")
+            .OrWhere(department => department.Name, WhereOperator.Equal, "Other");
+        var builder = Queries.CreateSelect<UserRow>()
+            .FromSubquery<UserRow>(users => users.Select(user => user.Id, user => user.DepartmentId, user => user.Name))
+            .Select([user => user.Id]);
+        switch (operation)
+        {
+            case "SelectSubquery":
+                builder.SelectSubquery<DepartmentRow>(
+                    departments =>
+                    {
+                        departments.Select(AggregateFunction.Count);
+                        configure(departments);
+                    },
+                    "Matches",
+                    on);
+                break;
+            case "WhereSubquery":
+                builder.WhereSubquery<DepartmentRow>(
+                    user => user.DepartmentId,
+                    WhereOperator.Equal,
+                    departments =>
+                    {
+                        departments.Select([department => department.Id]);
+                        configure(departments);
+                    },
+                    on);
+                break;
+            case "WhereInSubquery":
+                builder.WhereInSubquery<DepartmentRow>(
+                    user => user.DepartmentId,
+                    departments =>
+                    {
+                        departments.Select([department => department.Id]);
+                        configure(departments);
+                    },
+                    on);
+                break;
+            case "WhereExists":
+                builder.WhereExists(configure, on);
+                break;
+            case "WhereNotExists":
+                builder.WhereNotExists(configure, on);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(operation));
+        }
+
+        var query = builder.OrderBy(user => user.Id).Build();
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Users (Id INTEGER, department_id INTEGER, Name TEXT);
+            CREATE TABLE Departments (department_key INTEGER, label TEXT, CompanyId INTEGER);
+            INSERT INTO Users VALUES (1,10,'Ada'),(2,10,'Ada'),(3,10,'Other'),(4,20,'Ada'),(5,20,'Other');
+            INSERT INTO Departments VALUES (10,'Ada',1),(10,'Other',2),(20,'Ada',3),(20,'Other',5);
+            """;
+        await command.ExecuteNonQueryAsync();
+        SetQuery(command, query);
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(operation == "SelectSubquery"
+                ? $"{reader.GetInt32(0)}:{reader.GetInt32(1)}"
+                : reader.GetInt32(0).ToString());
+        }
+
+        var expected = operation switch
+        {
+            "SelectSubquery" => "1:1,2:0,3:0,4:0,5:1",
+            "WhereNotExists" => "2,3,4",
+            _ => "1,5",
+        };
+        await Assert.That(string.Join(",", rows)).IsEqualTo(expected);
+    }
+
+    /// <summary>Checks composite correlations reject unsupported expressions.</summary>
+    /// <param name="invalidKind">The unsupported predicate shape.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task CompositeCorrelationsRejectUnsupportedPredicates(int invalidKind)
+    {
+        Expression<Func<UserRow, DepartmentRow, bool>> on = invalidKind switch
+        {
+            0 => (user, department) => user.DepartmentId == department.Id || user.Name == department.Name,
+            1 => (user, department) => user.DepartmentId == department.Id && user.Name == user.Name,
+            _ => (user, department) => user.DepartmentId == department.Id && user.Id > department.CompanyId,
+        };
+        await Assert.That(() => Queries.CreateSelect<UserRow>().Select([user => user.Id])
+            .SelectSubquery<DepartmentRow>(departments => departments.Select(AggregateFunction.Count), "Matches", on))
+            .Throws<ArgumentException>();
     }
 
     /// <summary>Checks correlations do not silently discard numeric casts.</summary>
