@@ -86,6 +86,31 @@ internal static class DemoExamples
             public int DepartmentId { get; set; }
         }
         """),
+        ("Optimize a query plan", """
+        using System;
+        using SqlQueryBuilderAot;
+        using SqlQueryBuilderAot.Dialects;
+        using SqlQueryBuilderAot.Enums;
+        using SqlQueryBuilderAot.Rendering.Plans;
+
+        var dialect = new PostgreSqlDialect();
+        var builder = new SqlQueryBuilder(dialect);
+        var plan = builder.CreateSelect()
+            .From("Users")
+            .Select("Id", "Name")
+            .Where("Name", WhereOperator.Equal, "Ada")
+            .AndWhere("Name", WhereOperator.Equal, "Ada")
+            .BuildPlan();
+
+        var renderer = new SqlQueryRenderer(dialect);
+        var optimizer = new QueryPlanOptimizer();
+
+        Console.WriteLine("Before optimization:");
+        Console.WriteLine(renderer.Render(plan).ToString(formatted: true, inlineParameters: true));
+        Console.WriteLine();
+        Console.WriteLine("After optimization:");
+        Console.WriteLine(renderer.Render(optimizer.Optimize(plan)).ToString(formatted: true, inlineParameters: true));
+        """),
         ("Insert and return a row", """
         using System;
         using System.ComponentModel.DataAnnotations.Schema;
