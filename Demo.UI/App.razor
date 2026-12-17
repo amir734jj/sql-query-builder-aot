@@ -21,6 +21,16 @@
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div class="fw-semibold small"><span class="text-info font-monospace me-2">C#</span> Program.cs</div>
             <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <label class="small fw-semibold" for="example">Examples</label>
+                    <select class="form-select form-select-sm w-auto" id="example" disabled="@(!editorReady || running)"
+                            @bind:get="selectedExample" @bind:set="SelectExample">
+                        @for (var index = 0; index < DemoExamples.All.Count; index++)
+                        {
+                            <option value="@index">@DemoExamples.All[index].Name</option>
+                        }
+                    </select>
+                </div>
                 <HxButton Text="@(editorExpanded ? "Shrink editor" : "Expand editor")" Color="ThemeColor.Secondary" Outline="true" Size="ButtonSize.Small" OnClick="ToggleHeight" Enabled="@editorReady" aria-pressed="@(editorExpanded ? "true" : "false")" />
                 <HxButton Text="Reset example" Color="ThemeColor.Secondary" Outline="true" Size="ButtonSize.Small" OnClick="Reset" Enabled="@(editorReady && !running)" />
                 <HxButton Text="Run code" Color="ThemeColor.Primary" Size="ButtonSize.Small" OnClick="Run" Enabled="@(editorReady && !running)" id="run" />
@@ -42,32 +52,8 @@
 </main>
 
 @code {
-    private const string Example = """
-        using System;
-        using System.ComponentModel.DataAnnotations.Schema;
-        using SqlQueryBuilderAot;
-        using SqlQueryBuilderAot.Dialects;
-        using SqlQueryBuilderAot.Enums;
-
-        var builder = new SqlQueryBuilder(new PostgreSqlDialect());
-        var query = builder.CreateSelect<User>()
-            .Select(user => user.Id, user => user.Name)
-            .Where(user => new[] { 1, 2, 3 }.Contains(user.Id))
-            .Where(user => user.Name, WhereOperator.Like, "Ada%")
-            .OrderBy(user => user.Id)
-            .Build();
-
-        Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
-
-        [Table("Users")]
-        public class User
-        {
-            public int Id { get; set; }
-            public string Name { get; set; } = "";
-        }
-        """;
-
     private string output = "Loading Monaco Editor...";
+    private int selectedExample;
     private bool editorReady;
     private bool editorFailed;
     private bool editorExpanded;
@@ -82,7 +68,7 @@
 
         try
         {
-            await JS.InvokeVoidAsync("demoEditor.initialize", Example);
+            await JS.InvokeVoidAsync("demoEditor.initialize", DemoExamples.All[selectedExample].Source);
             editorReady = true;
             output = "Ready. Run the example to see its SQL here.";
         }
@@ -148,15 +134,25 @@
         }
     }
 
-    private async Task Reset()
+    private Task SelectExample(int index) => LoadExample(index, focusEditor: false);
+
+    private Task Reset() => LoadExample(selectedExample, focusEditor: true);
+
+    private async Task LoadExample(int index, bool focusEditor)
     {
         try
         {
-            await JS.InvokeVoidAsync("demoEditor.setValue", Example);
+            await JS.InvokeVoidAsync("demoEditor.setValue", DemoExamples.All[index].Source, focusEditor);
+            if (selectedExample != index)
+            {
+                selectedExample = index;
+                output = "Ready. Run the example to see its SQL here.";
+            }
         }
         catch (JSException exception)
         {
-            output = $"Unable to reset the editor: {exception.Message}";
+            var action = focusEditor ? "reset the editor" : "load the example";
+            output = $"Unable to {action}: {exception.Message}";
         }
     }
 

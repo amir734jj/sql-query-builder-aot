@@ -37,9 +37,9 @@
       container.classList.toggle("ratio-21x9", !expanded);
       container.classList.toggle("ratio-16x9", expanded);
     },
-    setValue(source) {
+    setValue(source, focusEditor) {
       editor.setValue(source);
-      editor.focus();
+      if (focusEditor) editor.focus();
     },
     dispose() {
       editor.dispose();
