@@ -2,8 +2,10 @@
 
 namespace SqlQueryBuilderAot.Demo.UI;
 
+/// <summary>Provides the preset programs shown in the playground's examples dropdown.</summary>
 internal static class DemoExamples
 {
+    /// <summary>Gets the example names and C# sources, in dropdown order.</summary>
     internal static IReadOnlyList<(string Name, string Source)> All { get; } =
     [
         ("Select and filter", """
