@@ -2,8 +2,10 @@
 @implements IAsyncDisposable
 @using Havit.Blazor.Components.Web.Bootstrap
 @using Havit.Blazor.Components.Web
+@using Microsoft.Extensions.Logging
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
+@inject ILogger<App> Logger
 
 <header class="border-bottom bg-body-tertiary">
     <div class="container py-3 d-flex align-items-center justify-content-between gap-3">
@@ -18,12 +20,19 @@
     <div class="card overflow-hidden shadow">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div class="fw-semibold small"><span class="text-info font-monospace me-2">C#</span> Program.cs</div>
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <label for="editor-height" class="small text-body-secondary">Editor height</label>
+                <select id="editor-height" class="form-select form-select-sm w-auto" @bind="editorRatio">
+                    <option value="ratio-21x9">Small</option>
+                    <option value="ratio-16x9">Medium</option>
+                    <option value="ratio-4x3">Large</option>
+                    <option value="ratio-1x1">Extra large</option>
+                </select>
                 <HxButton Text="Reset example" Color="ThemeColor.Secondary" Outline="true" Size="ButtonSize.Small" OnClick="Reset" Enabled="@(editorReady && !running)" />
                 <HxButton Text="Run code" Color="ThemeColor.Primary" Size="ButtonSize.Small" OnClick="Run" Enabled="@(editorReady && !running)" id="run" />
             </div>
         </div>
-        <div class="ratio ratio-16x9">
+        <div class="ratio @editorRatio">
             <div id="code-editor"></div>
         </div>
         <div class="card-header d-flex justify-content-between align-items-center gap-2 border-top">
@@ -53,9 +62,7 @@
             .OrderBy(user => user.Id)
             .Build();
 
-        Console.WriteLine(query.Sql);
-        foreach (var parameter in query.Parameters)
-            Console.WriteLine($"{parameter.Name} = {parameter.Value}");
+        Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
 
         [Table("Users")]
         public class User
@@ -66,6 +73,7 @@
         """;
 
     private string output = "Loading Monaco Editor...";
+    private string editorRatio = "ratio-21x9";
     private bool editorReady;
     private bool editorFailed;
     private bool running;
@@ -96,7 +104,14 @@
     {
         if (editorReady)
         {
-            await JS.InvokeVoidAsync("demoEditor.dispose");
+            try
+            {
+                await JS.InvokeVoidAsync("demoEditor.dispose");
+            }
+            catch (JSDisconnectedException exception)
+            {
+                Logger.LogDebug(exception, "Could not dispose Monaco Editor after JavaScript disconnected.");
+            }
         }
     }
 
