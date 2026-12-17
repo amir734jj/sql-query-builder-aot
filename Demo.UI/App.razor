@@ -1,0 +1,140 @@
+@namespace SqlQueryBuilderAot.Demo.UI
+@implements IAsyncDisposable
+@using Havit.Blazor.Components.Web.Bootstrap
+@using Havit.Blazor.Components.Web
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+<header class="border-bottom bg-body-tertiary">
+    <div class="container py-3 d-flex align-items-center justify-content-between gap-3">
+        <div class="fw-semibold"><span class="badge text-bg-primary me-2">&lt;/&gt;</span> SQL Builder <span class="text-body-secondary mx-1">/</span> Playground</div>
+        <span class="badge rounded-pill text-bg-secondary">C# + WebAssembly</span>
+    </div>
+</header>
+<main class="container py-4 py-md-5">
+    <div class="text-primary-emphasis small fw-semibold text-uppercase">The query workshop</div>
+    <h1 class="display-6 fw-bold mt-2">From C# to SQL, instantly.</h1>
+    <p class="text-body-secondary mb-4">Write a complete C# program, build a query, and print the result. Your code runs in your browser.</p>
+    <div class="card overflow-hidden shadow">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="fw-semibold small"><span class="text-info font-monospace me-2">C#</span> Program.cs</div>
+            <div class="d-flex align-items-center gap-2">
+                <HxButton Text="Reset example" Color="ThemeColor.Secondary" Outline="true" Size="ButtonSize.Small" OnClick="Reset" Enabled="@(editorReady && !running)" />
+                <HxButton Text="Run code" Color="ThemeColor.Primary" Size="ButtonSize.Small" OnClick="Run" Enabled="@(editorReady && !running)" id="run" />
+            </div>
+        </div>
+        <div class="ratio ratio-16x9">
+            <div id="code-editor"></div>
+        </div>
+        <div class="card-header d-flex justify-content-between align-items-center gap-2 border-top">
+            <div class="small fw-semibold text-uppercase"><span class="text-info me-2">&gt;_</span> Console</div>
+            <HxButton Text="Clear" Color="ThemeColor.Secondary" Outline="true" Size="ButtonSize.Small" OnClick="Clear" Enabled="@(!running)" />
+        </div>
+        <pre id="output" class="m-0 p-3 overflow-auto font-monospace" aria-live="polite">@output</pre>
+    </div>
+    <div class="d-flex flex-column flex-md-row justify-content-between gap-2 mt-3 small text-body-secondary">
+        <div>Run with <kbd>Ctrl</kbd> + <kbd>Enter</kbd> (or <kbd>Cmd</kbd> + <kbd>Enter</kbd>). Only run code you trust: it has access to this page.</div>
+        <div class="text-nowrap" role="status">@(running ? "Running" : editorReady ? "Ready" : editorFailed ? "Editor unavailable" : "Loading editor")</div>
+    </div>
+</main>
+
+@code {
+    private const string Example = """
+        using System;
+        using System.ComponentModel.DataAnnotations.Schema;
+        using SqlQueryBuilderAot;
+        using SqlQueryBuilderAot.Dialects;
+        using SqlQueryBuilderAot.Enums;
+
+        var builder = new SqlQueryBuilder(new PostgreSqlDialect());
+        var query = builder.CreateSelect<User>()
+            .Select(user => user.Id, user => user.Name)
+            .Where(user => user.Name, WhereOperator.Like, "Ada%")
+            .OrderBy(user => user.Id)
+            .Build();
+
+        Console.WriteLine(query.Sql);
+        foreach (var parameter in query.Parameters)
+            Console.WriteLine($"{parameter.Name} = {parameter.Value}");
+
+        [Table("Users")]
+        public class User
+        {
+            public int Id { get; set; }
+            public string Name { get; set; } = "";
+        }
+        """;
+
+    private string output = "Loading Monaco Editor...";
+    private bool editorReady;
+    private bool editorFailed;
+    private bool running;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("demoEditor.initialize", Example);
+            editorReady = true;
+            output = "Ready. Run the example to see its SQL here.";
+        }
+        catch (JSException exception)
+        {
+            editorFailed = true;
+            output = $"Unable to load Monaco Editor: {exception.Message}";
+        }
+
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (editorReady)
+        {
+            await JS.InvokeVoidAsync("demoEditor.dispose");
+        }
+    }
+
+    private async Task Run()
+    {
+        running = true;
+        output = "Compiling and running...";
+        await Task.Delay(20);
+        try
+        {
+            var source = await JS.InvokeAsync<string>("demoEditor.getValue");
+            output = await Compiler.Run(source);
+            if (string.IsNullOrEmpty(output))
+            {
+                output = "(Program completed without console output.)";
+            }
+        }
+        catch (Exception exception)
+        {
+            output = $"Unable to run the program: {exception}";
+        }
+        finally
+        {
+            running = false;
+        }
+    }
+
+    private async Task Reset()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("demoEditor.setValue", Example);
+        }
+        catch (JSException exception)
+        {
+            output = $"Unable to reset the editor: {exception.Message}";
+        }
+    }
+
+    private void Clear() => output = string.Empty;
+}
