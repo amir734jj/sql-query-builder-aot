@@ -9,9 +9,12 @@
 @inject ILogger<App> Logger
 
 <header class="border-bottom bg-body-tertiary">
-    <div class="container py-3 d-flex align-items-center justify-content-between gap-3">
+    <div class="container py-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div class="fw-semibold"><span class="badge text-bg-primary me-2">&lt;/&gt;</span> SQL Builder <span class="text-body-secondary mx-1">/</span> Playground</div>
-        <span class="badge rounded-pill text-bg-secondary">C# + WebAssembly</span>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge rounded-pill text-bg-secondary">C# + WebAssembly</span>
+            <a class="btn btn-sm btn-outline-secondary" href="https://github.com/amir734jj/sql-query-builder-aot" target="_blank" rel="noopener noreferrer">GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>
+        </div>
     </div>
 </header>
 <main class="container py-4 py-md-5">
