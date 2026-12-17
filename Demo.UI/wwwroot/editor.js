@@ -32,6 +32,11 @@
     getValue() {
       return editor.getValue();
     },
+    setExpanded(expanded) {
+      const container = document.getElementById("code-editor").parentElement;
+      container.classList.toggle("ratio-21x9", !expanded);
+      container.classList.toggle("ratio-16x9", expanded);
+    },
     setValue(source) {
       editor.setValue(source);
       editor.focus();

@@ -14,25 +14,19 @@
     </div>
 </header>
 <main class="container py-4 py-md-5">
-    <div class="text-primary-emphasis small fw-semibold text-uppercase">The query workshop</div>
+    <div class="text-primary-emphasis small fw-semibold text-uppercase">SQL query builder demo</div>
     <h1 class="display-6 fw-bold mt-2">From C# to SQL, instantly.</h1>
     <p class="text-body-secondary mb-4">Write a complete C# program, build a query, and print the result. Your code runs in your browser.</p>
     <div class="card overflow-hidden shadow">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div class="fw-semibold small"><span class="text-info font-monospace me-2">C#</span> Program.cs</div>
             <div class="d-flex flex-wrap align-items-center gap-2">
-                <label for="editor-height" class="small text-body-secondary">Editor height</label>
-                <select id="editor-height" class="form-select form-select-sm w-auto" @bind="editorRatio">
-                    <option value="ratio-21x9">Small</option>
-                    <option value="ratio-16x9">Medium</option>
-                    <option value="ratio-4x3">Large</option>
-                    <option value="ratio-1x1">Extra large</option>
-                </select>
+                <HxButton Text="@(editorExpanded ? "Shrink editor" : "Expand editor")" Color="ThemeColor.Secondary" Outline="true" Size="ButtonSize.Small" OnClick="ToggleHeight" Enabled="@editorReady" aria-pressed="@(editorExpanded ? "true" : "false")" />
                 <HxButton Text="Reset example" Color="ThemeColor.Secondary" Outline="true" Size="ButtonSize.Small" OnClick="Reset" Enabled="@(editorReady && !running)" />
                 <HxButton Text="Run code" Color="ThemeColor.Primary" Size="ButtonSize.Small" OnClick="Run" Enabled="@(editorReady && !running)" id="run" />
             </div>
         </div>
-        <div class="ratio @editorRatio">
+        <div class="ratio ratio-21x9">
             <div id="code-editor"></div>
         </div>
         <div class="card-header d-flex justify-content-between align-items-center gap-2 border-top">
@@ -58,6 +52,7 @@
         var builder = new SqlQueryBuilder(new PostgreSqlDialect());
         var query = builder.CreateSelect<User>()
             .Select(user => user.Id, user => user.Name)
+            .Where(user => new[] { 1, 2, 3 }.Contains(user.Id))
             .Where(user => user.Name, WhereOperator.Like, "Ada%")
             .OrderBy(user => user.Id)
             .Build();
@@ -73,9 +68,9 @@
         """;
 
     private string output = "Loading Monaco Editor...";
-    private string editorRatio = "ratio-21x9";
     private bool editorReady;
     private bool editorFailed;
+    private bool editorExpanded;
     private bool running;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -112,6 +107,20 @@
             {
                 Logger.LogDebug(exception, "Could not dispose Monaco Editor after JavaScript disconnected.");
             }
+        }
+    }
+
+    private async Task ToggleHeight()
+    {
+        try
+        {
+            editorExpanded = !editorExpanded;
+            await JS.InvokeVoidAsync("demoEditor.setExpanded", editorExpanded);
+        }
+        catch (JSException exception)
+        {
+            editorExpanded = !editorExpanded;
+            output = $"Unable to resize the editor: {exception.Message}";
         }
     }
 
