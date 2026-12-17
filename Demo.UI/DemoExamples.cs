@@ -84,6 +84,27 @@ internal static class DemoExamples
             public int DepartmentId { get; set; }
         }
         """),
+        ("Insert and return a row", """
+        using System;
+        using System.ComponentModel.DataAnnotations.Schema;
+        using SqlQueryBuilderAot;
+        using SqlQueryBuilderAot.Dialects;
+
+        var builder = new SqlQueryBuilder(new PostgreSqlDialect());
+        var query = builder.CreateInsert<User>()
+            .Value(user => user.Name, "Ada")
+            .Returning(user => user.Id, user => user.Name)
+            .Build();
+
+        Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
+
+        [Table("Users")]
+        public class User
+        {
+            public int Id { get; set; }
+            public string Name { get; set; } = "";
+        }
+        """),
         ("Update and return rows", """
         using System;
         using System.ComponentModel.DataAnnotations.Schema;
@@ -106,6 +127,74 @@ internal static class DemoExamples
             public int Id { get; set; }
             public string Name { get; set; } = "";
         }
+        """),
+        ("Delete and return rows", """
+        using System;
+        using System.ComponentModel.DataAnnotations.Schema;
+        using SqlQueryBuilderAot;
+        using SqlQueryBuilderAot.Dialects;
+        using SqlQueryBuilderAot.Enums;
+
+        var builder = new SqlQueryBuilder(new PostgreSqlDialect());
+        var query = builder.CreateDelete<User>()
+            .Where(user => user.Id, WhereOperator.Equal, 2)
+            .Returning(user => user.Id, user => user.Name)
+            .Build();
+
+        Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
+
+        [Table("Users")]
+        public class User
+        {
+            public int Id { get; set; }
+            public string Name { get; set; } = "";
+        }
+        """),
+        ("Create table", """
+        using System;
+        using SqlQueryBuilderAot;
+        using SqlQueryBuilderAot.Dialects;
+        using SqlQueryBuilderAot.Enums;
+
+        var builder = new SqlQueryBuilder(new PostgreSqlDialect());
+        var query = builder.CreateTable()
+            .Table("Users")
+            .IfNotExists()
+            .Column("Id", ColumnType.Integer)
+            .Column("Name", ColumnType.Text, nullable: false)
+            .PrimaryKey("Id")
+            .AutoIncrement("Id")
+            .Build();
+
+        Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
+        """),
+        ("Alter table", """
+        using System;
+        using SqlQueryBuilderAot;
+        using SqlQueryBuilderAot.Dialects;
+        using SqlQueryBuilderAot.Enums;
+
+        var builder = new SqlQueryBuilder(new PostgreSqlDialect());
+        var query = builder.CreateAlterTable()
+            .Table("Users")
+            .AddColumn("Active", ColumnType.Boolean, nullable: false)
+            .Default(true)
+            .Build();
+
+        Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
+        """),
+        ("Drop table", """
+        using System;
+        using SqlQueryBuilderAot;
+        using SqlQueryBuilderAot.Dialects;
+
+        var builder = new SqlQueryBuilder(new PostgreSqlDialect());
+        var query = builder.CreateDropTable()
+            .Table("Users")
+            .IfExists()
+            .Build();
+
+        Console.WriteLine(query.ToString(formatted: true, inlineParameters: true));
         """),
     ];
 }
