@@ -114,14 +114,33 @@
         }
     }
 
-    private async Task Run()
+    private Task Run() => RunProgram();
+
+    private Task SelectExample(int index) => RunProgram(index);
+
+    private async Task RunProgram(int? exampleIndex = null)
     {
         running = true;
         output = "Compiling and running...";
         await Task.Delay(20);
         try
         {
-            var source = await JS.InvokeAsync<string>("demoEditor.getValue");
+            string source;
+            if (exampleIndex is int index)
+            {
+                if (!await LoadExample(index, focusEditor: false))
+                {
+                    return;
+                }
+
+                selectedExample = index;
+                source = DemoExamples.All[index].Source;
+            }
+            else
+            {
+                source = await JS.InvokeAsync<string>("demoEditor.getValue");
+            }
+
             output = await Compiler.Run(source);
             if (string.IsNullOrEmpty(output))
             {
@@ -138,25 +157,20 @@
         }
     }
 
-    private Task SelectExample(int index) => LoadExample(index, focusEditor: false);
-
     private Task Reset() => LoadExample(selectedExample, focusEditor: true);
 
-    private async Task LoadExample(int index, bool focusEditor)
+    private async Task<bool> LoadExample(int index, bool focusEditor)
     {
         try
         {
             await JS.InvokeVoidAsync("demoEditor.setValue", DemoExamples.All[index].Source, focusEditor);
-            if (selectedExample != index)
-            {
-                selectedExample = index;
-                output = "Ready. Run the example to see its SQL here.";
-            }
+            return true;
         }
         catch (JSException exception)
         {
             var action = focusEditor ? "reset the editor" : "load the example";
             output = $"Unable to {action}: {exception.Message}";
+            return false;
         }
     }
 
