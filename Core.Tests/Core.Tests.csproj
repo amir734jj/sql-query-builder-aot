@@ -9,10 +9,12 @@
   <ItemGroup>
     <Compile Include="..\Benchmark\BenchmarkReportUpdater.cs" Link="BenchmarkReportUpdater.cs" />
     <PackageReference Include="MarkdownBuilder" Version="1.0.0" />
-    <ProjectReference Include="..\Core\Core.csproj" />
-    <ProjectReference Include="..\Core.Optimizer\Core.Optimizer.csproj" />
     <PackageReference Include="TUnit" Version="1.90.4" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Update="StyleCop.Analyzers" Version="1.4.47-beta" PrivateAssets="all" IncludeAssets="build; analyzers; buildtransitive" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Core.csproj" />
+    <ProjectReference Include="..\Core.Optimizer\Core.Optimizer.csproj" />
   </ItemGroup>
 </Project>

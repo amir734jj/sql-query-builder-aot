@@ -37,7 +37,7 @@
     <ItemGroup>
         <!-- Register the shared assembly with Roslyn's dependency loader as well as referencing it at runtime. -->
         <ProjectReference Include="..\Core.Common\Core.Common.csproj" PrivateAssets="all" OutputItemType="Analyzer" />
-        <ProjectReference Include="../Core.Analyzers/Core.Analyzers.csproj">
+        <ProjectReference Include="..\Core.Analyzers\Core.Analyzers.csproj">
             <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
             <PrivateAssets>all</PrivateAssets>
             <OutputItemType>Analyzer</OutputItemType>

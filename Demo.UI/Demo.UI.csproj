@@ -12,8 +12,10 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="11.0.1" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
-    <ProjectReference Include="../Core/Core.csproj" />
-    <ProjectReference Include="../Core.Optimizer/Core.Optimizer.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Core.csproj" />
+    <ProjectReference Include="..\Core.Optimizer\Core.Optimizer.csproj" />
   </ItemGroup>
   <Target Name="EmbedCompilerReferences" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveReferences">
     <ItemGroup>
